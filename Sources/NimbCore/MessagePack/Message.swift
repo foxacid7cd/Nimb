@@ -91,6 +91,15 @@ public enum Message: Sendable, Hashable {
 
       self.init(id: id, result: result)
     }
+
+    func makeValue() -> Value {
+      switch result {
+      case let .success(value):
+        .array([.integer(Self.rawMessageType), .integer(id), .nil, value])
+      case let .failure(error):
+        .array([.integer(Self.rawMessageType), .integer(id), error, .nil])
+      }
+    }
   }
 
   @PublicInit

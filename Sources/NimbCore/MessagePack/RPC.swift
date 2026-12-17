@@ -16,6 +16,10 @@ public final class RPC: Sendable {
     case channelClosed(Int)
   }
 
+  /// Runs on the reader, so it must be quick and must not wait on Neovim,
+  /// which is blocked until the answer arrives.
+  public typealias RequestHandler = @Sendable (Message.Request) -> Message.Response.Result
+
   private typealias NumberedChannel = (channel: any Channel, number: Int)
 
   public let events: AsyncThrowingStream<Event, any Error>
@@ -26,6 +30,7 @@ public final class RPC: Sendable {
   private let targetsContinuation: AsyncStream<NumberedChannel>.Continuation
   private let storage = Storage()
   private let packer = Mutex<Packer>(.init())
+  private let requestHandler = Mutex<RequestHandler?>(nil)
 
   public init(_ target: any Channel) {
     self.target = .init((target, 0))
@@ -38,6 +43,9 @@ public final class RPC: Sendable {
       Task {
         await Self.read(from: targets, into: storage, yieldingTo: continuation)
       }
+    }
+    storage.setRequestResponder { [weak self] request in
+      self?.respond(to: request)
     }
   }
 
@@ -87,7 +95,7 @@ public final class RPC: Sendable {
         for message in messages {
           switch message {
           case let .request(request):
-            logger.warning("Unexpected msgpack request received: \(String(customDumping: request))")
+            storage.requestReceived(request)
 
           case let .response(response):
             storage.responseReceived(response, forRequestWithID: response.id)
@@ -106,6 +114,10 @@ public final class RPC: Sendable {
     } catch {
       continuation.finish(throwing: error)
     }
+  }
+
+  public func handleRequests(with handler: @escaping RequestHandler) {
+    requestHandler.withLock { $0 = handler }
   }
 
   /// `events` carries on across the swap. Returns the number
@@ -179,6 +191,17 @@ public final class RPC: Sendable {
     write(data)
   }
 
+  /// Every request gets an answer, an error when nothing handles it: Neovim
+  /// blocks in rpcrequest() until one arrives.
+  private func respond(to request: Message.Request) {
+    let handler = requestHandler.withLock { $0 }
+    let result = handler?(request) ?? .failure(.string("Nimb does not handle \(request.method)"))
+    let data = packer.withLock {
+      $0.pack(Message.Response(id: request.id, result: result).makeValue())
+    }
+    write(data)
+  }
+
   /// Under the target's own lock, which serialises writes: a pipe is atomic
   /// only to PIPE_BUF, so larger messages could otherwise interleave.
   private func write(_ data: Data) {
@@ -192,6 +215,7 @@ private final class Storage: Sendable {
   private struct State {
     var currentRequests = IntKeyedDictionary<@Sendable (Message.Response) -> Void>()
     var announcedRequestsCount = 0
+    var requestResponder: (@Sendable (Message.Request) -> Void)? = nil
   }
 
   private let state = Mutex(State())
@@ -209,6 +233,15 @@ private final class Storage: Sendable {
       }
       return id
     }
+  }
+
+  func setRequestResponder(_ responder: @escaping @Sendable (Message.Request) -> Void) {
+    state.withLock { $0.requestResponder = responder }
+  }
+
+  func requestReceived(_ request: Message.Request) {
+    let responder = state.withLock { $0.requestResponder }
+    responder?(request)
   }
 
   func responseReceived(

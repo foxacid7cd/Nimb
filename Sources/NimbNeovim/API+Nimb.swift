@@ -35,6 +35,10 @@ public extension API {
     ))
   }
 
+  func handleRequests(with handler: @escaping RPC.RequestHandler) {
+    rpc.handleRequests(with: handler)
+  }
+
   func keyPressed(_ keyPress: KeyPress) {
     fastCall(APIFunctions.NvimInput(keys: keyPress.makeNvimKeyCode()))
   }

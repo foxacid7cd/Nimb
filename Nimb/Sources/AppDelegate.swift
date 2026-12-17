@@ -64,6 +64,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
     renderStats.isEnabled = initialState.debug.isFrameStatsLoggingEnabled
 
     let neovim = Neovim()
+    neovim.api.handleRequests(with: Clipboard.handle)
     self.neovim = neovim
 
     let store = Store(api: neovim.api, initialState: initialState)

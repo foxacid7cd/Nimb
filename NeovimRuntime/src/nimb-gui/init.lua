@@ -232,10 +232,49 @@ local function current_document()
   return vim.uv.fs_stat(path) and path or nil
 end
 
+local function reload_clipboard_provider()
+  if vim.g.loaded_clipboard_provider ~= nil then
+    vim.g.loaded_clipboard_provider = nil
+    vim.cmd.runtime("autoload/provider/clipboard.vim")
+  end
+end
+
+---Makes Nimb the clipboard provider, so yanks reach this Mac's pasteboard
+---even from a remote server. A provider the user configured is left alone.
+---@param channel integer
+local function provide_clipboard(channel)
+  if vim.g.clipboard ~= nil and not (type(vim.g.clipboard) == "table" and vim.g.clipboard.name == "Nimb") then
+    return
+  end
+  -- Once Nimb is gone, Neovim falls back to its own detection.
+  local function request(method, ...)
+    local ok, result = pcall(vim.rpcrequest, channel, method, ...)
+    if not ok then
+      vim.g.clipboard = nil
+      reload_clipboard_provider()
+      return nil
+    end
+    return result
+  end
+  local function copy(lines, regtype)
+    request("nimb_clipboard_set", lines, regtype)
+  end
+  local function paste()
+    return request("nimb_clipboard_get") or {}
+  end
+  vim.g.clipboard = {
+    name = "Nimb",
+    copy = { ["+"] = copy, ["*"] = copy },
+    paste = { ["+"] = paste, ["*"] = paste },
+  }
+  reload_clipboard_provider()
+end
+
 ---Tells Nimb which file the current window shows, for the title bar icon and
 ---Open Recent, whenever that changes.
 ---@param channel integer
 function M.attach(channel)
+  provide_clipboard(channel)
   reported_document = false
   local function report()
     local document = current_document()
