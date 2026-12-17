@@ -250,9 +250,6 @@ public struct Grid: Sendable, Identifiable {
 
       var shouldUpdateCursorDrawRun = false
 
-      let rowLayoutsCopy = layout.rowLayouts
-      let rowDrawRunsCopy = drawRuns.rowDrawRuns
-
       let toRectangle = rectangle
         .applying(offset: -offset)
         .intersection(with: rectangle)
@@ -264,6 +261,8 @@ public struct Grid: Sendable, Identifiable {
 
       // A full-width scroll only changes which row is where, so renumber them
       // and leave every cell put. Disturbed rows are destinations and sources.
+      // Layouts and draw runs rotate too: recycled rows must match their cells,
+      // which a line update equal to them leaves untouched.
       if isFullWidth {
         let lower = min(
           toRectangle.rows.lowerBound,
@@ -274,15 +273,14 @@ public struct Grid: Sendable, Identifiable {
           toRectangle.rows.upperBound + offset.rowsCount,
         )
         layout.cells.rotateRows(lower ..< upper, by: offset.rowsCount)
+        layout.rowLayouts.rotate(lower ..< upper, by: offset.rowsCount)
+        drawRuns.rowDrawRuns.rotate(lower ..< upper, by: offset.rowsCount)
       }
 
       for toRow in toRectangle.rows {
         let fromRow = toRow + offset.rowsCount
 
-        if isFullWidth {
-          layout.rowLayouts[toRow] = rowLayoutsCopy[fromRow]
-          drawRuns.rowDrawRuns[toRow] = rowDrawRunsCopy[fromRow]
-        } else {
+        if !isFullWidth {
           layout.cells.replaceRow(
             toRow,
             columns: rectangle.columns,
@@ -314,7 +312,8 @@ public struct Grid: Sendable, Identifiable {
         )
       }
 
-      return .dirtyRectangles([toRectangle])
+      // Recycled rows changed too when the cells rotated.
+      return .dirtyRectangles([isFullWidth ? rectangle : toRectangle])
 
     case .clear:
       layout.cells = .init(size: layout.cells.size, repeatingElement: .whitespace)

@@ -131,12 +131,7 @@ public struct TwoDimensionalArray<Element> {
   /// end are recycled holding stale content, which the caller then overwrites.
   @inlinable
   public mutating func rotateRows(_ rows: Range<Int>, by offset: Int) {
-    guard !rows.isEmpty, offset != 0, rows.count > abs(offset) else {
-      return
-    }
-    let order = Array(rowOrder[rows])
-    let shift = ((offset % order.count) + order.count) % order.count
-    rowOrder.replaceSubrange(rows, with: order[shift...] + order[..<shift])
+    rowOrder.rotate(rows, by: offset)
   }
 }
 

@@ -160,6 +160,49 @@ final class RedrawPerformanceTests: XCTestCase {
     XCTAssertEqual(grid.drawRuns.rowDrawRuns[1].id, oldIDs[1])
   }
 
+  func testRowLayoutsFollowCellsAfterFullWidthScroll() {
+    let font = Font()
+    let appearance = Appearance()
+    var grid = Grid(
+      id: Grid.OuterID,
+      size: .init(columnsCount: 4, rowsCount: 4),
+      font: font,
+      appearance: appearance,
+    )
+    let blank = Array(repeating: Cell.whitespace, count: 4)
+    for (row, character) in zip(1 ..< 4, ["b", "c", "d"] as [Character]) {
+      _ = grid.applyLineUpdate(
+        originColumn: 0,
+        cells: Array(repeating: Cell(character: character, isDoubleWidth: false, highlightID: 1), count: 4),
+        row: row,
+        font: font,
+        appearance: appearance,
+      )
+    }
+
+    _ = grid.apply(
+      update: .scroll(
+        rectangle: .init(origin: .init(column: 0, row: 0), size: .init(columnsCount: 4, rowsCount: 4)),
+        offset: .init(columnsCount: 0, rowsCount: 1),
+      ),
+      font: font,
+      appearance: appearance,
+    )
+    _ = grid.applyLineUpdates(
+      [.init(originColumn: 0, cells: blank, row: 3)],
+      font: font,
+      appearance: appearance,
+    )
+
+    for row in 0 ..< 4 {
+      XCTAssertEqual(
+        grid.layout.rowLayouts[row].parts,
+        RowLayout(rowCells: grid.layout.cells.rowSlice(row)).parts,
+        "row \(row)",
+      )
+    }
+  }
+
   private func decodedEvents() throws -> [UIEvent] {
     let value = try XCTUnwrap(Unpacker().unpack(Packer().pack(redrawMessageValue())).first)
     let message = try Message(value: value)
