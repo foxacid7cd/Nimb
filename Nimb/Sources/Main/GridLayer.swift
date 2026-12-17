@@ -30,7 +30,7 @@ struct GridRenderInput: Sendable {
 
 /// Stays off the main actor: CALayer's initialisers and draw(in:) are
 /// nonisolated in the SDK, so an isolated subclass cannot override them.
-public nonisolated class GridLayer: CAMetalLayer, CAMetalDisplayLinkDelegate {
+public nonisolated class GridLayer: CAMetalLayer {
   private struct MetalUniforms {
     var viewportSize: SIMD2<Float>
   }
@@ -115,18 +115,11 @@ public nonisolated class GridLayer: CAMetalLayer, CAMetalDisplayLinkDelegate {
     }
   }
 
-  private final class PresentationState: Sendable {
-    private let value = Mutex((generation: 0, hasSignalled: false, inFlight: 0))
+  private final class FirstFrameState: Sendable {
+    private let value = Mutex((generation: 0, hasSignalled: false))
 
-    var canSubmit: Bool {
-      value.withLock { $0.inFlight < GridLayer.maximumFramesInFlight }
-    }
-
-    func submitted() -> Int {
-      value.withLock { state in
-        state.inFlight += 1
-        return state.generation
-      }
+    var generation: Int {
+      value.withLock(\.generation)
     }
 
     func reset() {
@@ -136,10 +129,9 @@ public nonisolated class GridLayer: CAMetalLayer, CAMetalDisplayLinkDelegate {
       }
     }
 
-    func completed(generation: Int, rendered: Bool) -> Bool {
+    func shouldSignal(generation: Int) -> Bool {
       value.withLock { state in
-        state.inFlight -= 1
-        guard rendered, state.generation == generation, !state.hasSignalled else {
+        guard state.generation == generation, !state.hasSignalled else {
           return false
         }
         state.hasSignalled = true
@@ -148,8 +140,16 @@ public nonisolated class GridLayer: CAMetalLayer, CAMetalDisplayLinkDelegate {
     }
   }
 
+  private struct Presentation {
+    var isActive = false
+    var hasPendingFrame = false
+    var isPresenting = false
+  }
+
   private static let metalRenderer = GridMetalRenderer.shared
   private static let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+  /// Also the depth of the instance buffer ring: a drawable only returns to the
+  /// pool once the GPU is done with it, so the two have to agree.
   private static let maximumFramesInFlight = 3
 
   /// Called after this layer's first frame finishes rendering.
@@ -159,10 +159,11 @@ public nonisolated class GridLayer: CAMetalLayer, CAMetalDisplayLinkDelegate {
   private let store: Store
   private nonisolated let isolatedRenderInput = Mutex<GridRenderInput?>(nil)
   private var metalBufferCache: MetalBufferCache? = nil
-  private let presentationState = PresentationState()
-  @MainActor private var displayLink: CAMetalDisplayLink?
-  @MainActor private var isPresentationActive = false
-  @MainActor private var hasPendingFrame = false
+  private let firstFrameState = FirstFrameState()
+  private let presentation = Mutex(Presentation())
+  /// nextDrawable() blocks until the compositor frees a drawable, which paces
+  /// presentation without holding up the main thread.
+  private let presentationQueue = DispatchQueue(label: "foxacid7cd.Nimb.GridLayer.presentation", qos: .userInteractive)
 
   override public init(layer: Any) {
     let gridLayer = layer as! GridLayer
@@ -206,50 +207,10 @@ public nonisolated class GridLayer: CAMetalLayer, CAMetalDisplayLinkDelegate {
     )
   }
 
-  public func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
-    nonisolated(unsafe) let callback = (layer: self, link: link, update: update)
-    MainActor.assumeIsolated {
-      let (layer, link, update) = callback
-      guard
-        link === layer.displayLink,
-        layer.hasPendingFrame,
-        let renderer = Self.metalRenderer,
-        let input = layer.currentRenderInput(),
-        let metalFrame = input.metalFrame
-      else {
-        link.isPaused = true
-        return
-      }
-
-      let drawable = update.drawable
-      let didRender = measuringRenderStage("display", .display) {
-        layer.renderWithMetal(
-          metalFrame: metalFrame,
-          renderer: renderer,
-          drawable: drawable,
-          redrawReceivedAt: input.redrawReceivedAt,
-        )
-      }
-      if didRender {
-        renderStats.count(.presentedMetalFrames)
-        layer.hasPendingFrame = false
-        link.isPaused = true
-      }
-    }
-  }
-
   @MainActor
   func setPresentationActive(_ active: Bool) {
-    guard isPresentationActive != active else {
-      return
-    }
-    isPresentationActive = active
-    if active {
-      updateDisplayLink()
-    } else {
-      displayLink?.invalidate()
-      displayLink = nil
-    }
+    presentation.withLock { $0.isActive = active }
+    schedulePresentation()
   }
 
   @MainActor
@@ -258,21 +219,23 @@ public nonisolated class GridLayer: CAMetalLayer, CAMetalDisplayLinkDelegate {
       return
     }
     guard input.metalFrame != nil else {
-      hasPendingFrame = false
-      displayLink?.isPaused = true
+      presentation.withLock { $0.hasPendingFrame = false }
       setNeedsDisplay()
       return
     }
 
-    if hasPendingFrame {
+    let isCoalesced = presentation.withLock { state in
+      defer { state.hasPendingFrame = true }
+      return state.hasPendingFrame
+    }
+    if isCoalesced {
       renderStats.count(.coalescedMetalFrames)
     }
-    hasPendingFrame = true
-    updateDisplayLink()
+    schedulePresentation()
   }
 
   func resetFirstFrame() {
-    presentationState.reset()
+    firstFrameState.reset()
   }
 
   nonisolated func update(renderInput: GridRenderInput?) {
@@ -286,7 +249,7 @@ public nonisolated class GridLayer: CAMetalLayer, CAMetalDisplayLinkDelegate {
       width: ceil(bounds.width * scale),
       height: ceil(bounds.height * scale),
     )
-    updateDisplayLink()
+    schedulePresentation()
   }
 
   /// Painted behind the drawable, so the only moments it shows -- before the
@@ -295,21 +258,72 @@ public nonisolated class GridLayer: CAMetalLayer, CAMetalDisplayLinkDelegate {
     backgroundColor = color.appKit.cgColor
   }
 
-  @MainActor
-  private func updateDisplayLink() {
-    guard isPresentationActive, hasPendingFrame, drawableSize.width > 0, drawableSize.height > 0 else {
-      displayLink?.isPaused = true
-      return
+  private func schedulePresentation() {
+    let shouldStart = presentation.withLock { state in
+      guard state.isActive, state.hasPendingFrame, !state.isPresenting else {
+        return false
+      }
+      state.isPresenting = true
+      return true
     }
+    if shouldStart {
+      nonisolated(unsafe) let layer = self
+      presentationQueue.async {
+        layer.presentPendingFrames()
+      }
+    }
+  }
 
-    if let displayLink {
-      displayLink.isPaused = false
-    } else {
-      let link = CAMetalDisplayLink(metalLayer: self)
-      link.delegate = self
-      link.preferredFrameLatency = 1
-      link.add(to: .main, forMode: .common)
-      displayLink = link
+  /// Presents as soon as a scene is ready rather than on a display link, which
+  /// added several frames of latency. Scenes arriving meanwhile collapse into
+  /// the latest one.
+  private func presentPendingFrames() {
+    while
+      presentation.withLock({ state in
+        guard state.isActive, state.hasPendingFrame else {
+          state.isPresenting = false
+          return false
+        }
+        state.hasPendingFrame = false
+        return true
+      })
+    {
+      guard
+        drawableSize.width > 0,
+        drawableSize.height > 0,
+        let renderer = Self.metalRenderer,
+        let input = currentRenderInput(),
+        let metalFrame = input.metalFrame
+      else {
+        deferPresentation()
+        return
+      }
+
+      let didRender = measuringRenderStage("display", .display) {
+        guard let drawable = nextDrawable() else {
+          return false
+        }
+        return renderWithMetal(
+          metalFrame: metalFrame,
+          renderer: renderer,
+          drawable: drawable,
+          redrawReceivedAt: input.redrawReceivedAt,
+        )
+      }
+      guard didRender else {
+        deferPresentation()
+        return
+      }
+      renderStats.count(.presentedMetalFrames)
+    }
+  }
+
+  /// Keeps the frame for the next trigger, such as the resize a size mismatch
+  /// implies, instead of retrying it in a loop.
+  private func deferPresentation() {
+    presentation.withLock { state in
+      state.hasPendingFrame = true
+      state.isPresenting = false
     }
   }
 
@@ -346,7 +360,6 @@ public nonisolated class GridLayer: CAMetalLayer, CAMetalDisplayLinkDelegate {
   )
   -> Bool {
     guard
-      presentationState.canSubmit,
       drawable.texture.width == Int(drawableSize.width),
       drawable.texture.height == Int(drawableSize.height),
       let commandBuffer = renderer.commandQueue.makeCommandBuffer()
@@ -430,12 +443,13 @@ public nonisolated class GridLayer: CAMetalLayer, CAMetalDisplayLinkDelegate {
     )
     renderEncoder.endEncoding()
 
-    let presentationState = presentationState
-    let generation = presentationState.submitted()
+    let firstFrameState = firstFrameState
+    let generation = firstFrameState.generation
     let onFirstFrameReady = onFirstFrameReady
     commandBuffer.addCompletedHandler { buffer in
       guard
-        presentationState.completed(generation: generation, rendered: buffer.status == .completed),
+        buffer.status == .completed,
+        firstFrameState.shouldSignal(generation: generation),
         let onFirstFrameReady
       else {
         return

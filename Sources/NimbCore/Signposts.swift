@@ -238,8 +238,8 @@ public final class RenderStats: Sendable {
       } else {
         let index = (95 * latencies.count + 99) / 100 - 1
         latencySummary = String(
-          format: "flush-to-present p95 %.2fms (n=%d)",
-          latencies[index] * 1000, latencies.count,
+          format: "flush-to-present p50 %.2fms p95 %.2fms (n=%d)",
+          latencies[latencies.count / 2] * 1000, latencies[index] * 1000, latencies.count,
         )
       }
 
