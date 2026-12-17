@@ -307,6 +307,10 @@ public class GridsView: NSView, Rendering {
       store.api.keyPressed(.init(event: event))
       return
     }
+    if let keys = metaKeys(for: event) {
+      store.api.fastCall(APIFunctions.NvimInput(keys: keys))
+      return
+    }
 
     interpretingKeyEvent = event
     didInterpretKeyEvent = false
@@ -472,6 +476,38 @@ public class GridsView: NSView, Rendering {
       arrangedGridViews[id] = view
       return view
     }
+  }
+
+  /// An Option chord as Neovim's <M-…>, for the Option keys set to act as Meta,
+  /// keeping the case Shift gives.
+  private func metaKeys(for event: NSEvent) -> String? {
+    guard
+      event.modifierFlags.contains(.option),
+      UserDefaults.standard.optionAsMeta.isMeta(event.modifierFlags),
+      !hasMarkedText(),
+      let characters = event.charactersIgnoringModifiers,
+      let scalar = characters.unicodeScalars.first
+    else {
+      return nil
+    }
+    // Arrows, function keys and the like already go out with M- this way.
+    if scalar.value < 0x20 || scalar.value == 0x7F || (0xF700 ... 0xF8FF).contains(scalar.value) {
+      return KeyPress(event: event).makeNvimKeyCode()
+    }
+    let key =
+      switch characters {
+      case "<":
+        "lt"
+      case "\\":
+        "Bslash"
+      case "|":
+        "Bar"
+      case " ":
+        "Space"
+      default:
+        characters
+      }
+    return "<M-\(key)>"
   }
 
   /// A grid view's frame is a multiple of the cell size, which is fractional,

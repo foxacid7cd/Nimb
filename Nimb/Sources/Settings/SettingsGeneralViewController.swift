@@ -24,6 +24,11 @@ final class SettingsGeneralViewController: NSViewController, Rendering {
     target: self,
     action: #selector(rendererChanged),
   )
+  private lazy var optionAsMetaPopUp = NSPopUpButton(
+    title: "",
+    target: self,
+    action: #selector(optionAsMetaChanged),
+  )
 
   init(store: Store) {
     self.store = store
@@ -48,9 +53,14 @@ final class SettingsGeneralViewController: NSViewController, Rendering {
     rendererPopUp.addItems(withTitles: ["Metal", "Core Graphics"])
     rendererPopUp.setContentHuggingPriority(.defaultHigh, for: .horizontal)
 
+    optionAsMetaPopUp.addItems(withTitles: OptionAsMeta.allCases.map(\.title))
+    optionAsMetaPopUp.selectItem(at: OptionAsMeta.allCases.firstIndex(of: UserDefaults.standard.optionAsMeta) ?? 0)
+    optionAsMetaPopUp.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+
     let grid = NSGridView(views: [
       [label("Editor font"), fontControls],
       [label("Renderer"), rendererPopUp],
+      [label("Option as Meta"), optionAsMetaPopUp],
     ])
     grid.rowSpacing = 14
     grid.columnSpacing = 16
@@ -59,7 +69,7 @@ final class SettingsGeneralViewController: NSViewController, Rendering {
 
     let note =
       NSTextField(
-        wrappingLabelWithString: "Font changes update Neovim's 'guifont' option for this session; add it to vimrc to persist it. Metal is recommended; Core Graphics is useful for troubleshooting rendering differences.",
+        wrappingLabelWithString: "Font changes update Neovim's 'guifont' option for this session; add it to vimrc to persist it. Metal is recommended; Core Graphics is useful for troubleshooting rendering differences. An Option key acting as Meta sends <M-…> chords instead of the characters it types on your layout.",
       )
     note.textColor = .secondaryLabelColor
 
@@ -98,6 +108,10 @@ final class SettingsGeneralViewController: NSViewController, Rendering {
     if wantsCoreGraphics != state.debug.isCoreGraphicsRenderingEnabled {
       store.dispatch(Actions.ToggleCoreGraphicsRendering())
     }
+  }
+
+  @objc private func optionAsMetaChanged() {
+    UserDefaults.standard.optionAsMeta = OptionAsMeta.allCases[optionAsMetaPopUp.indexOfSelectedItem]
   }
 
   private func label(_ title: String) -> NSTextField {

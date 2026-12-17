@@ -1,7 +1,55 @@
 // SPDX-License-Identifier: MIT
 
-import Foundation
+import AppKit
 import NimbState
+
+/// Which Option keys type Meta chords instead of the layout's characters, so
+/// one can stay free for characters like brackets on some layouts.
+enum OptionAsMeta: String, CaseIterable {
+  case none
+  case left
+  case right
+  case both
+
+  var title: String {
+    switch self {
+    case .none:
+      "Off"
+    case .left:
+      "Left Option"
+    case .right:
+      "Right Option"
+    case .both:
+      "Both Option keys"
+    }
+  }
+
+  func isMeta(_ flags: NSEvent.ModifierFlags) -> Bool {
+    let isLeft = flags.rawValue & UInt(NX_DEVICELALTKEYMASK) != 0
+    let isRight = flags.rawValue & UInt(NX_DEVICERALTKEYMASK) != 0
+    return switch self {
+    case .none:
+      false
+    case .left:
+      isLeft
+    case .right:
+      isRight
+    case .both:
+      isLeft || isRight
+    }
+  }
+}
+
+extension UserDefaults {
+  var optionAsMeta: OptionAsMeta {
+    get {
+      string(forKey: "optionAsMeta").flatMap(OptionAsMeta.init(rawValue:)) ?? .none
+    }
+    set {
+      set(newValue.rawValue, forKey: "optionAsMeta")
+    }
+  }
+}
 
 public extension UserDefaults {
   var debug: State.Debug {
