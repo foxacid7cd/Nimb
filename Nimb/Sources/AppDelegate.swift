@@ -184,6 +184,10 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
     var font = state.font
     if case let .string(guifont)? = state.rawOptions["guifont"], guifont != appliedGuifont {
       appliedGuifont = guifont
+      if guifont == "*" {
+        mainMenuController?.handleFont()
+        return
+      }
       let resolved = Font.parseGuifont(guifont)
         .lazy
         .compactMap { entry in

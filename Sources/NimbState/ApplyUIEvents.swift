@@ -552,6 +552,11 @@ public extension Actions {
           }
           updates.isPendingReattachUpdated = true
 
+        case let .chdir(batch):
+          if let last = batch.last {
+            state.workingDirectory = last.path
+          }
+
         case .bell:
           updates.isBellRung = true
 

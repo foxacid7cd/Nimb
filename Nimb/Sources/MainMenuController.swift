@@ -85,6 +85,10 @@ final class MainMenuController: NSObject, Rendering {
   private let debugMenu = NSMenu(title: "Debug")
   private var actionTask: Task<Void, Never>? = nil
 
+  private var workingDirectoryURL: URL? {
+    state.workingDirectory.map { URL(filePath: $0, directoryHint: .isDirectory) }
+  }
+
   init(store: Store) {
     self.store = store
     super.init()
@@ -202,12 +206,21 @@ final class MainMenuController: NSObject, Rendering {
 
   func render() { }
 
+  /// Also what `:set guifont=*` opens, as it does in other GUIs.
+  @objc func handleFont() {
+    let fontManager = NSFontManager.shared
+    fontManager.target = self
+    fontManager.setSelectedFont(state.font.appKit(), isMultiple: false)
+    fontManager.fontPanel(true)!.makeKeyAndOrderFront(nil)
+  }
+
   @objc private func handleSettings() {
     settingsClicked?()
   }
 
   @objc private func handleOpen() {
     let panel = NSOpenPanel()
+    panel.directoryURL = workingDirectoryURL
     panel.canChooseDirectories = false
     panel.showsHiddenFiles = true
     guard panel.runModal() == .OK, let url = panel.url else {
@@ -221,6 +234,7 @@ final class MainMenuController: NSObject, Rendering {
 
   @objc private func handleOpenFolder() {
     let panel = NSOpenPanel()
+    panel.directoryURL = workingDirectoryURL
     panel.canChooseDirectories = true
     panel.canChooseFiles = false
     panel.showsHiddenFiles = true
@@ -267,7 +281,7 @@ final class MainMenuController: NSObject, Rendering {
     panel.showsHiddenFiles = true
     panel.canCreateDirectories = true
     if buffer.name.isEmpty {
-      panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser
+      panel.directoryURL = workingDirectoryURL ?? FileManager.default.homeDirectoryForCurrentUser
       panel.nameFieldStringValue = "Untitled"
     } else {
       let url = URL(filePath: buffer.name)
@@ -308,13 +322,6 @@ final class MainMenuController: NSObject, Rendering {
 
   @objc private func handleQuit() {
     store.api.nimbFast(method: "quit_all")
-  }
-
-  @objc private func handleFont() {
-    let fontManager = NSFontManager.shared
-    fontManager.target = self
-    fontManager.setSelectedFont(state.font.appKit(), isMultiple: false)
-    fontManager.fontPanel(true)!.makeKeyAndOrderFront(nil)
   }
 
   @objc private func handleIncreaseFontSize() {

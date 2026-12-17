@@ -154,6 +154,9 @@ public struct State: Sendable {
   /// The file the current window shows, when it exists on this machine.
   public var documentURL: URL? = nil
 
+  /// Neovim's working directory, where file panels start.
+  public var workingDirectory: String? = nil
+
   public var outerGrid: Grid? {
     get {
       grids[Grid.OuterID]
