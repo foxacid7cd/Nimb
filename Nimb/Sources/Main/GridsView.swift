@@ -281,7 +281,19 @@ public class GridsView: NSView, Rendering {
     gridView(for: event)?.scrollWheel(with: event)
   }
 
+  override public func quickLook(with event: NSEvent) {
+    showDefinition(at: event.locationInWindow)
+  }
+
   override public func keyDown(with event: NSEvent) {
+    if
+      event.modifierFlags.intersection(.deviceIndependentFlagsMask) == [.control, .command],
+      event.charactersIgnoringModifiers == "d",
+      let window
+    {
+      showDefinition(at: window.mouseLocationOutsideOfEventStream)
+      return
+    }
     guard !event.modifierFlags.contains(.command) else {
       super.keyDown(with: event)
       return
@@ -579,6 +591,55 @@ public class GridsView: NSView, Rendering {
       hoveredLink.resolvedPath = resolvedPath
     }
     return hoveredLink
+  }
+
+  /// Looks up the word under the pointer, read from the grid's text, the way
+  /// a force click does in a text view.
+  private func showDefinition(at locationInWindow: NSPoint) {
+    guard
+      let hit = textHit(at: locationInWindow),
+      hit.cell.row < hit.grid.layout.rowsCount
+    else {
+      return
+    }
+    let cells = Array(hit.grid.layout.cells.rowSlice(hit.cell.row))
+    func isWordPart(_ column: Int) -> Bool {
+      guard let character = cells[column].character else {
+        return false
+      }
+      return character.isLetter || character.isNumber || character == "'"
+    }
+    guard cells.indices.contains(hit.cell.column), isWordPart(hit.cell.column) else {
+      return
+    }
+    var start = hit.cell.column
+    while start > 0, isWordPart(start - 1) {
+      start -= 1
+    }
+    var end = hit.cell.column + 1
+    while end < cells.count, isWordPart(end) {
+      end += 1
+    }
+
+    let highlightID = cells[start].highlightID
+    let font = state.font.appKit(
+      isBold: state.appearance.isBold(for: highlightID),
+      isItalic: state.appearance.isItalic(for: highlightID),
+    )
+    let word = NSAttributedString(
+      string: String(cells[start ..< end].compactMap(\.character)),
+      attributes: [
+        .font: font,
+        .foregroundColor: state.appearance.foregroundColor(for: highlightID).appKit,
+      ],
+    )
+    let gridFrame = IntegerRectangle(
+      origin: .init(column: start, row: hit.cell.row),
+      size: .init(columnsCount: end - start, rowsCount: 1),
+    )
+    let frame = convert(hit.gridView.windowFrame(forGridFrame: gridFrame), from: nil)
+    let baseline = frame.minY + (frame.height - font.ascender + font.descender) / 2 - font.descender
+    showDefinition(for: word, at: .init(x: frame.minX, y: baseline))
   }
 
   private func open(_ hoveredLink: HoveredLink) {
