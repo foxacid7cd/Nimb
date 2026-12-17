@@ -16,11 +16,11 @@ let project = Project(
   packages: [
     // Xcode's native SPM integration: Tuist's does not pass -package-name, so
     // packages using the `package` access level fail to build.
-    .remote(url: "https://github.com/apple/swift-collections.git", requirement: .upToNextMajor(from: "1.6.0")),
+    .remote(url: "https://github.com/apple/swift-collections.git", requirement: .upToNextMajor(from: "1.7.7")),
     .remote(url: "https://github.com/apple/swift-algorithms.git", requirement: .upToNextMajor(from: "1.2.1")),
     .remote(url: "https://github.com/apple/swift-argument-parser.git", requirement: .upToNextMajor(from: "1.8.2")),
-    .remote(url: "https://github.com/swiftlang/swift-syntax.git", requirement: .upToNextMajor(from: "603.0.2")),
-    .remote(url: "https://github.com/pointfreeco/swift-custom-dump.git", requirement: .upToNextMajor(from: "1.7.0")),
+    .remote(url: "https://github.com/swiftlang/swift-syntax.git", requirement: .upToNextMajor(from: "604.0.0")),
+    .remote(url: "https://github.com/pointfreeco/swift-custom-dump.git", requirement: .upToNextMajor(from: "1.7.3")),
   ],
   settings: .settings(
     base: ["SDKROOT": "macosx"],

@@ -230,10 +230,8 @@ public class MainViewController: NSViewController, Rendering {
         )
       }
 
-    } else {
-      if let preMaximizeWindowFrame, window.frame != preMaximizeWindowFrame {
-        window.setFrame(preMaximizeWindowFrame, display: true, animate: true)
-      }
+    } else if let preMaximizeWindowFrame, window.frame != preMaximizeWindowFrame {
+      window.setFrame(preMaximizeWindowFrame, display: true, animate: true)
     }
   }
 

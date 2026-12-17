@@ -39,10 +39,7 @@ public struct GridsHierarchy: Sendable {
   }
 
   public mutating func bringToFront(id: Grid.ID) -> Bool {
-    guard id != Grid.OuterID, let node = allNodes[id] else {
-      return false
-    }
-    guard var parentNode = allNodes[node.parent] else {
+    guard id != Grid.OuterID, let node = allNodes[id], var parentNode = allNodes[node.parent] else {
       return false
     }
     var orderChanged = false

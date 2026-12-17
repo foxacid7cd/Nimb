@@ -58,7 +58,7 @@ public enum Message: Sendable, Hashable {
       {
         switch self {
         case let .success(value):
-          return try successBody(value)
+          try successBody(value)
 
         case let .failure(error):
           throw failureBody(error)

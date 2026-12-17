@@ -4,9 +4,9 @@ import Foundation
 import msgpack_c
 
 public enum Value: Sendable, Hashable, ExpressibleByStringLiteral,
-  ExpressibleByBooleanLiteral,
-  ExpressibleByNilLiteral,
-  ExpressibleByDictionaryLiteral
+                   ExpressibleByBooleanLiteral,
+                   ExpressibleByNilLiteral,
+                   ExpressibleByDictionaryLiteral
 {
   case integer(Int)
   case float(Double)

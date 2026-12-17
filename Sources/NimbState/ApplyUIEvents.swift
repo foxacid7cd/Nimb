@@ -468,8 +468,8 @@ public extension Actions {
                     case let .dictionary(rawTabpage) = rawTabpage,
                     let rawID = rawTabpage["tab"]
                       .flatMap(\.ext),
-                      let name = rawTabpage["name"]
-                        .flatMap(\.string)
+                    let name = rawTabpage["name"]
+                      .flatMap(\.string)
                   else {
                     throw Failure("invalid tabline raw value", rawTabpage)
                   }
@@ -499,8 +499,8 @@ public extension Actions {
                     case let .dictionary(rawBuffer) = rawBuffer,
                     let rawID = rawBuffer["buffer"]
                       .flatMap(\.ext),
-                      let name = rawBuffer["name"]
-                        .flatMap(\.string)
+                    let name = rawBuffer["name"]
+                      .flatMap(\.string)
                   else {
                     throw Failure("invalid raw buffer value", rawBuffer)
                   }
