@@ -157,6 +157,16 @@ function M.open_paths(paths)
   end
 end
 
+---Opens paths dropped on a window, there rather than in the current one.
+---@param window integer?
+---@param paths string[]
+function M.drop_paths(window, paths)
+  if window and vim.api.nvim_win_is_valid(window) then
+    vim.api.nvim_set_current_win(window)
+  end
+  return M.open_paths(paths)
+end
+
 function M.write()
   return run({ cmd = "write" })
 end

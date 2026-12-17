@@ -73,6 +73,16 @@ public extension API {
     )
   }
 
+  func dropPaths(_ paths: [String], on windowID: References.Window?) {
+    nimbFast(
+      method: "drop_paths",
+      parameters: [
+        windowID.map { .ext(type: References.Window.type, data: $0.data) } ?? .nil,
+        .array(paths.map(Value.string)),
+      ],
+    )
+  }
+
   func scrollWindow(_ windowID: References.Window, toTopLine topLine: Int) {
     nimbFast(
       method: "scroll_window",

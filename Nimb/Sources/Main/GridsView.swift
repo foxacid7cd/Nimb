@@ -140,6 +140,7 @@ public class GridsView: NSView, Rendering {
     linkUnderlineView.wantsLayer = true
     linkUnderlineView.isHidden = true
     addSubview(linkUnderlineView)
+    registerForDraggedTypes([.fileURL, .string])
 
     // Pressure events never reach this view, though mouse-downs on it carry
     // them, so a force click is caught on its way through the app.
@@ -311,6 +312,35 @@ public class GridsView: NSView, Rendering {
     otherMouseInteractionTarget?
       .report(mouseButton: otherMouseButton, action: "release", with: event)
     otherMouseInteractionTarget = nil
+  }
+
+  override public func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+    canAcceptDrop(sender) ? .copy : []
+  }
+
+  override public func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+    canAcceptDrop(sender) ? .copy : []
+  }
+
+  /// Files open in the window they are dropped on, text is pasted at the
+  /// cursor, as a terminal does with a drop.
+  override public func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+    let pasteboard = sender.draggingPasteboard
+    if
+      let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+      !urls.isEmpty
+    {
+      store.api.dropPaths(
+        urls.map { $0.path(percentEncoded: false) },
+        on: windowID(at: sender.draggingLocation),
+      )
+      return true
+    }
+    if let text = pasteboard.string(forType: .string), !text.isEmpty {
+      store.api.fastCall(APIFunctions.NvimPaste(data: text, crlf: false, phase: -1))
+      return true
+    }
+    return false
   }
 
   override public func scrollWheel(with event: NSEvent) {
@@ -498,6 +528,28 @@ public class GridsView: NSView, Rendering {
       addSubview(view)
       arrangedGridViews[id] = view
       return view
+    }
+  }
+
+  private func canAcceptDrop(_ sender: any NSDraggingInfo) -> Bool {
+    sender.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+      || sender.draggingPasteboard.string(forType: .string) != nil
+  }
+
+  private func windowID(at locationInWindow: NSPoint) -> References.Window? {
+    guard
+      let gridView = gridView(at: convert(locationInWindow, from: nil)),
+      let grid = state.grids[gridView.gridID]
+    else {
+      return nil
+    }
+    switch grid.associatedWindow {
+    case let .plain(window):
+      return window.id
+    case let .floating(window):
+      return window.id
+    default:
+      return nil
     }
   }
 
