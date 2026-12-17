@@ -178,25 +178,30 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
     }
   }
 
-  private func applyGuifontIfNeeded(state: State) {
-    guard
-      case let .string(guifont)? = state.rawOptions["guifont"],
-      guifont != appliedGuifont
-    else {
-      return
-    }
-    appliedGuifont = guifont
-
-    let resolved = Font.parseGuifont(guifont)
-      .lazy
-      .compactMap { entry in
-        NSFont(name: entry.name, size: entry.size ?? state.font.appKit().pointSize)
+  /// 'guifont' and 'linespace' together, so a batch changing both ends in one
+  /// font rather than the second undoing the first.
+  private func applyFontOptionsIfNeeded(state: State) {
+    var font = state.font
+    if case let .string(guifont)? = state.rawOptions["guifont"], guifont != appliedGuifont {
+      appliedGuifont = guifont
+      let resolved = Font.parseGuifont(guifont)
+        .lazy
+        .compactMap { entry in
+          NSFont(name: entry.name, size: entry.size ?? state.font.appKit().pointSize)
+        }
+        .first
+      if let resolved {
+        font = Font(resolved)
       }
-      .first
-    guard let resolved else {
-      return
     }
-    store?.dispatch(Actions.SetFont(value: Font(resolved)))
+    if case let .integer(lineSpace)? = state.rawOptions["linespace"] {
+      font = font.withLineSpace(Double(lineSpace))
+    } else {
+      font = font.withLineSpace(state.font.lineSpace)
+    }
+    if font != state.font {
+      store?.dispatch(Actions.SetFont(value: font))
+    }
   }
 
   /// Called from the main actor already, so it renders inline rather than in a
@@ -210,7 +215,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
       openPendingURLs()
     }
     if updates.isRawOptionsUpdated {
-      applyGuifontIfNeeded(state: state)
+      applyFontOptionsIfNeeded(state: state)
     }
     // Both restart the cycle: a moved cursor waits out blinkwait again, and a
     // mode change may have brought a different set of timings with it.

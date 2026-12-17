@@ -5,6 +5,9 @@ import CoreText
 import NimbCore
 
 public struct Font: Sendable, Hashable {
+  /// 'linespace': points added to every cell's height, centred around the text.
+  public private(set) var lineSpace: Double = 0
+
   private var wrapped: FontBridge.WrappedFont
 
   public var id: Int {
@@ -12,7 +15,7 @@ public struct Font: Sendable, Hashable {
   }
 
   public var cellSize: CGSize {
-    .init(width: wrapped.cellWidth, height: wrapped.cellHeight)
+    .init(width: wrapped.cellWidth, height: cellHeight)
   }
 
   public var cellWidth: Double {
@@ -20,7 +23,7 @@ public struct Font: Sendable, Hashable {
   }
 
   public var cellHeight: Double {
-    wrapped.cellHeight
+    max(wrapped.cellHeight + lineSpace, 1)
   }
 
   @MainActor
@@ -34,11 +37,18 @@ public struct Font: Sendable, Hashable {
   }
 
   public static func == (lhs: Font, rhs: Font) -> Bool {
-    lhs.id == rhs.id
+    lhs.id == rhs.id && lhs.lineSpace == rhs.lineSpace
   }
 
   public func hash(into hasher: inout Hasher) {
     hasher.combine(id)
+    hasher.combine(lineSpace)
+  }
+
+  public func withLineSpace(_ lineSpace: Double) -> Font {
+    var font = self
+    font.lineSpace = lineSpace
+    return font
   }
 
   public func appKit(isBold: Bool = false, isItalic: Bool = false) -> NSFont {
