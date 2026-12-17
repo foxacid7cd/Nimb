@@ -44,10 +44,28 @@ public final class Neovim: Sendable {
     }
   }
 
+  /// Also written to disk where the server's runtime lacks nimb-gui, since
+  /// :checkhealth only finds checks among files on 'runtimepath'.
   private static let installModulesLua = """
-  for name, source in pairs(...) do
-    package.loaded[name] = nil
-    package.preload[name] = assert(loadstring(source, "=" .. name))
+  local files = ...
+  local has_runtime = #vim.api.nvim_get_runtime_file("lua/nimb-gui/init.lua", false) > 0
+  local root = vim.fs.joinpath(vim.fn.stdpath("cache"), "nimb-gui")
+  for file, source in pairs(files) do
+    local module = file == "init.lua" and "nimb-gui" or "nimb-gui." .. file:gsub("%.lua$", "")
+    package.loaded[module] = nil
+    package.preload[module] = assert(loadstring(source, "=" .. module))
+    if not has_runtime then
+      local dir = vim.fs.joinpath(root, "lua", "nimb-gui")
+      vim.fn.mkdir(dir, "p")
+      local handle = io.open(vim.fs.joinpath(dir, file), "w")
+      if handle then
+        handle:write(source)
+        handle:close()
+      end
+    end
+  end
+  if not has_runtime and not vim.tbl_contains(vim.opt.runtimepath:get(), root) then
+    vim.opt.runtimepath:append(root)
   end
   """
 
@@ -230,8 +248,7 @@ public final class Neovim: Sendable {
     for name in try FileManager.default.contentsOfDirectory(atPath: moduleURL.path(percentEncoded: false))
       where name.hasSuffix(".lua")
     {
-      let module = name == "init.lua" ? "nimb-gui" : "nimb-gui.\(name.dropLast(4))"
-      modules[.string(module)] = try .string(String(contentsOf: moduleURL.appending(path: name), encoding: .utf8))
+      modules[.string(name)] = try .string(String(contentsOf: moduleURL.appending(path: name), encoding: .utf8))
     }
     try await api.nvimExecLua(code: Self.installModulesLua, args: [.dictionary(modules)])
 
