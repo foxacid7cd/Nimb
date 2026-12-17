@@ -270,6 +270,43 @@ local function provide_clipboard(channel)
   reload_clipboard_provider()
 end
 
+---While Nimb is in the background, where Neovim's messages cannot be seen,
+---whatever vim.notify is then also posts them as system notifications.
+---@param channel integer
+---@param group integer
+local function forward_notifications(channel, group)
+  local original, forwarding
+  vim.api.nvim_create_autocmd("FocusLost", {
+    group = group,
+    callback = function()
+      if forwarding then
+        return
+      end
+      original = vim.notify
+      forwarding = function(msg, level, opts)
+        level = level or vim.log.levels.INFO
+        if level >= vim.log.levels.INFO then
+          local title = type(opts) == "table" and opts.title or nil
+          pcall(vim.rpcnotify, channel, "nimb_notify", { tostring(msg), level, { title = title } })
+        end
+        return original(msg, level, opts)
+      end
+      vim.notify = forwarding
+    end,
+  })
+  vim.api.nvim_create_autocmd("FocusGained", {
+    group = group,
+    callback = function()
+      -- Left alone if something replaced it meanwhile, such as a notifier
+      -- plugin loading late.
+      if forwarding and vim.notify == forwarding then
+        vim.notify = original
+      end
+      original, forwarding = nil, nil
+    end,
+  })
+end
+
 ---Tells Nimb which file the current window shows, for the title bar icon and
 ---Open Recent, whenever that changes.
 ---@param channel integer
@@ -284,10 +321,12 @@ function M.attach(channel)
     reported_document = document
     pcall(vim.rpcnotify, channel, "nimb_document", document or vim.NIL)
   end
+  local group = vim.api.nvim_create_augroup("nimb-gui", { clear = true })
   vim.api.nvim_create_autocmd({ "BufEnter", "BufFilePost", "BufWritePost", "WinEnter" }, {
-    group = vim.api.nvim_create_augroup("nimb-gui", { clear = true }),
+    group = group,
     callback = report,
   })
+  forward_notifications(channel, group)
   report()
 end
 

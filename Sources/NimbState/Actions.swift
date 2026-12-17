@@ -38,7 +38,6 @@ public enum Actions {
         isCursorBlinkingPhaseUpdated: true,
         isBusyUpdated: true,
         isMouseOnUpdated: true,
-        isNimbNotifiesUpdated: true,
         isApplicationActiveUpdated: true,
         isWindowKeyUpdated: true,
         isErrorExitStatusUpdated: true,
@@ -164,16 +163,6 @@ public enum Actions {
       state.font = value
       state.flushDrawRuns()
       return .init(needFlush: true, isFontUpdated: true)
-    }
-  }
-
-  @PublicInit
-  public struct AddNimbNotifies: Action {
-    public var values: [NimbNotify]
-
-    public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
-      state.nimbNotifies.append(contentsOf: values)
-      return .init(needFlush: true, isNimbNotifiesUpdated: true)
     }
   }
 

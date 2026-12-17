@@ -74,7 +74,6 @@ public struct State: Sendable {
     public var isCursorBlinkingPhaseUpdated: Bool = false
     public var isBusyUpdated: Bool = false
     public var isMouseOnUpdated: Bool = false
-    public var isNimbNotifiesUpdated: Bool = false
     public var isApplicationActiveUpdated: Bool = false
     public var isWindowKeyUpdated: Bool = false
     public var isErrorExitStatusUpdated: Bool = false
@@ -140,7 +139,6 @@ public struct State: Sendable {
   public var cursorBlinkingPhase: Bool = true
   public var isBusy: Bool = false
   public var isMouseOn: Bool = true
-  public var nimbNotifies: [NimbNotify] = []
   public var isApplicationActive: Bool = false
   /// The grid window holding focus, which is not the same as the application
   /// being active: a settings window takes keys away from the grid.
@@ -212,11 +210,6 @@ public struct State: Sendable {
     )
     check("isBusy", updates.isBusyUpdated, isBusy != previous.isBusy)
     check("isMouseOn", updates.isMouseOnUpdated, isMouseOn != previous.isMouseOn)
-    check(
-      "nimbNotifies",
-      updates.isNimbNotifiesUpdated,
-      nimbNotifies != previous.nimbNotifies,
-    )
     check(
       "isApplicationActive",
       updates.isApplicationActiveUpdated,

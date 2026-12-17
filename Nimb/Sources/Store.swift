@@ -81,8 +81,12 @@ public final nonisolated class Store: Sendable {
 
   public let alerts: AsyncStream<Alert>
 
+  /// vim.notify messages nimb-gui forwards while Nimb is in the background.
+  public let notifies: AsyncStream<NimbNotify>
+
   private let actionsContinuation: AsyncStream<Action>.Continuation
   private let alertsContinuation: AsyncStream<Alert>.Continuation
+  private let notifiesContinuation: AsyncStream<NimbNotify>.Continuation
 
   public init(api: API, initialState: State) {
     self.api = api
@@ -91,6 +95,7 @@ public final nonisolated class Store: Sendable {
     (actions, actionsContinuation) = AsyncStream.makeStream()
 
     (alerts, alertsContinuation) = AsyncStream.makeStream()
+    (notifies, notifiesContinuation) = AsyncStream.makeStream()
 
     let pendingActionsStream: AsyncStream<PendingActions>
     let pendingActionsContinuation: AsyncStream<PendingActions>.Continuation
@@ -110,7 +115,7 @@ public final nonisolated class Store: Sendable {
       }
     }
 
-    let neovimNotificationsTask = Task { [alertsContinuation] in
+    let neovimNotificationsTask = Task { [alertsContinuation, notifiesContinuation] in
       do {
         for try await neovimNotificationsBatch in api.neovimNotifications {
           guard !Task.isCancelled else {
@@ -129,8 +134,10 @@ public final nonisolated class Store: Sendable {
             case let .nvimErrorEvent(event):
               alertsContinuation.yield("nvimErrorEvent received \(cd: event)")
 
-            case let .nimbNotify(value):
-              alertsContinuation.yield("nimbNotify received \(cd: value)")
+            case let .nimbNotify(values):
+              for value in values {
+                notifiesContinuation.yield(value)
+              }
 
             case let .document(path):
               // A remote server's paths need not exist here.

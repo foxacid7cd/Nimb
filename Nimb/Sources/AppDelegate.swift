@@ -6,6 +6,7 @@ import NimbCore
 import NimbNeovim
 import NimbState
 import Synchronization
+import UserNotifications
 
 public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
   private enum RecoveryChoice {
@@ -21,6 +22,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
   private var neovim: Neovim? = nil
   private var store: Store? = nil
   private var alertsTask: Task<Void, Never>? = nil
+  private var notifiesTask: Task<Void, Never>? = nil
   private var updatesTask: Task<Void, Never>? = nil
 
   private nonisolated let pendingStateAndUpdates = Mutex<Store.Update?>(nil)
@@ -112,10 +114,20 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
 
   public func applicationDidBecomeActive(_: Notification) {
     store?.dispatch(Actions.SetApplicationActive(value: true))
+    reportFocus()
   }
 
   public func applicationWillResignActive(_: Notification) {
     store?.dispatch(Actions.SetApplicationActive(value: false))
+    reportFocus(isActive: false)
+  }
+
+  /// Drives FocusGained and FocusLost, which Neovim fires only when told.
+  private func reportFocus(isActive: Bool = NSApplication.shared.isActive) {
+    guard isNeovimAttached, let store else {
+      return
+    }
+    store.api.fastCall(APIFunctions.NvimUISetFocus(gained: isActive))
   }
 
   private func openPendingURLs() {
@@ -194,6 +206,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
       // Updates only start once the UI is attached, so the first one is the
       // signal that API calls will be answered.
       isNeovimAttached = true
+      reportFocus()
       openPendingURLs()
     }
     if updates.isRawOptionsUpdated {
@@ -397,6 +410,11 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
         }
       } catch { }
     }
+    notifiesTask = Task { [weak self] in
+      for await notify in store.notifies {
+        self?.post(notify)
+      }
+    }
     updatesTask = Task { [weak self] in
       await self?.runUpdatesLoop(store: store)
     }
@@ -407,23 +425,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
   @concurrent
   private nonisolated func runUpdatesLoop(store: Store) async {
     do {
-      var presentedNimbNotifiesCount = 0
-
       for await (state, updates, redrawReceivedAt) in store.updates {
         try Task.checkCancellation()
-
-        if updates.isNimbNotifiesUpdated {
-          // Clamped, not just advanced: a restart empties the list, and the
-          // count would otherwise stay past its end.
-          presentedNimbNotifiesCount = min(
-            presentedNimbNotifiesCount,
-            state.nimbNotifies.count,
-          )
-          while presentedNimbNotifiesCount < state.nimbNotifies.count {
-            showNimbNotify(state.nimbNotifies[presentedNimbNotifiesCount])
-            presentedNimbNotifiesCount += 1
-          }
-        }
 
         let shouldCreateRenderTask = pendingStateAndUpdates.withLock { value in
           defer {
@@ -538,20 +541,32 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
     await appKitAlert.beginSheetModal(for: mainWindowController!.window!)
   }
 
-  private nonisolated func showNimbNotify(_ notify: NimbNotify) {
-    logger.debug("AppDelegate.showNimbNotify: \(String(customDumping: notify))")
+  /// Only while Nimb is in the background, where Neovim's own message area
+  /// cannot be seen.
+  private func post(_ notify: NimbNotify) {
+    guard !NSApplication.shared.isActive else {
+      return
+    }
+    let content = UNMutableNotificationContent()
+    content.title = notify.title ?? "Neovim"
+    content.body = notify.message
+    switch notify.level {
+    case 3:
+      content.subtitle = "Warning"
 
-    let process = Process()
-    process.executableURL = URL(filePath: "/usr/bin/osascript")
-    process.arguments = [
-      "-e",
-      "display notification \"\(notify.message)\" with title \"\(notify.title ?? "Nimb")\"",
-    ]
-    process.environment = ProcessInfo.processInfo.environment
-    do {
-      try process.run()
-    } catch {
-      logger.error("Failed to run /usr/bin/osascript: \(error)")
+    case 4...:
+      content.subtitle = "Error"
+      content.sound = .default
+
+    default:
+      break
+    }
+    let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+    let center = UNUserNotificationCenter.current()
+    center.requestAuthorization(options: [.alert, .sound]) { isGranted, _ in
+      if isGranted {
+        center.add(request)
+      }
     }
   }
 }
