@@ -196,8 +196,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
     if updates.isCursorUpdated || updates.isModeUpdated || updates.isWindowKeyUpdated {
       restartCursorBlinking(state: state)
     }
-    if updates.isPendingReattachUpdated, let address = state.pendingReattachAddress {
-      reattach(to: address)
+    if updates.isPendingReattachUpdated, let pendingReattach = state.pendingReattach {
+      reattach(pendingReattach)
     }
     if updates.isAppearanceUpdated {
       renderStats.count(.appearanceUpdatedFrames)
@@ -209,7 +209,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
     renderStats.frameCompleted()
   }
 
-  private func reattach(to address: String) {
+  private func reattach(_ pendingReattach: State.PendingReattach) {
     guard let neovim, let store else {
       return
     }
@@ -219,7 +219,11 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
     Task {
       do {
         await store.dispatchAndWait(Actions.ResetState(initialState: restartState()))
-        try await neovim.reattach(to: address, outerGridSize: outerGridSize)
+        try await neovim.reattach(
+          to: pendingReattach.address,
+          channelConfig: pendingReattach.channelConfig,
+          outerGridSize: outerGridSize,
+        )
       } catch {
         await show(alert: .init(error))
       }

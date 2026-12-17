@@ -115,6 +115,13 @@ public struct State: Sendable {
     }
   }
 
+  @PublicInit
+  public struct PendingReattach: Sendable, Equatable {
+    public var address: String
+    /// Channel properties `:restart` hands over, restored before attaching.
+    public var channelConfig: [Value: Value] = [:]
+  }
+
   public var debug: Debug = .init()
   public var rawOptions: OrderedDictionary<String, Value> = [:]
   public var title: String? = nil
@@ -139,7 +146,7 @@ public struct State: Sendable {
   public var errorExitStatus: Int? = nil
 
   /// Cleared once the app has acted on it.
-  public var pendingReattachAddress: String? = nil
+  public var pendingReattach: PendingReattach? = nil
 
   public var outerGrid: Grid? {
     get {
@@ -214,9 +221,9 @@ public struct State: Sendable {
       errorExitStatus != previous.errorExitStatus,
     )
     check(
-      "pendingReattachAddress",
+      "pendingReattach",
       updates.isPendingReattachUpdated,
-      pendingReattachAddress != previous.pendingReattachAddress,
+      pendingReattach != previous.pendingReattach,
     )
 
     return undeclared

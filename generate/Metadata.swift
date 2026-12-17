@@ -33,7 +33,7 @@ public struct Metadata: Sendable {
     public init?(_ value: Value, types: [Metadata.`Type`]) {
       guard
         case let .array(arrayValue) = value,
-        arrayValue.count == 2,
+        arrayValue.count >= 2,
         case let .string(rawType) = arrayValue[0],
         case var .string(name) = arrayValue[1]
       else {

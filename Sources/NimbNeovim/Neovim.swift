@@ -135,10 +135,17 @@ public final class Neovim: Sendable {
     return try await run(newLaunch, outerGridSize: outerGridSize)
   }
 
-  public func reattach(to address: String, outerGridSize: IntegerSize? = nil) async throws {
+  public func reattach(
+    to address: String,
+    channelConfig: [Value: Value] = [:],
+    outerGridSize: IntegerSize? = nil,
+  ) async throws {
     do {
       try api.rpc.reconnect(to: SocketChannel(path: address))
       try await sendClientInfo()
+      if !channelConfig.isEmpty {
+        try await api.nvimChanSet(chan: 0, config: channelConfig)
+      }
       try await attachUI(outerGridSize: outerGridSize)
     } catch {
       isReattaching.withLock { $0 = false }

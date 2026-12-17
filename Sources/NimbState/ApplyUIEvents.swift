@@ -542,13 +542,13 @@ public extension Actions {
 
         case let .restart(batch):
           for params in batch {
-            state.pendingReattachAddress = params.listenAddr
+            state.pendingReattach = .init(address: params.listenAddr, channelConfig: params.chanConfig)
           }
           updates.isPendingReattachUpdated = true
 
         case let .connect(batch):
           for params in batch {
-            state.pendingReattachAddress = params.serverAddr
+            state.pendingReattach = .init(address: params.serverAddr)
           }
           updates.isPendingReattachUpdated = true
 
