@@ -176,6 +176,47 @@ function M.quit_all()
   return run({ cmd = "qall", mods = { confirm = true } })
 end
 
+---Resolves a path seen in a window's text against the window's working
+---directory, then its buffer's directory.
+---@param window integer
+---@param path string
+function M.resolve_path(window, path)
+  if not vim.api.nvim_win_is_valid(window) then
+    return
+  end
+  local candidates = { path }
+  if not vim.startswith(path, "/") and not vim.startswith(path, "~") then
+    candidates = { vim.fn.getcwd(window) .. "/" .. path }
+    local name = vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(window))
+    if name ~= "" then
+      table.insert(candidates, vim.fs.dirname(name) .. "/" .. path)
+    end
+  end
+  for _, candidate in ipairs(candidates) do
+    candidate = vim.fs.normalize(candidate)
+    if vim.uv.fs_stat(candidate) then
+      return r.success(candidate)
+    end
+  end
+end
+
+---Opens a path in the window it was clicked in, at a line and column if given.
+---@param window integer
+---@param path string
+---@param line integer?
+---@param column integer?
+function M.open_path(window, path, line, column)
+  if vim.api.nvim_win_is_valid(window) then
+    vim.api.nvim_set_current_win(window)
+  end
+  local failure = run({ cmd = "edit", args = { path } })
+  if failure or not line then
+    return failure
+  end
+  local last_line = vim.api.nvim_buf_line_count(0)
+  vim.api.nvim_win_set_cursor(0, { math.min(line, last_line), math.max((column or 1) - 1, 0) })
+end
+
 local reported_document = false
 
 ---The file the current window shows, if it is one on disk.

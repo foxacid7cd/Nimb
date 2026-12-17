@@ -50,6 +50,25 @@ public extension API {
     )?.integer
   }
 
+  func resolvePath(_ path: String, in windowID: References.Window) async throws -> String? {
+    try await nimb(
+      method: "resolve_path",
+      parameters: [.ext(type: References.Window.type, data: windowID.data), .string(path)],
+    )?.string
+  }
+
+  func openPath(_ path: String, line: Int?, column: Int?, in windowID: References.Window) {
+    nimbFast(
+      method: "open_path",
+      parameters: [
+        .ext(type: References.Window.type, data: windowID.data),
+        .string(path),
+        line.map(Value.integer) ?? .nil,
+        column.map(Value.integer) ?? .nil,
+      ],
+    )
+  }
+
   func scrollWindow(_ windowID: References.Window, toTopLine topLine: Int) {
     nimbFast(
       method: "scroll_window",

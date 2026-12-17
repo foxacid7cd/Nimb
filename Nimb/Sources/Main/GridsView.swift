@@ -105,6 +105,10 @@ public class GridsView: NSView, Rendering {
   private var interpretingKeyEvent: NSEvent? = nil
   private var textOffsets: [References.Window: (columns: Int, fetchedAt: TimeInterval)] = [:]
   private var textOffsetRequests: Set<References.Window> = []
+  private var resolvedPaths: [PathKey: (path: String?, fetchedAt: TimeInterval)] = [:]
+  private var pathRequests: Set<PathKey> = []
+  private var hoveredLink: HoveredLink? = nil
+  private let linkUnderlineView = NSView()
   private var didInterpretKeyEvent = false
 
   public var upsideDownTransform: CGAffineTransform? {
@@ -128,6 +132,9 @@ public class GridsView: NSView, Rendering {
     addSubview(messageSeparatorView)
     markedTextView.isHidden = true
     addSubview(markedTextView)
+    linkUnderlineView.wantsLayer = true
+    linkUnderlineView.isHidden = true
+    addSubview(linkUnderlineView)
   }
 
   @available(*, unavailable)
@@ -175,6 +182,13 @@ public class GridsView: NSView, Rendering {
   override public func mouseExited(with _: NSEvent) {
     scrollbarHoverTarget?.endScrollbarHover()
     scrollbarHoverTarget = nil
+    hoveredLink = nil
+    updateLinkUnderline()
+  }
+
+  override public func flagsChanged(with event: NSEvent) {
+    super.flagsChanged(with: event)
+    updateMouseCursorUnderPointer()
   }
 
   override public func mouseDown(with event: NSEvent) {
@@ -185,6 +199,11 @@ public class GridsView: NSView, Rendering {
     }
     if case let .scrollbar(target) = leftMouseInteraction {
       target.endScrollbarInteraction()
+    }
+    if event.modifierFlags.contains(.command), let link = link(at: event.locationInWindow) {
+      open(link)
+      leftMouseInteraction = nil
+      return
     }
     guard let target = gridView(for: event) else {
       leftMouseInteraction = nil
@@ -385,12 +404,13 @@ public class GridsView: NSView, Rendering {
       // the order above. Anything walkingGridFrames did not visit — hidden or
       // external grids — keeps its relative position underneath.
       let ordered = Set(orderedGridViews.map(ObjectIdentifier.init))
-      let unvisited = subviews.filter {
-        $0 !== markedTextView && !ordered.contains(ObjectIdentifier($0))
+      let overlays: [NSView] = [linkUnderlineView, markedTextView]
+      let unvisited = subviews.filter { view in
+        !overlays.contains(view) && !ordered.contains(ObjectIdentifier(view))
       }
-      let newSubviews = unvisited + orderedGridViews
-      if subviews != newSubviews + [markedTextView] {
-        subviews = newSubviews + [markedTextView]
+      let newSubviews = unvisited + orderedGridViews + overlays
+      if subviews != newSubviews {
+        subviews = newSubviews
       }
     }
 
@@ -400,7 +420,7 @@ public class GridsView: NSView, Rendering {
 
     renderChildren(arrangedGridViews.values.lazy.map(\.self))
 
-    if updates.isMouseOnUpdated || updates.isBusyUpdated || !updatedLayoutGridIDs.isEmpty {
+    if updates.isMouseOnUpdated || updates.isBusyUpdated || !updatedLayoutGridIDs.isEmpty || hoveredLink != nil {
       updateMouseCursorUnderPointer()
     }
   }
@@ -483,7 +503,10 @@ public class GridsView: NSView, Rendering {
   }
 
   private func updateMouseCursor(at locationInWindow: NSPoint) {
-    mouseCursor(at: locationInWindow).set()
+    hoveredLink = NSEvent.modifierFlags.contains(.command) ? link(at: locationInWindow) : nil
+    updateLinkUnderline()
+    let cursor: NSCursor = hoveredLink != nil ? .pointingHand : mouseCursor(at: locationInWindow)
+    cursor.set()
   }
 
   /// Neovim leaves the pointer shape to the UI (mode_info's mouse_shape is
@@ -492,15 +515,24 @@ public class GridsView: NSView, Rendering {
     guard
       state.isMouseUserInteractionEnabled,
       scrollbarHoverTarget == nil,
-      let gridView = gridView(at: convert(locationInWindow, from: nil)),
-      let grid = state.grids[gridView.gridID]
+      let gridView = gridView(at: convert(locationInWindow, from: nil))
     else {
       return .arrow
     }
+    if gridView.gridID == Grid.OuterID {
+      return outerGridMouseCursor(at: gridView.point(at: locationInWindow))
+    }
+    return textHit(at: locationInWindow) != nil ? .iBeam : .arrow
+  }
 
-    let cell = gridView.point(at: locationInWindow)
-    if grid.id == Grid.OuterID {
-      return outerGridMouseCursor(at: cell)
+  /// A cell of a window's text, outside its gutter, winbar and border.
+  private func textHit(at locationInWindow: NSPoint) -> TextHit? {
+    guard
+      scrollbarHoverTarget == nil,
+      let gridView = gridView(at: convert(locationInWindow, from: nil)),
+      let grid = state.grids[gridView.gridID]
+    else {
+      return nil
     }
 
     let windowID: References.Window
@@ -510,17 +542,90 @@ public class GridsView: NSView, Rendering {
     case let .floating(window):
       windowID = window.id
     default:
-      return .arrow
+      return nil
     }
 
+    let cell = gridView.point(at: locationInWindow)
     let margins = state.viewportMargins[grid.id]
     let size = grid.windowSizeOrSize
-    let isOverText =
-      cell.row >= margins?.top ?? 0
-        && cell.row < size.rowsCount - (margins?.bottom ?? 0)
-        && cell.column >= (margins?.left ?? 0) + (textOffset(of: windowID) ?? 0)
-        && cell.column < size.columnsCount - (margins?.right ?? 0)
-    return isOverText ? .iBeam : .arrow
+    guard
+      cell.row >= margins?.top ?? 0,
+      cell.row < size.rowsCount - (margins?.bottom ?? 0),
+      cell.column >= (margins?.left ?? 0) + (textOffset(of: windowID) ?? 0),
+      cell.column < size.columnsCount - (margins?.right ?? 0)
+    else {
+      return nil
+    }
+    return .init(gridView: gridView, grid: grid, windowID: windowID, cell: cell)
+  }
+
+  private func link(at locationInWindow: NSPoint) -> HoveredLink? {
+    guard
+      let hit = textHit(at: locationInWindow),
+      hit.cell.row < hit.grid.layout.rowsCount,
+      let link = GridLink.find(
+        in: hit.grid.layout.cells.rowSlice(hit.cell.row).map(\.character),
+        at: hit.cell.column,
+      )
+    else {
+      return nil
+    }
+
+    var hoveredLink = HoveredLink(gridView: hit.gridView, windowID: hit.windowID, row: hit.cell.row, link: link)
+    if case let .path(path, _, _) = link.target {
+      guard let resolvedPath = resolvedPath(path, in: hit.windowID) else {
+        return nil
+      }
+      hoveredLink.resolvedPath = resolvedPath
+    }
+    return hoveredLink
+  }
+
+  private func open(_ hoveredLink: HoveredLink) {
+    switch hoveredLink.link.target {
+    case let .url(url):
+      NSWorkspace.shared.open(url)
+    case let .path(_, line, column):
+      if let path = hoveredLink.resolvedPath {
+        store.api.openPath(path, line: line, column: column, in: hoveredLink.windowID)
+      }
+    }
+  }
+
+  private func updateLinkUnderline() {
+    guard let hoveredLink else {
+      linkUnderlineView.isHidden = true
+      return
+    }
+    let gridFrame = IntegerRectangle(
+      origin: .init(column: hoveredLink.link.columns.lowerBound, row: hoveredLink.row),
+      size: .init(columnsCount: hoveredLink.link.columns.count, rowsCount: 1),
+    )
+    let frame = convert(hoveredLink.gridView.windowFrame(forGridFrame: gridFrame), from: nil)
+    linkUnderlineView.frame = snappedToDevicePixels(.init(x: frame.minX, y: frame.minY + 1, width: frame.width, height: 1))
+    linkUnderlineView.layer?.backgroundColor = NSColor.linkColor.cgColor
+    linkUnderlineView.isHidden = false
+  }
+
+  /// Asked of Neovim, which knows the window's directories, and kept briefly
+  /// so hovering does not ask again on every move.
+  private func resolvedPath(_ path: String, in windowID: References.Window) -> String? {
+    let key = PathKey(windowID: windowID, path: path)
+    let cached = resolvedPaths[key]
+    let isStale = cached.map { CACurrentMediaTime() - $0.fetchedAt > 2 } ?? true
+    if isStale, !pathRequests.contains(key) {
+      pathRequests.insert(key)
+      Task {
+        let resolvedPath = await (try? store.api.resolvePath(path, in: windowID)) ?? nil
+        pathRequests.remove(key)
+        if resolvedPaths.count > 512 {
+          resolvedPaths.removeAll()
+        }
+        resolvedPaths[key] = (resolvedPath, CACurrentMediaTime())
+        updateMouseCursorUnderPointer()
+      }
+    }
+    return cached?.path
   }
 
   /// The outer grid holds what lies between windows: a separator in the
@@ -712,4 +817,25 @@ extension GridsView: NSTextInputClient {
   public func characterIndex(for _: NSPoint) -> Int {
     NSNotFound
   }
+}
+
+private struct TextHit {
+  var gridView: GridView
+  var grid: Grid
+  var windowID: References.Window
+  var cell: IntegerPoint
+}
+
+private struct HoveredLink {
+  var gridView: GridView
+  var windowID: References.Window
+  var row: Int
+  var link: GridLink
+  /// Where a path turned out to be.
+  var resolvedPath: String? = nil
+}
+
+private struct PathKey: Hashable {
+  var windowID: References.Window
+  var path: String
 }
