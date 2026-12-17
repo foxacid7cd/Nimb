@@ -298,8 +298,11 @@ public class GridsView: NSView, Rendering {
   }
 
   override public func keyDown(with event: NSEvent) {
-    guard !event.modifierFlags.contains(.command) else {
-      super.keyDown(with: event)
+    // No menu item took it, so it is Neovim's to map as <D-…>.
+    if event.modifierFlags.contains(.command) {
+      if let keys = chordKeys(for: event, modifiers: commandModifiers(of: event.modifierFlags)) {
+        store.api.fastCall(APIFunctions.NvimInput(keys: keys))
+      }
       return
     }
     NSCursor.setHiddenUntilMouseMoves(true)
@@ -478,19 +481,39 @@ public class GridsView: NSView, Rendering {
     }
   }
 
-  /// An Option chord as Neovim's <M-…>, for the Option keys set to act as Meta,
-  /// keeping the case Shift gives.
+  /// An Option chord as Neovim's <M-…>, for the Option keys set to act as Meta.
   private func metaKeys(for event: NSEvent) -> String? {
     guard
       event.modifierFlags.contains(.option),
       UserDefaults.standard.optionAsMeta.isMeta(event.modifierFlags),
-      !hasMarkedText(),
+      !hasMarkedText()
+    else {
+      return nil
+    }
+    return chordKeys(for: event, modifiers: ["M"])
+  }
+
+  private func commandModifiers(of flags: NSEvent.ModifierFlags) -> [String] {
+    var modifiers = [String]()
+    if flags.contains(.control) {
+      modifiers.append("C")
+    }
+    if flags.contains(.option) {
+      modifiers.append("M")
+    }
+    modifiers.append("D")
+    return modifiers
+  }
+
+  /// A chord in Neovim's notation, keeping the case Shift gives a character.
+  private func chordKeys(for event: NSEvent, modifiers: [String]) -> String? {
+    guard
       let characters = event.charactersIgnoringModifiers,
       let scalar = characters.unicodeScalars.first
     else {
       return nil
     }
-    // Arrows, function keys and the like already go out with M- this way.
+    // Arrows, function keys and the like already go out with every modifier.
     if scalar.value < 0x20 || scalar.value == 0x7F || (0xF700 ... 0xF8FF).contains(scalar.value) {
       return KeyPress(event: event).makeNvimKeyCode()
     }
@@ -507,7 +530,7 @@ public class GridsView: NSView, Rendering {
       default:
         characters
       }
-    return "<M-\(key)>"
+    return "<\((modifiers + [key]).joined(separator: "-"))>"
   }
 
   /// A grid view's frame is a multiple of the cell size, which is fractional,

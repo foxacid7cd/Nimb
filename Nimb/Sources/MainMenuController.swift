@@ -90,8 +90,33 @@ final class MainMenuController: NSObject, Rendering {
     super.init()
 
     let appMenu = NSMenu()
+    appMenu.addItem(
+      withTitle: "About Nimb",
+      action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
+      keyEquivalent: "",
+    )
+    appMenu.addItem(.separator())
     settingsMenuItem.target = self
     appMenu.addItem(settingsMenuItem)
+    appMenu.addItem(.separator())
+    let servicesItem = NSMenuItem(title: "Services", action: nil, keyEquivalent: "")
+    let servicesMenu = NSMenu(title: "Services")
+    servicesItem.submenu = servicesMenu
+    NSApplication.shared.servicesMenu = servicesMenu
+    appMenu.addItem(servicesItem)
+    appMenu.addItem(.separator())
+    appMenu.addItem(withTitle: "Hide Nimb", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+    appMenu.addItem(
+      withTitle: "Hide Others",
+      action: #selector(NSApplication.hideOtherApplications(_:)),
+      keyEquivalent: "h",
+    ).keyEquivalentModifierMask = [.option, .command]
+    appMenu.addItem(
+      withTitle: "Show All",
+      action: #selector(NSApplication.unhideAllApplications(_:)),
+      keyEquivalent: "",
+    )
+    appMenu.addItem(.separator())
     quitMenuItem.target = self
     appMenu.addItem(quitMenuItem)
 
@@ -137,8 +162,26 @@ final class MainMenuController: NSObject, Rendering {
 
     debugMenu.delegate = self
 
+    // The standard items, so Command-M and friends do what they do in every
+    // app rather than reaching Neovim as <D-…> chords.
     let windowMenu = NSMenu(title: "Window")
+    windowMenu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+    windowMenu.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+    windowMenu.addItem(.separator())
+    windowMenu.addItem(
+      withTitle: "Enter Full Screen",
+      action: #selector(NSWindow.toggleFullScreen(_:)),
+      keyEquivalent: "f",
+    ).keyEquivalentModifierMask = [.control, .command]
+    windowMenu.addItem(.separator())
+    windowMenu.addItem(
+      withTitle: "Bring All to Front",
+      action: #selector(NSApplication.arrangeInFront(_:)),
+      keyEquivalent: "",
+    )
+    NSApplication.shared.windowsMenu = windowMenu
     let helpMenu = NSMenu(title: "Help")
+    NSApplication.shared.helpMenu = helpMenu
 
     let submenus = [
       appMenu,
