@@ -43,6 +43,13 @@ public extension API {
     fastCall(APIFunctions.NvimInput(keys: text.replacingOccurrences(of: "<", with: "<lt>")))
   }
 
+  func textOffset(of windowID: References.Window) async throws -> Int? {
+    try await nimb(
+      method: "text_offset",
+      parameters: [.ext(type: References.Window.type, data: windowID.data)],
+    )?.integer
+  }
+
   func scrollWindow(_ windowID: References.Window, toTopLine topLine: Int) {
     nimbFast(
       method: "scroll_window",

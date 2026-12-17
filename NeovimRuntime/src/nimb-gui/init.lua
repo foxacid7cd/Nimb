@@ -36,6 +36,15 @@ function M.scroll_window(window, topline)
   end)
 end
 
+---Columns left of the text: number, sign and fold columns.
+---@param window integer
+function M.text_offset(window)
+  if not vim.api.nvim_win_is_valid(window) then
+    return
+  end
+  return r.success(vim.fn.getwininfo(window)[1].textoff)
+end
+
 local visual_modes = { v = true, V = true, ["\22"] = true }
 
 ---The visual selection, or the current line when nothing is selected, read

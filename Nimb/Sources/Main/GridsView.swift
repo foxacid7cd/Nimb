@@ -3,6 +3,7 @@
 import AppKit
 import Collections
 import NimbCore
+import NimbNeovim
 import NimbState
 
 private final class MessageSeparatorView: NSView {
@@ -102,6 +103,8 @@ public class GridsView: NSView, Rendering {
   private var markedText = NSAttributedString()
   private var markedSelectionRange = NSRange(location: NSNotFound, length: 0)
   private var interpretingKeyEvent: NSEvent? = nil
+  private var textOffsets: [References.Window: (columns: Int, fetchedAt: TimeInterval)] = [:]
+  private var textOffsetRequests: Set<References.Window> = []
   private var didInterpretKeyEvent = false
 
   public var upsideDownTransform: CGAffineTransform? {
@@ -149,7 +152,7 @@ public class GridsView: NSView, Rendering {
     }
     addTrackingArea(.init(
       rect: bounds,
-      options: [.inVisibleRect, .activeInKeyWindow, .mouseMoved, .mouseEnteredAndExited],
+      options: [.inVisibleRect, .activeInKeyWindow, .mouseMoved, .mouseEnteredAndExited, .cursorUpdate],
       owner: self,
       userInfo: nil,
     ))
@@ -162,6 +165,11 @@ public class GridsView: NSView, Rendering {
       scrollbarHoverTarget?.endScrollbarHover()
       scrollbarHoverTarget = newHoverTarget
     }
+    updateMouseCursor(at: event.locationInWindow)
+  }
+
+  override public func cursorUpdate(with event: NSEvent) {
+    updateMouseCursor(at: event.locationInWindow)
   }
 
   override public func mouseExited(with _: NSEvent) {
@@ -259,6 +267,7 @@ public class GridsView: NSView, Rendering {
       super.keyDown(with: event)
       return
     }
+    NSCursor.setHiddenUntilMouseMoves(true)
     if event.modifierFlags.contains(.control), !hasMarkedText() {
       store.api.keyPressed(.init(event: event))
       return
@@ -387,6 +396,10 @@ public class GridsView: NSView, Rendering {
     }
 
     renderChildren(arrangedGridViews.values.lazy.map(\.self))
+
+    if updates.isMouseOnUpdated || updates.isBusyUpdated || !updatedLayoutGridIDs.isEmpty {
+      updateMouseCursorUnderPointer()
+    }
   }
 
   public func windowFrame(
@@ -442,7 +455,10 @@ public class GridsView: NSView, Rendering {
   /// status lines are drawn by Neovim on the outer grid, in the gaps window
   /// grids leave behind.
   private func gridView(for event: NSEvent) -> GridView? {
-    let location = convert(event.locationInWindow, from: nil)
+    gridView(at: convert(event.locationInWindow, from: nil))
+  }
+
+  private func gridView(at location: NSPoint) -> GridView? {
     for case let gridView as GridView in subviews.reversed()
       where !gridView.isHidden
       && state.grids[gridView.gridID]?.isFocusable == true
@@ -451,6 +467,93 @@ public class GridsView: NSView, Rendering {
       return gridView
     }
     return arrangedGridViews[Grid.OuterID]
+  }
+
+  private func updateMouseCursorUnderPointer() {
+    guard let window, window.isKeyWindow else {
+      return
+    }
+    let location = window.mouseLocationOutsideOfEventStream
+    if bounds.contains(convert(location, from: nil)) {
+      updateMouseCursor(at: location)
+    }
+  }
+
+  private func updateMouseCursor(at locationInWindow: NSPoint) {
+    mouseCursor(at: locationInWindow).set()
+  }
+
+  /// Neovim leaves the pointer shape to the UI (mode_info's mouse_shape is
+  /// unimplemented), so it is derived from what lies under the pointer.
+  private func mouseCursor(at locationInWindow: NSPoint) -> NSCursor {
+    guard
+      state.isMouseUserInteractionEnabled,
+      scrollbarHoverTarget == nil,
+      let gridView = gridView(at: convert(locationInWindow, from: nil)),
+      let grid = state.grids[gridView.gridID]
+    else {
+      return .arrow
+    }
+
+    let cell = gridView.point(at: locationInWindow)
+    if grid.id == Grid.OuterID {
+      return outerGridMouseCursor(at: cell)
+    }
+
+    let windowID: References.Window
+    switch grid.associatedWindow {
+    case let .plain(window):
+      windowID = window.id
+    case let .floating(window):
+      windowID = window.id
+    default:
+      return .arrow
+    }
+
+    let margins = state.viewportMargins[grid.id]
+    let size = grid.windowSizeOrSize
+    let isOverText =
+      cell.row >= margins?.top ?? 0
+        && cell.row < size.rowsCount - (margins?.bottom ?? 0)
+        && cell.column >= (margins?.left ?? 0) + (textOffset(of: windowID) ?? 0)
+        && cell.column < size.columnsCount - (margins?.right ?? 0)
+    return isOverText ? .iBeam : .arrow
+  }
+
+  /// The outer grid holds what lies between windows: a separator in the
+  /// column after a window, its status line in the row below it.
+  private func outerGridMouseCursor(at cell: IntegerPoint) -> NSCursor {
+    for grid in state.grids.values where !grid.isHidden {
+      guard case let .plain(window) = grid.associatedWindow else {
+        continue
+      }
+      let rows = window.origin.row ..< window.origin.row + window.size.rowsCount
+      let columns = window.origin.column ..< window.origin.column + window.size.columnsCount
+      if rows.contains(cell.row), cell.column == columns.upperBound {
+        return .columnResize
+      }
+      if columns.contains(cell.column), cell.row == rows.upperBound {
+        return .rowResize
+      }
+    }
+    return .arrow
+  }
+
+  /// Fetched rather than pushed, and refreshed at most once a second, since the
+  /// number column widens with the buffer and only matters under the pointer.
+  private func textOffset(of windowID: References.Window) -> Int? {
+    let cached = textOffsets[windowID]
+    let isStale = cached.map { CACurrentMediaTime() - $0.fetchedAt > 1 } ?? true
+    if isStale, !textOffsetRequests.contains(windowID) {
+      textOffsetRequests.insert(windowID)
+      Task {
+        let columns = try? await store.api.textOffset(of: windowID)
+        textOffsetRequests.remove(windowID)
+        textOffsets[windowID] = (columns ?? 0, CACurrentMediaTime())
+        updateMouseCursorUnderPointer()
+      }
+    }
+    return cached?.columns
   }
 
   private func point(for event: NSEvent) -> IntegerPoint {

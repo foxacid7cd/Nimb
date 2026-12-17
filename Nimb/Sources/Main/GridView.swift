@@ -413,10 +413,14 @@ public class GridView: NSView, CALayerDelegate, Rendering {
   }
 
   public func point(for event: NSEvent) -> IntegerPoint {
+    point(at: event.locationInWindow)
+  }
+
+  public func point(at locationInWindow: NSPoint) -> IntegerPoint {
     guard let upsideDownTransform else {
       return .init()
     }
-    let upsideDownLocation = convert(event.locationInWindow, from: nil)
+    let upsideDownLocation = convert(locationInWindow, from: nil)
       .applying(upsideDownTransform)
     return .init(
       // floor, not Int(): a drag past this view's edge produces negative
