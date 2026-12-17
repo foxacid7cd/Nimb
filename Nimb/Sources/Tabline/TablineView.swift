@@ -33,6 +33,8 @@ final class TablineView: NSVisualEffectView, Rendering {
   private let tabsMaskLayer = CALayer()
   private var tabsScrollViewFrameObservation: NSKeyValueObservation? = nil
   private let titleTextField = NSTextField(labelWithString: "")
+  private let documentIconView = TablineDocumentIconView()
+  private lazy var titleStackView = NSStackView(views: [documentIconView, titleTextField])
   private let modeView = TablineModeView()
   private var modeViewWidthConstraint: NSLayoutConstraint! = nil
 
@@ -157,15 +159,18 @@ final class TablineView: NSVisualEffectView, Rendering {
       priority: .init(rawValue: 500),
     )
 
-    addSubview(titleTextField)
-    titleTextField.centerX(to: self, priority: .init(rawValue: 100))
-    titleTextField.centerY(to: self)
-    titleTextField.leadingToTrailing(
+    titleStackView.orientation = .horizontal
+    titleStackView.alignment = .centerY
+    titleStackView.spacing = 4
+    addSubview(titleStackView)
+    titleStackView.centerX(to: self, priority: .init(rawValue: 100))
+    titleStackView.centerY(to: self)
+    titleStackView.leadingToTrailing(
       of: buffersScrollView,
       offset: 10,
       relation: .equalOrGreater,
     )
-    titleTextField.trailingToLeading(
+    titleStackView.trailingToLeading(
       of: tabsScrollView,
       offset: -10,
       relation: .equalOrLess,
@@ -202,6 +207,14 @@ final class TablineView: NSVisualEffectView, Rendering {
   /// title bar: the whole of it drags the window, including the gaps between
   /// items, which is what a title bar does everywhere else.
   override func mouseDown(with event: NSEvent) {
+    if
+      event.modifierFlags.contains(.command),
+      documentIconView.url != nil,
+      titleStackView.frame.contains(convert(event.locationInWindow, from: nil))
+    {
+      documentIconView.showPathMenu(with: event)
+      return
+    }
     window?.performDrag(with: event)
   }
 
@@ -223,6 +236,10 @@ final class TablineView: NSVisualEffectView, Rendering {
       )
     }
 
+    if updates.isDocumentUpdated {
+      documentIconView.url = state.documentURL
+    }
+
     if updates.isModeUpdated {
       modeView.mode = state.mode?.name
     }
@@ -230,6 +247,7 @@ final class TablineView: NSVisualEffectView, Rendering {
     if updates.isApplicationActiveUpdated {
       modeView.isApplicationActive = state.isApplicationActive
       titleTextField.alphaValue = state.isApplicationActive ? 0.8 : 0.7
+      documentIconView.alphaValue = state.isApplicationActive ? 1 : 0.6
 
       let sublayersOpacity: Double = state.isApplicationActive ? 1 : 0.7
       buffersScrollView.alphaValue = sublayersOpacity

@@ -34,6 +34,7 @@ final class MainMenuController: NSObject, Rendering {
     action: #selector(handleOpenFolder),
     keyEquivalent: "o",
   )
+  private let openRecentMenu = NSMenu(title: "Open Recent")
   private let saveMenuItem = NSMenuItem(
     title: "Save",
     action: #selector(handleSave),
@@ -100,6 +101,10 @@ final class MainMenuController: NSObject, Rendering {
     openFolderMenuItem.target = self
     openFolderMenuItem.keyEquivalentModifierMask = [.shift, .command]
     fileMenu.addItem(openFolderMenuItem)
+    openRecentMenu.delegate = self
+    let openRecentMenuItem = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
+    openRecentMenuItem.submenu = openRecentMenu
+    fileMenu.addItem(openRecentMenuItem)
     fileMenu.addItem(.separator())
     saveMenuItem.target = self
     saveMenuItem.keyEquivalentModifierMask = [.command]
@@ -590,9 +595,37 @@ extension MainMenuController: NSMenuDelegate {
         toggleReducingOnMainThreadMenuItem,
       ]
 
+    case openRecentMenu:
+      let urls = NSDocumentController.shared.recentDocumentURLs
+      menu.items = urls.map { url in
+        let item = makeItem(FileManager.default.displayName(atPath: url.path(percentEncoded: false)), action: #selector(handleOpenRecent))
+        item.representedObject = url
+        item.image = NSWorkspace.shared.icon(forFile: url.path(percentEncoded: false))
+        item.image?.size = .init(width: 16, height: 16)
+        item.toolTip = url.path(percentEncoded: false)
+        return item
+      }
+      if !urls.isEmpty {
+        menu.addItem(.separator())
+      }
+      let clearItem = makeItem("Clear Menu", action: #selector(handleClearRecent))
+      clearItem.isEnabled = !urls.isEmpty
+      menu.addItem(clearItem)
+
     default:
       break
     }
+  }
+
+  @objc private func handleOpenRecent(_ sender: NSMenuItem) {
+    guard let url = sender.representedObject as? URL else {
+      return
+    }
+    store.api.nimbFast(method: "open_paths", parameters: [.array([.string(url.path(percentEncoded: false))])])
+  }
+
+  @objc private func handleClearRecent() {
+    NSDocumentController.shared.clearRecentDocuments(nil)
   }
 
   private func makeItem(

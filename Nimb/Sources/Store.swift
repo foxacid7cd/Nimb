@@ -132,6 +132,12 @@ public final nonisolated class Store: Sendable {
             case let .nimbNotify(value):
               alertsContinuation.yield("nimbNotify received \(cd: value)")
 
+            case let .document(path):
+              // A remote server's paths need not exist here.
+              let url = path.map { URL(filePath: $0) }
+                .flatMap { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) ? $0 : nil }
+              pendingActionsContinuation.yield(.single(Actions.SetDocument(url: url)))
+
             case let .channelClosed(number):
               closedChannelNumber = number
             }

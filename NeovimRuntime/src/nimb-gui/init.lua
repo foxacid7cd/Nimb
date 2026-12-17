@@ -176,4 +176,39 @@ function M.quit_all()
   return run({ cmd = "qall", mods = { confirm = true } })
 end
 
+local reported_document = false
+
+---The file the current window shows, if it is one on disk.
+local function current_document()
+  if vim.bo.buftype ~= "" then
+    return nil
+  end
+  local name = vim.api.nvim_buf_get_name(0)
+  if name == "" then
+    return nil
+  end
+  local path = vim.fs.normalize(vim.fn.fnamemodify(name, ":p"))
+  return vim.uv.fs_stat(path) and path or nil
+end
+
+---Tells Nimb which file the current window shows, for the title bar icon and
+---Open Recent, whenever that changes.
+---@param channel integer
+function M.attach(channel)
+  reported_document = false
+  local function report()
+    local document = current_document()
+    if document == reported_document then
+      return
+    end
+    reported_document = document
+    pcall(vim.rpcnotify, channel, "nimb_document", document or vim.NIL)
+  end
+  vim.api.nvim_create_autocmd({ "BufEnter", "BufFilePost", "BufWritePost", "WinEnter" }, {
+    group = vim.api.nvim_create_augroup("nimb-gui", { clear = true }),
+    callback = report,
+  })
+  report()
+end
+
 return M

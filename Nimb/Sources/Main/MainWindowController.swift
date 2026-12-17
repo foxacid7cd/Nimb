@@ -70,6 +70,10 @@ public class MainWindowController: NSWindowController, Rendering {
       }
     }
 
+    if updates.isDocumentUpdated, let url = state.documentURL {
+      NSDocumentController.shared.noteNewRecentDocumentURL(url)
+    }
+
     renderChildren(viewController)
 
     if !canReportOuterGridSize, state.outerGrid != nil {

@@ -65,6 +65,9 @@ public final class API: Sendable {
           .map { try NimbNotify($0) }
         return .nimbNotify(notifies)
 
+      case "nimb_document":
+        return .document(notification.parameters.first?.string)
+
       default:
         return nil
       }

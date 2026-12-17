@@ -4,6 +4,8 @@ public enum NeovimNotification: Sendable, Equatable {
   case redraw([UIEvent])
   case nvimErrorEvent(NeovimErrorEvent)
   case nimbNotify([NimbNotify])
+  /// Path of the file the current window shows, nil when it shows none.
+  case document(String?)
   /// Not from Neovim: the RPC channel with this number reached end of stream.
   case channelClosed(Int)
 }

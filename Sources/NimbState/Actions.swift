@@ -44,6 +44,7 @@ public enum Actions {
         isErrorExitStatusUpdated: true,
         isPendingReattachUpdated: true,
         isClosedChannelUpdated: true,
+        isDocumentUpdated: true,
       )
     }
   }
@@ -119,6 +120,19 @@ public enum Actions {
       state.closedChannelNumber = number
       // Ends the redraw frame too: nothing will complete one the channel left open.
       return .init(needFlush: true, isFromRedrawBatch: true, isClosedChannelUpdated: true)
+    }
+  }
+
+  @PublicInit
+  public struct SetDocument: Action {
+    public var url: URL? = nil
+
+    public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
+      guard state.documentURL != url else {
+        return .init()
+      }
+      state.documentURL = url
+      return .init(needFlush: true, isDocumentUpdated: true)
     }
   }
 

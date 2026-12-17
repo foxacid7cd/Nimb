@@ -80,6 +80,7 @@ public struct State: Sendable {
     public var isErrorExitStatusUpdated: Bool = false
     public var isPendingReattachUpdated: Bool = false
     public var isClosedChannelUpdated: Bool = false
+    public var isDocumentUpdated: Bool = false
     public var isBellRung: Bool = false
     public var isVisualBellRung: Bool = false
 
@@ -151,6 +152,9 @@ public struct State: Sendable {
 
   /// The RPC channel that last reached end of stream.
   public var closedChannelNumber: Int? = nil
+
+  /// The file the current window shows, when it exists on this machine.
+  public var documentURL: URL? = nil
 
   public var outerGrid: Grid? {
     get {
@@ -234,6 +238,7 @@ public struct State: Sendable {
       updates.isClosedChannelUpdated,
       closedChannelNumber != previous.closedChannelNumber,
     )
+    check("documentURL", updates.isDocumentUpdated, documentURL != previous.documentURL)
 
     return undeclared
   }
