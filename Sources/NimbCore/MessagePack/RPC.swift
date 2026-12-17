@@ -9,23 +9,32 @@ import msgpack_c
 import Synchronization
 
 public final class RPC: Sendable {
-  public let notifications: AsyncThrowingStream<[Message.Notification], any Error>
+  public enum Event: Sendable {
+    case notifications([Message.Notification])
+    /// The channel `reconnect(to:)` numbered so reached end of stream. The one
+    /// handed to `init` is number 0.
+    case channelClosed(Int)
+  }
 
-  private let target: Mutex<any Channel>
+  private typealias NumberedChannel = (channel: any Channel, number: Int)
+
+  public let events: AsyncThrowingStream<Event, any Error>
+
+  private let target: Mutex<NumberedChannel>
   /// Channels the reader works through in order; the transport outlives any
   /// one of them.
-  private let targetsContinuation: AsyncStream<any Channel>.Continuation
+  private let targetsContinuation: AsyncStream<NumberedChannel>.Continuation
   private let storage = Storage()
   private let packer = Mutex<Packer>(.init())
 
   public init(_ target: any Channel) {
-    self.target = .init(target)
+    self.target = .init((target, 0))
 
-    let (targets, targetsContinuation) = AsyncStream<any Channel>.makeStream()
+    let (targets, targetsContinuation) = AsyncStream<NumberedChannel>.makeStream()
     self.targetsContinuation = targetsContinuation
-    targetsContinuation.yield(target)
+    targetsContinuation.yield((target, 0))
 
-    notifications = AsyncThrowingStream<[Message.Notification], any Error> { [storage] continuation in
+    events = AsyncThrowingStream<Event, any Error> { [storage] continuation in
       Task {
         await Self.read(from: targets, into: storage, yieldingTo: continuation)
       }
@@ -36,24 +45,25 @@ public final class RPC: Sendable {
   /// would inherit the main actor from where RPC.init is reached.
   @concurrent
   private static func read(
-    from targets: AsyncStream<any Channel>,
+    from targets: AsyncStream<NumberedChannel>,
     into storage: Storage,
-    yieldingTo continuation: AsyncThrowingStream<[Message.Notification], any Error>.Continuation,
+    yieldingTo continuation: AsyncThrowingStream<Event, any Error>.Continuation,
   ) async {
     for await target in targets {
       // A fresh unpacker per channel: half a message from the old server must
       // not lead into the new one's stream.
-      await read(from: target, into: storage, yieldingTo: continuation)
+      await read(from: target.channel, into: storage, yieldingTo: continuation)
       guard !Task.isCancelled else {
         break
       }
+      continuation.yield(.channelClosed(target.number))
     }
   }
 
   private static func read(
     from target: any Channel,
     into storage: Storage,
-    yieldingTo continuation: AsyncThrowingStream<[Message.Notification], any Error>.Continuation,
+    yieldingTo continuation: AsyncThrowingStream<Event, any Error>.Continuation,
   ) async {
     do {
       var notifications = [Message.Notification]()
@@ -88,7 +98,7 @@ public final class RPC: Sendable {
         }
 
         if !notifications.isEmpty {
-          continuation.yield(notifications)
+          continuation.yield(.notifications(notifications))
           notifications.removeAll(keepingCapacity: true)
         }
       }
@@ -98,10 +108,15 @@ public final class RPC: Sendable {
     }
   }
 
-  /// `notifications` carries on across the swap.
-  public func reconnect(to newTarget: any Channel) {
-    target.withLock { $0 = newTarget }
-    targetsContinuation.yield(newTarget)
+  /// `events` carries on across the swap. Returns the number
+  /// `Event.channelClosed` reports the new channel by.
+  @discardableResult
+  public func reconnect(to newTarget: any Channel) -> Int {
+    target.withLock { target in
+      target = (newTarget, target.number + 1)
+      targetsContinuation.yield(target)
+      return target.number
+    }
   }
 
   @discardableResult
@@ -167,7 +182,7 @@ public final class RPC: Sendable {
   /// Under the target's own lock, which serialises writes: a pipe is atomic
   /// only to PIPE_BUF, so larger messages could otherwise interleave.
   private func write(_ data: Data) {
-    try? target.withLock { try $0.write(data) }
+    try? target.withLock { try $0.channel.write(data) }
   }
 }
 

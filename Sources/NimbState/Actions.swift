@@ -43,6 +43,7 @@ public enum Actions {
         isWindowKeyUpdated: true,
         isErrorExitStatusUpdated: true,
         isPendingReattachUpdated: true,
+        isClosedChannelUpdated: true,
       )
     }
   }
@@ -107,6 +108,17 @@ public enum Actions {
     public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
       state.debug.isStoreActionsLoggingEnabled.toggle()
       return .init(needFlush: true, isDebugUpdated: true)
+    }
+  }
+
+  @PublicInit
+  public struct SetClosedChannel: Action {
+    public var number: Int
+
+    public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
+      state.closedChannelNumber = number
+      // Ends the redraw frame too: nothing will complete one the channel left open.
+      return .init(needFlush: true, isFromRedrawBatch: true, isClosedChannelUpdated: true)
     }
   }
 

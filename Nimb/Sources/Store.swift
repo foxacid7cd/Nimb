@@ -114,6 +114,7 @@ public final nonisolated class Store: Sendable {
 
           var redrawBatches = [[UIEvent]]()
           redrawBatches.reserveCapacity(neovimNotificationsBatch.count)
+          var closedChannelNumber: Int?
 
           for notification in neovimNotificationsBatch {
             switch notification {
@@ -125,11 +126,17 @@ public final nonisolated class Store: Sendable {
 
             case let .nimbNotify(value):
               alertsContinuation.yield("nimbNotify received \(cd: value)")
+
+            case let .channelClosed(number):
+              closedChannelNumber = number
             }
           }
 
           if !redrawBatches.isEmpty {
             pendingActionsContinuation.yield(.redrawBatches(redrawBatches))
+          }
+          if let closedChannelNumber {
+            pendingActionsContinuation.yield(.single(Actions.SetClosedChannel(number: closedChannelNumber)))
           }
         }
       } catch {

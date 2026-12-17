@@ -135,18 +135,22 @@ public final class Neovim: Sendable {
     return try await run(newLaunch, outerGridSize: outerGridSize)
   }
 
+  /// Returns the RPC channel number `NeovimNotification.channelClosed` reports
+  /// once the server goes away.
   public func reattach(
     to address: String,
     channelConfig: [Value: Value] = [:],
     outerGridSize: IntegerSize? = nil,
-  ) async throws {
+  ) async throws
+  -> Int {
     do {
-      try api.rpc.reconnect(to: SocketChannel(path: address))
+      let channelNumber = try api.rpc.reconnect(to: SocketChannel(path: address))
       try await sendClientInfo()
       if !channelConfig.isEmpty {
         try await api.nvimChanSet(chan: 0, config: channelConfig)
       }
       try await attachUI(outerGridSize: outerGridSize)
+      return channelNumber
     } catch {
       isReattaching.withLock { $0 = false }
       throw error
@@ -157,7 +161,7 @@ public final class Neovim: Sendable {
     isReattaching.withLock { $0 = true }
   }
 
-  public func consumeExpectedProcessExit() -> Bool {
+  public func consumeExpectedServerExit() -> Bool {
     isReattaching.withLock { value in
       defer { value = false }
       return value

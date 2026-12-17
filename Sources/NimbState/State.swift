@@ -79,6 +79,7 @@ public struct State: Sendable {
     public var isWindowKeyUpdated: Bool = false
     public var isErrorExitStatusUpdated: Bool = false
     public var isPendingReattachUpdated: Bool = false
+    public var isClosedChannelUpdated: Bool = false
     public var isBellRung: Bool = false
     public var isVisualBellRung: Bool = false
 
@@ -147,6 +148,9 @@ public struct State: Sendable {
 
   /// Cleared once the app has acted on it.
   public var pendingReattach: PendingReattach? = nil
+
+  /// The RPC channel that last reached end of stream.
+  public var closedChannelNumber: Int? = nil
 
   public var outerGrid: Grid? {
     get {
@@ -224,6 +228,11 @@ public struct State: Sendable {
       "pendingReattach",
       updates.isPendingReattachUpdated,
       pendingReattach != previous.pendingReattach,
+    )
+    check(
+      "closedChannelNumber",
+      updates.isClosedChannelUpdated,
+      closedChannelNumber != previous.closedChannelNumber,
     )
 
     return undeclared

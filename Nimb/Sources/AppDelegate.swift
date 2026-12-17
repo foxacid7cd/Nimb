@@ -35,6 +35,13 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
 
   private var cursorBlinkTask: Task<Void, Never>? = nil
 
+  /// Runs while the server `:restart` or `:connect` handed over to stays
+  /// reachable, since there is no process of its own to wait on.
+  private var reattachTask: Task<Void, any Error>? = nil
+  private var isAwaitingReattachTask = false
+  private var lastClosedChannelNumber: Int? = nil
+  private var channelClosures = [(number: Int, continuation: CheckedContinuation<Void, Never>)]()
+
   override public init() {
     super.init()
   }
@@ -199,6 +206,10 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
     if updates.isPendingReattachUpdated, let pendingReattach = state.pendingReattach {
       reattach(pendingReattach)
     }
+    // After the reattach above: a server announces its successor before closing.
+    if updates.isClosedChannelUpdated, let closedChannelNumber = state.closedChannelNumber {
+      channelClosed(closedChannelNumber)
+    }
     if updates.isAppearanceUpdated {
       renderStats.count(.appearanceUpdatedFrames)
     }
@@ -216,17 +227,43 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
     let outerGridSize = renderContext?.state.outerGrid?.size
     appliedGuifont = nil
     neovim.prepareForReattach()
-    Task {
+    reattachTask = Task {
       do {
         await store.dispatchAndWait(Actions.ResetState(initialState: restartState()))
-        try await neovim.reattach(
+        let channelNumber = try await neovim.reattach(
           to: pendingReattach.address,
           channelConfig: pendingReattach.channelConfig,
           outerGridSize: outerGridSize,
         )
+        await closure(ofChannel: channelNumber)
       } catch {
-        await show(alert: .init(error))
+        // Awaited, the failure goes to runNeovim's recovery prompt instead.
+        guard isAwaitingReattachTask else {
+          await show(alert: .init(error))
+          return
+        }
+        throw error
       }
+    }
+  }
+
+  /// Channels close in the order they were numbered, so a later number closing
+  /// means an earlier one has too.
+  private func channelClosed(_ number: Int) {
+    lastClosedChannelNumber = number
+    let closed = channelClosures.filter { $0.number <= number }
+    channelClosures.removeAll { $0.number <= number }
+    for closure in closed {
+      closure.continuation.resume()
+    }
+  }
+
+  private func closure(ofChannel number: Int) async {
+    if let lastClosedChannelNumber, lastClosedChannelNumber >= number {
+      return
+    }
+    await withCheckedContinuation { continuation in
+      channelClosures.append((number, continuation))
     }
   }
 
@@ -242,6 +279,12 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
           } else {
             try await neovim.bootstrap()
           }
+        while neovim.consumeExpectedServerExit(), let reattachTask {
+          isAwaitingReattachTask = true
+          defer { isAwaitingReattachTask = false }
+          try await reattachTask.value
+          termination = .init(status: 0, reason: .exit, standardError: "")
+        }
         if
           termination.status == 0,
           let reportedStatus = renderContext?.state.errorExitStatus,
@@ -250,10 +293,6 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
           termination.status = Int32(clamping: reportedStatus)
         }
         logger.debug("Neovim process terminated with status \(termination.status)")
-
-        if neovim.consumeExpectedProcessExit() {
-          return
-        }
 
         isNeovimAttached = false
         if termination.reason == .exit, termination.status == 0 {

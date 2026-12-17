@@ -4,4 +4,6 @@ public enum NeovimNotification: Sendable, Equatable {
   case redraw([UIEvent])
   case nvimErrorEvent(NeovimErrorEvent)
   case nimbNotify([NimbNotify])
+  /// Not from Neovim: the RPC channel with this number reached end of stream.
+  case channelClosed(Int)
 }

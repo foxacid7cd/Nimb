@@ -10,15 +10,21 @@ public final class API: Sendable {
   public init(_ rpc: RPC) {
     self.rpc = rpc
 
-    let notifications = rpc.notifications
+    let events = rpc.events
     neovimNotifications = AsyncThrowingStream { continuation in
       let task = Task {
         do {
-          for try await batch in notifications {
-            let decoded = try measuringRenderStage("ui event decode", .uiEventDecode) {
-              try Self.neovimNotifications(from: batch)
+          for try await event in events {
+            switch event {
+            case let .notifications(batch):
+              let decoded = try measuringRenderStage("ui event decode", .uiEventDecode) {
+                try Self.neovimNotifications(from: batch)
+              }
+              continuation.yield(decoded)
+
+            case let .channelClosed(number):
+              continuation.yield([.channelClosed(number)])
             }
-            continuation.yield(decoded)
           }
           continuation.finish()
         } catch {
