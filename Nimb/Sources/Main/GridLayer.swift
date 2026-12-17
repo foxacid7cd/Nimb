@@ -148,9 +148,9 @@ public nonisolated class GridLayer: CAMetalLayer {
 
   private static let metalRenderer = GridMetalRenderer.shared
   private static let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-  /// Also the depth of the instance buffer ring: a drawable only returns to the
-  /// pool once the GPU is done with it, so the two have to agree.
-  private static let maximumFramesInFlight = 3
+  /// Two, since frames arriving at display rate otherwise queue a third drawable
+  /// and a frame of latency. Also the depth of the instance buffer ring.
+  private static let maximumFramesInFlight = 2
 
   /// Called after this layer's first frame finishes rendering.
   nonisolated(unsafe) var onFirstFrameReady: (@MainActor @Sendable () -> Void)? = nil
