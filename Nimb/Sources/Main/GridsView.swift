@@ -99,6 +99,8 @@ public class GridsView: NSView, Rendering {
   private var scrollbarHoverTarget: GridView? = nil
   private var rightMouseInteractionTarget: GridView? = nil
   private var otherMouseInteractionTarget: GridView? = nil
+  private var otherMouseButton = "middle"
+  private var lastMouseMoveCell: (gridID: Grid.ID, cell: IntegerPoint)? = nil
   private let markedTextView = MarkedTextView()
   private var markedText = NSAttributedString()
   private var markedSelectionRange = NSRange(location: NSNotFound, length: 0)
@@ -189,6 +191,7 @@ public class GridsView: NSView, Rendering {
       scrollbarHoverTarget = newHoverTarget
     }
     updateMouseCursor(at: event.locationInWindow)
+    reportMouseMove(with: event, over: target)
   }
 
   override public func cursorUpdate(with event: NSEvent) {
@@ -276,20 +279,37 @@ public class GridsView: NSView, Rendering {
     rightMouseInteractionTarget = nil
   }
 
+  /// Buttons 4 and 5, back and forward on most mice, are Neovim's X1 and X2,
+  /// which move through the jump list by default.
   override public func otherMouseDown(with event: NSEvent) {
+    let button: String? =
+      switch event.buttonNumber {
+      case 2:
+        "middle"
+      case 3:
+        "x1"
+      case 4:
+        "x2"
+      default:
+        nil
+      }
+    guard let button else {
+      return
+    }
+    otherMouseButton = button
     otherMouseInteractionTarget = gridView(for: event)
     otherMouseInteractionTarget?
-      .report(mouseButton: "middle", action: "press", with: event)
+      .report(mouseButton: button, action: "press", with: event)
   }
 
   override public func otherMouseDragged(with event: NSEvent) {
     otherMouseInteractionTarget?
-      .report(mouseButton: "middle", action: "drag", with: event)
+      .report(mouseButton: otherMouseButton, action: "drag", with: event)
   }
 
   override public func otherMouseUp(with event: NSEvent) {
     otherMouseInteractionTarget?
-      .report(mouseButton: "middle", action: "release", with: event)
+      .report(mouseButton: otherMouseButton, action: "release", with: event)
     otherMouseInteractionTarget = nil
   }
 
@@ -479,6 +499,24 @@ public class GridsView: NSView, Rendering {
       arrangedGridViews[id] = view
       return view
     }
+  }
+
+  /// Only with 'mousemoveevent' set, and once per cell rather than per point.
+  private func reportMouseMove(with event: NSEvent, over target: GridView?) {
+    guard
+      case .boolean(true)? = state.rawOptions["mousemoveevent"],
+      scrollbarHoverTarget == nil,
+      let target
+    else {
+      lastMouseMoveCell = nil
+      return
+    }
+    let cell = target.point(for: event)
+    if let lastMouseMoveCell, lastMouseMoveCell.gridID == target.gridID, lastMouseMoveCell.cell == cell {
+      return
+    }
+    lastMouseMoveCell = (target.gridID, cell)
+    target.report(mouseButton: "move", action: "", with: event)
   }
 
   /// An Option chord as Neovim's <M-…>, for the Option keys set to act as Meta.
