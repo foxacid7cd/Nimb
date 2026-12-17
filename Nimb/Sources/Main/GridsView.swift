@@ -108,6 +108,9 @@ public class GridsView: NSView, Rendering {
   private var resolvedPaths: [PathKey: (path: String?, fetchedAt: TimeInterval)] = [:]
   private var pathRequests: Set<PathKey> = []
   private var hoveredLink: HoveredLink? = nil
+  private var lookupRow: LookupRow? = nil
+  private var pressureMonitor: Any? = nil
+  private var pressureStage = 0
   private let linkUnderlineView = NSView()
   private var didInterpretKeyEvent = false
 
@@ -135,6 +138,19 @@ public class GridsView: NSView, Rendering {
     linkUnderlineView.wantsLayer = true
     linkUnderlineView.isHidden = true
     addSubview(linkUnderlineView)
+
+    // Pressure events never reach this view, though mouse-downs on it carry
+    // them, so a force click is caught on its way through the app.
+    pressureMonitor = NSEvent.addLocalMonitorForEvents(matching: .pressure) { [weak self] event in
+      guard let self, event.window === self.window else {
+        return event
+      }
+      if event.stage == 2, pressureStage < 2 {
+        showDefinition(at: event.locationInWindow)
+      }
+      pressureStage = event.stage
+      return event
+    }
   }
 
   @available(*, unavailable)
@@ -281,19 +297,7 @@ public class GridsView: NSView, Rendering {
     gridView(for: event)?.scrollWheel(with: event)
   }
 
-  override public func quickLook(with event: NSEvent) {
-    showDefinition(at: event.locationInWindow)
-  }
-
   override public func keyDown(with event: NSEvent) {
-    if
-      event.modifierFlags.intersection(.deviceIndependentFlagsMask) == [.control, .command],
-      event.charactersIgnoringModifiers == "d",
-      let window
-    {
-      showDefinition(at: window.mouseLocationOutsideOfEventStream)
-      return
-    }
     guard !event.modifierFlags.contains(.command) else {
       super.keyDown(with: event)
       return
@@ -626,20 +630,18 @@ public class GridsView: NSView, Rendering {
       isBold: state.appearance.isBold(for: highlightID),
       isItalic: state.appearance.isItalic(for: highlightID),
     )
+    // No colour: the system draws the word on its own yellow highlight.
     let word = NSAttributedString(
       string: String(cells[start ..< end].compactMap(\.character)),
-      attributes: [
-        .font: font,
-        .foregroundColor: state.appearance.foregroundColor(for: highlightID).appKit,
-      ],
+      attributes: [.font: font],
     )
     let gridFrame = IntegerRectangle(
       origin: .init(column: start, row: hit.cell.row),
       size: .init(columnsCount: end - start, rowsCount: 1),
     )
     let frame = convert(hit.gridView.windowFrame(forGridFrame: gridFrame), from: nil)
-    let baseline = frame.minY + (frame.height - font.ascender + font.descender) / 2 - font.descender
-    showDefinition(for: word, at: .init(x: frame.minX, y: baseline))
+    let placement = GlyphPlacement(font: state.font)
+    showDefinition(for: word, at: .init(x: frame.minX + placement.xOffset, y: frame.minY + placement.baseline))
   }
 
   private func open(_ hoveredLink: HoveredLink) {
@@ -841,7 +843,7 @@ extension GridsView: NSTextInputClient {
   )
   -> NSAttributedString? {
     guard markedText.length > 0 else {
-      return nil
+      return lookupRow?.attributedSubstring(range, actualRange: actualRange)
     }
     let intersection = NSIntersectionRange(range, markedRange())
     guard intersection.length > 0 else {
@@ -856,10 +858,16 @@ extension GridsView: NSTextInputClient {
   }
 
   public func firstRect(
-    forCharacterRange _: NSRange,
+    forCharacterRange range: NSRange,
     actualRange: NSRangePointer?,
   )
   -> NSRect {
+    if markedText.length == 0, let lookupRow, let window {
+      actualRange?.pointee = range
+      let frame = lookupRow.windowFrame(of: range)
+        .offsetBy(dx: GlyphPlacement(font: state.font).xOffset, dy: 0)
+      return window.convertToScreen(frame)
+    }
     actualRange?.pointee = markedRange()
     guard
       let cursor = state.cursor,
@@ -875,8 +883,38 @@ extension GridsView: NSTextInputClient {
     return window.convertToScreen(rect)
   }
 
-  public func characterIndex(for _: NSPoint) -> Int {
-    NSNotFound
+  public func attributedString() -> NSAttributedString {
+    guard markedText.length == 0, let lookupRow else {
+      return markedText
+    }
+    return lookupRow.text
+  }
+
+  /// Measured down from the top of the rect firstRect returns, despite what
+  /// the documentation suggests.
+  public func baselineDeltaForCharacter(at _: Int) -> CGFloat {
+    state.font.cellHeight - GlyphPlacement(font: state.font).baseline
+  }
+
+  public func windowLevel() -> Int {
+    window?.level.rawValue ?? 0
+  }
+
+  /// The dictionary lookup asks for the word under the pointer through these
+  /// methods, so outside composition they describe the row under it.
+  public func characterIndex(for screenPoint: NSPoint) -> Int {
+    guard
+      markedText.length == 0,
+      let window,
+      let hit = textHit(at: window.convertPoint(fromScreen: screenPoint)),
+      hit.cell.row < hit.grid.layout.rowsCount
+    else {
+      lookupRow = nil
+      return NSNotFound
+    }
+    let lookupRow = LookupRow(hit: hit, state: state)
+    self.lookupRow = lookupRow
+    return lookupRow.characterIndex(ofColumn: hit.cell.column)
   }
 }
 
@@ -899,4 +937,73 @@ private struct HoveredLink {
 private struct PathKey: Hashable {
   var windowID: References.Window
   var path: String
+}
+
+/// One grid row as a string, for the text input client methods the system
+/// dictionary lookup goes through.
+@MainActor
+private struct LookupRow {
+  var gridView: GridView
+  var row: Int
+  var text: NSAttributedString
+  /// UTF-16 offset each column starts at.
+  var columnOffsets: [Int]
+
+  init(hit: TextHit, state: State) {
+    gridView = hit.gridView
+    row = hit.cell.row
+    var string = ""
+    var columnOffsets = [Int]()
+    for cell in hit.grid.layout.cells.rowSlice(hit.cell.row) {
+      columnOffsets.append(string.utf16.count)
+      if let character = cell.character {
+        string.append(character)
+      }
+    }
+    self.columnOffsets = columnOffsets
+    text = NSAttributedString(string: string, attributes: [.font: state.font.appKit()])
+  }
+
+  func characterIndex(ofColumn column: Int) -> Int {
+    columnOffsets.indices.contains(column) ? columnOffsets[column] : NSNotFound
+  }
+
+  func attributedSubstring(_ range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? {
+    let clamped = NSIntersectionRange(range, NSRange(location: 0, length: text.length))
+    guard clamped.length > 0 else {
+      return nil
+    }
+    actualRange?.pointee = clamped
+    return text.attributedSubstring(from: clamped)
+  }
+
+  func windowFrame(of range: NSRange) -> CGRect {
+    let startColumn = columnOffsets.lastIndex { $0 <= range.location } ?? 0
+    let endColumn = columnOffsets.firstIndex { $0 >= NSMaxRange(range) } ?? columnOffsets.count
+    return gridView.windowFrame(forGridFrame: .init(
+      origin: .init(column: startColumn, row: row),
+      size: .init(columnsCount: max(endColumn - startColumn, 1), rowsCount: 1),
+    ))
+  }
+}
+
+/// Where the renderer puts a glyph within its cell, as GridDrawRuns lays out
+/// a run, so overlays drawn by the system land on the grid's own text.
+private struct GlyphPlacement {
+  var xOffset: CGFloat
+  /// Distance from the bottom of the cell to the baseline.
+  var baseline: CGFloat
+
+  init(font: Font) {
+    let line = CTLineCreateWithAttributedString(
+      CFAttributedStringCreate(nil, "M" as CFString, font.attributes())!,
+    )
+    var ascent: CGFloat = 0
+    var descent: CGFloat = 0
+    var leading: CGFloat = 0
+    CTLineGetTypographicBounds(line, &ascent, &descent, &leading)
+    let bounds = CTLineGetBoundsWithOptions(line, [])
+    xOffset = (font.cellWidth - bounds.width) / 2
+    baseline = (font.cellHeight - bounds.height) / 2 + descent
+  }
 }
