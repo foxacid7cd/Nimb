@@ -23,7 +23,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
   private var alertsTask: Task<Void, Never>? = nil
   private var updatesTask: Task<Void, Never>? = nil
 
-  private nonisolated let pendingStateAndUpdates = Mutex<(State, State.Updates)?>(nil)
+  private nonisolated let pendingStateAndUpdates = Mutex<Store.Update?>(nil)
 
   private var appliedGuifont: String? = nil
   private var isTerminatingAfterNeovimExit = false
@@ -188,7 +188,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
 
   /// Called from the main actor already, so it renders inline rather than in a
   /// task that could paint out of order with the next frame's.
-  private func render(state: State, updates: State.Updates) {
+  private func render(state: State, updates: State.Updates, redrawReceivedAt: TimeInterval?) {
     if !isNeovimAttached {
       // Updates only start once the UI is attached, so the first one is the
       // signal that API calls will be answered.
@@ -214,7 +214,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
       renderStats.count(.appearanceUpdatedFrames)
     }
     measuringRenderStage("frame hop", .frameHop) {
-      update(renderContext: .init(state: state, updates: updates))
+      update(renderContext: .init(state: state, updates: updates, redrawReceivedAt: redrawReceivedAt))
       render()
     }
     renderStats.frameCompleted()
@@ -408,7 +408,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
     do {
       var presentedNimbNotifiesCount = 0
 
-      for await (state, updates) in store.updates {
+      for await (state, updates, redrawReceivedAt) in store.updates {
         try Task.checkCancellation()
 
         if updates.isNimbNotifiesUpdated {
@@ -426,11 +426,11 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
 
         let shouldCreateRenderTask = pendingStateAndUpdates.withLock { value in
           defer {
-            if var (_, updatesAccumulator) = value {
-              updatesAccumulator.formUnion(updates)
-              value = (state, updatesAccumulator)
+            if var previous = value {
+              previous.updates.formUnion(updates)
+              value = (state, previous.updates, redrawReceivedAt ?? previous.redrawReceivedAt)
             } else {
-              value = (state, updates)
+              value = (state, updates, redrawReceivedAt)
             }
           }
           return value == nil
@@ -442,7 +442,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
               defer { value = nil }
               return value
             }
-            guard let (state, updates) = stateAndUpdates else {
+            guard let (state, updates, redrawReceivedAt) = stateAndUpdates else {
               return
             }
             if updates.isOuterGridLayoutUpdated, let outerGrid = state.outerGrid {
@@ -457,7 +457,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
             if updates.isErrorExitStatusUpdated {
               logger.error("Neovim process emitted erorr exit UI event with status \(state.errorExitStatus ?? 0)")
             }
-            self.render(state: state, updates: updates)
+            self.render(state: state, updates: updates, redrawReceivedAt: redrawReceivedAt)
           }
         }
       }

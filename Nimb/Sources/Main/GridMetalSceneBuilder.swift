@@ -17,7 +17,7 @@ final nonisolated class GridMetalSceneBuilder {
     var originY: CGFloat
     var backgroundQuads: [GridMetalQuadInstance] = []
     var decorationQuads: [GridMetalQuadInstance] = []
-    var glyphInstances: [GridMetalGlyphInstance] = []
+    var glyphs = GridMetalGlyphs()
   }
 
   /// Everything a cached row depends on other than its own content; a change to
@@ -26,7 +26,6 @@ final nonisolated class GridMetalSceneBuilder {
     var fontID: Int
     var scale: CGFloat
     var columns: Range<Int>
-    var atlasGeneration: UInt64
   }
 
   private let renderer: GridMetalRenderer
@@ -60,38 +59,29 @@ final nonisolated class GridMetalSceneBuilder {
     scale: CGFloat,
   )
   -> GridPreparedMetalFrame? {
-    guard let glyphAtlas = renderer.glyphAtlas(scale: scale) else {
-      return nil
-    }
-
-    var scene: GridMetalScene? = nil
-    for _ in 0 ..< 2 {
-      let atlasGeneration = glyphAtlas.generation
-      let builtScene = measuringRenderStage("scene build", .sceneBuild) {
-        buildScene(
-          gridID: gridID,
-          snapshot: snapshot,
-          updates: updates,
-          bounds: bounds,
-          glyphAtlas: glyphAtlas,
-          scale: scale,
-        )
+    measuringRenderStage("scene build", .sceneBuild) {
+      let glyphAtlas = renderer.glyphAtlas(scale: scale)
+      glyphAtlas.beginFrame()
+      let scene = buildScene(
+        gridID: gridID,
+        snapshot: snapshot,
+        updates: updates,
+        bounds: bounds,
+        glyphAtlas: glyphAtlas,
+        scale: scale,
+      )
+      guard let atlasTextures = glyphAtlas.finishFrame() else {
+        cacheContext = nil
+        return nil
       }
-      guard glyphAtlas.generation != atlasGeneration else {
-        scene = builtScene
-        break
-      }
-    }
-    guard let scene else {
-      return nil
-    }
 
-    return .init(
-      scene: scene,
-      staticRevision: staticRevision,
-      atlasTexture: glyphAtlas.texture,
-      clearColor: snapshot.appearance.defaultBackgroundColor.metalClearColor,
-    )
+      return .init(
+        scene: scene,
+        staticRevision: staticRevision,
+        atlasTextures: atlasTextures,
+        clearColor: snapshot.appearance.defaultBackgroundColor.metalClearColor,
+      )
+    }
   }
 
   private func takeSlot() -> Int {
@@ -126,7 +116,6 @@ final nonisolated class GridMetalSceneBuilder {
       fontID: snapshot.font.id,
       scale: scale,
       columns: boundingRect.columns,
-      atlasGeneration: glyphAtlas.generation,
     )
 
     if
@@ -137,7 +126,8 @@ final nonisolated class GridMetalSceneBuilder {
       !updates.isHighlightsUpdated,
       updates.gridUpdates[gridID] == nil,
       !updates.updatedLayoutGridIDs.contains(gridID),
-      var scene = cachedStaticScene
+      var scene = cachedStaticScene,
+      glyphAtlas.usePages(scene.glyphs.pages)
     {
       renderStats.count(.staticScenesReused)
       appendCursorIfVisible(
@@ -191,7 +181,10 @@ final nonisolated class GridMetalSceneBuilder {
         // Cached glyph origins are snapped to whole device pixels, so the row
         // can only shift by a whole number of them and keep that snapping.
         let deltaPixels = delta * scale
-        if (deltaPixels.rounded() - deltaPixels).magnitude < 1e-6 {
+        if
+          (deltaPixels.rounded() - deltaPixels).magnitude < 1e-6,
+          glyphAtlas.usePages(carried.glyphs.pages)
+        {
           renderStats.count(.rowsReused)
           setRowOffset(Float(delta), forSlot: carried.slot, in: &scene)
           append(carried, to: &scene)
@@ -270,6 +263,8 @@ final nonisolated class GridMetalSceneBuilder {
   )
   -> CachedRow {
     var row = CachedRow(slot: slot, originY: rowOriginY)
+    var previousBackgroundEnd: Int? = nil
+    let clearColor = snapshot.appearance.defaultBackgroundColor
 
     rowDrawRun.forEachVisibleDrawRun(
       columnsRange: columns,
@@ -277,13 +272,20 @@ final nonisolated class GridMetalSceneBuilder {
       font: snapshot.font,
       upsideDownTransform: snapshot.upsideDownTransform,
     ) { drawRun, rect in
-      row.backgroundQuads.append(
-        quadInstance(
-          rect: rect,
-          color: snapshot.appearance.backgroundColor(for: drawRun.highlightID).metal,
-          rowSlot: slot,
-        ),
-      )
+      let background = snapshot.appearance.backgroundColor(for: drawRun.highlightID)
+      if background.alpha != 0, !(background.alpha == 1 && background == clearColor) {
+        let color = background.metal
+        if
+          previousBackgroundEnd == drawRun.columnsRange.lowerBound,
+          let last = row.backgroundQuads.indices.last,
+          row.backgroundQuads[last].color == color
+        {
+          row.backgroundQuads[last].size.x = Float(rect.maxX) - row.backgroundQuads[last].origin.x
+        } else {
+          row.backgroundQuads.append(quadInstance(rect: rect, color: color, rowSlot: slot))
+        }
+        previousBackgroundEnd = drawRun.columnsRange.upperBound
+      }
 
       appendDecorationInstances(
         for: drawRun,
@@ -300,10 +302,12 @@ final nonisolated class GridMetalSceneBuilder {
           glyphRuns,
           in: rect,
           color: snapshot.appearance.foregroundColor(for: drawRun.highlightID).metal,
+          backgroundLuminance: background.luminance(over: snapshot.appearance.defaultBackgroundColor),
+          cellWidth: snapshot.font.cellWidth,
           glyphAtlas: glyphAtlas,
           scale: scale,
           rowSlot: slot,
-          to: &row.glyphInstances,
+          to: &row.glyphs,
         )
       }
     }
@@ -316,11 +320,11 @@ final nonisolated class GridMetalSceneBuilder {
   private func append(_ row: CachedRow, to scene: inout GridMetalScene) {
     renderStats.count(
       .assembledInstances,
-      by: row.backgroundQuads.count + row.decorationQuads.count + row.glyphInstances.count,
+      by: row.backgroundQuads.count + row.decorationQuads.count + row.glyphs.instances.count,
     )
     scene.backgroundQuads.append(contentsOf: row.backgroundQuads)
     scene.decorationQuads.append(contentsOf: row.decorationQuads)
-    scene.glyphInstances.append(contentsOf: row.glyphInstances)
+    scene.glyphs.append(contentsOf: row.glyphs)
   }
 
   private func setRowOffset(_ offset: Float, forSlot slot: Int, in scene: inout GridMetalScene) {
@@ -334,35 +338,53 @@ final nonisolated class GridMetalSceneBuilder {
     _ glyphRuns: [GlyphRun],
     in rect: CGRect,
     color: SIMD4<Float>,
+    backgroundLuminance: Float,
+    cellWidth: CGFloat,
     glyphAtlas: GridMetalGlyphAtlas,
     scale: CGFloat,
     rowSlot: Int,
     clipRect: CGRect? = nil,
-    to glyphInstances: inout [GridMetalGlyphInstance],
+    to glyphs: inout GridMetalGlyphs,
   ) {
     for glyphRun in glyphRuns {
       let fontID = glyphAtlas.fontID(for: glyphRun.appKitFont)
       for index in glyphRun.glyphs.indices {
-        guard
-          let entry = glyphAtlas.entry(
+        let entry: GridMetalGlyphAtlas.GlyphEntry
+        let glyphRect: CGRect
+        let luminance: Float
+        if let symbol = glyphRun.cellSymbols?[index] {
+          let x = rect.minX + CGFloat(symbol.column) * cellWidth
+          let minX = (x * scale).rounded()
+          let maxX = ((x + CGFloat(symbol.columnsCount) * cellWidth) * scale).rounded()
+          let minY = (rect.minY * scale).rounded()
+          let maxY = (rect.maxY * scale).rounded()
+          guard let cellEntry = glyphAtlas.cellEntry(
+            for: symbol.scalar,
+            width: Int(maxX - minX),
+            height: Int(maxY - minY),
+          ) else {
+            continue
+          }
+          entry = cellEntry
+          glyphRect = .init(x: minX / scale, y: minY / scale, width: (maxX - minX) / scale, height: (maxY - minY) / scale)
+          luminance = -1
+        } else {
+          guard let fontEntry = glyphAtlas.entry(
             for: glyphRun.glyphs[index],
             font: glyphRun.appKitFont,
             fontID: fontID,
+          ) else {
+            continue
+          }
+          entry = fontEntry
+          glyphRect = .init(
+            x: ((rect.origin.x + glyphRun.positions[index].x + CGFloat(entry.origin.x)) * scale).rounded() / scale,
+            y: ((rect.origin.y + glyphRun.positions[index].y + CGFloat(entry.origin.y)) * scale).rounded() / scale,
+            width: CGFloat(entry.size.x),
+            height: CGFloat(entry.size.y),
           )
-        else {
-          continue
+          luminance = backgroundLuminance
         }
-
-        // Snapped to whole device pixels, so the quad covers exactly as many
-        // pixels as the bitmap has texels and the sampler does not resample.
-        let glyphRect = CGRect(
-          x: ((rect.origin.x + glyphRun.positions[index].x + CGFloat(entry.origin.x)) * scale)
-            .rounded() / scale,
-          y: ((rect.origin.y + glyphRun.positions[index].y + CGFloat(entry.origin.y)) * scale)
-            .rounded() / scale,
-          width: CGFloat(entry.size.x),
-          height: CGFloat(entry.size.y),
-        )
 
         if
           let clipRect,
@@ -371,13 +393,14 @@ final nonisolated class GridMetalSceneBuilder {
             uvOrigin: entry.uvOrigin,
             uvSize: entry.uvSize,
             color: color,
+            backgroundLuminance: luminance,
             rowSlot: rowSlot,
             clipRect: clipRect,
           )
         {
-          glyphInstances.append(clippedInstance)
+          glyphs.append(clippedInstance, page: entry.page)
         } else if clipRect == nil {
-          glyphInstances.append(
+          glyphs.append(
             .init(
               origin: .init(Float(glyphRect.origin.x), Float(glyphRect.origin.y)),
               size: .init(Float(glyphRect.width), Float(glyphRect.height)),
@@ -385,7 +408,9 @@ final nonisolated class GridMetalSceneBuilder {
               uvSize: entry.uvSize,
               color: color,
               rowSlot: Float(rowSlot),
+              backgroundLuminance: luminance,
             ),
+            page: entry.page,
           )
         }
       }
@@ -437,11 +462,13 @@ final nonisolated class GridMetalSceneBuilder {
         glyphRuns,
         in: parentRect,
         color: cursorForegroundColor.metal,
+        backgroundLuminance: cursorBackgroundColor.luminance(over: snapshot.appearance.defaultBackgroundColor),
+        cellWidth: snapshot.font.cellWidth,
         glyphAtlas: glyphAtlas,
         scale: scale,
         rowSlot: 0,
         clipRect: cursorRect,
-        to: &scene.cursorGlyphInstances,
+        to: &scene.cursorGlyphs,
       )
     }
   }
@@ -591,6 +618,7 @@ final nonisolated class GridMetalSceneBuilder {
     uvOrigin: SIMD2<Float>,
     uvSize: SIMD2<Float>,
     color: SIMD4<Float>,
+    backgroundLuminance: Float,
     rowSlot: Int,
     clipRect: CGRect,
   )
@@ -618,6 +646,7 @@ final nonisolated class GridMetalSceneBuilder {
       ),
       color: color,
       rowSlot: Float(rowSlot),
+      backgroundLuminance: backgroundLuminance,
     )
   }
 }
@@ -627,6 +656,13 @@ nonisolated extension Color {
   /// Called for every quad and every glyph instance.
   var metal: SIMD4<Float> {
     .init(Float(red), Float(green), Float(blue), Float(alpha))
+  }
+
+  func luminance(over background: Color) -> Float {
+    let color = metal
+    let base = background.metal
+    let composite = color * color.w + base * (1 - color.w)
+    return 0.2126 * composite.x + 0.7152 * composite.y + 0.0722 * composite.z
   }
 
   var metalClearColor: MTLClearColor {

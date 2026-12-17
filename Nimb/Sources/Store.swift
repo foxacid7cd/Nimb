@@ -6,11 +6,16 @@ import Foundation
 import NimbCore
 import NimbNeovim
 import NimbState
+import QuartzCore
 import Synchronization
 
 /// Nonisolated by design: it is called from key monitors, gesture handlers and
 /// the off-main updates loop alike, and owns no mutable state of its own.
 public final nonisolated class Store: Sendable {
+  public typealias Update = (
+    state: State, updates: State.Updates, redrawReceivedAt: CFTimeInterval?,
+  )
+
   private struct AcknowledgedAction: Action {
     var action: any Action
     var continuation: CheckedContinuation<Void, Never>
@@ -24,7 +29,7 @@ public final nonisolated class Store: Sendable {
 
   private enum PendingActions: Sendable {
     case single(any Action)
-    case redrawBatches([[UIEvent]])
+    case redrawBatches([[UIEvent]], receivedAt: CFTimeInterval?)
     case failure(any Error)
   }
 
@@ -70,7 +75,7 @@ public final nonisolated class Store: Sendable {
     }
   }
 
-  public let updates: AsyncStream<(state: State, updates: State.Updates)>
+  public let updates: AsyncStream<Update>
 
   public let api: API
 
@@ -133,7 +138,8 @@ public final nonisolated class Store: Sendable {
           }
 
           if !redrawBatches.isEmpty {
-            pendingActionsContinuation.yield(.redrawBatches(redrawBatches))
+            let receivedAt = renderStats.isEnabled ? CACurrentMediaTime() : nil
+            pendingActionsContinuation.yield(.redrawBatches(redrawBatches, receivedAt: receivedAt))
           }
           if let closedChannelNumber {
             pendingActionsContinuation.yield(.single(Actions.SetClosedChannel(number: closedChannelNumber)))
@@ -161,7 +167,7 @@ public final nonisolated class Store: Sendable {
     // time as one serialised number instead of two overlapping ones.
     let isReducingOnMainThread = initialState.debug.isReducingOnMainThreadEnabled
 
-    updates = AsyncStream<(state: State, updates: State.Updates)> { [alertsContinuation] continuation in
+    updates = AsyncStream<Update> { [alertsContinuation] continuation in
       if isReducingOnMainThread {
         Task { @MainActor in
           await Self.runReducer(
@@ -190,18 +196,18 @@ public final nonisolated class Store: Sendable {
     isolation: isolated (any Actor)? = #isolation,
     initialState: State,
     pendingActions: AsyncStream<PendingActions>,
-    continuation: AsyncStream<(state: State, updates: State.Updates)>.Continuation,
+    continuation: AsyncStream<Update>.Continuation,
     alertsContinuation: AsyncStream<Alert>.Continuation,
   ) async {
     var state = initialState
     var updates = State.Updates()
-    continuation.yield((state, updates))
+    continuation.yield((state, updates, nil))
 
     // Whether Neovim is part way through sending a frame. Only the redraw
     // batch carrying flush completes one.
     var isRedrawFrameIncomplete = false
 
-    func apply(_ action: some Action) {
+    func apply(_ action: some Action, redrawReceivedAt: CFTimeInterval? = nil) {
       let stateBeforeAction = state.debug.isUpdatesVerificationEnabled ? state : nil
 
       let newUpdates = measuringRenderStage("reduce", .reduce) {
@@ -233,7 +239,7 @@ public final nonisolated class Store: Sendable {
       guard updates.needFlush, !isRedrawFrameIncomplete else {
         return
       }
-      continuation.yield((state, updates))
+      continuation.yield((state, updates, redrawReceivedAt))
       updates = .init()
     }
 
@@ -246,9 +252,9 @@ public final nonisolated class Store: Sendable {
       case let .single(action):
         apply(action)
 
-      case let .redrawBatches(batches):
+      case let .redrawBatches(batches, receivedAt):
         for uiEvents in batches {
-          apply(Actions.ApplyUIEvents(uiEvents: uiEvents))
+          apply(Actions.ApplyUIEvents(uiEvents: uiEvents), redrawReceivedAt: receivedAt)
         }
 
       case let .failure(error):

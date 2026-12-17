@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: MIT
 
+import Foundation
 import NimbState
 
 public final class RenderContext: Sendable {
   public let state: State
   public let updates: State.Updates
 
-  public init(state: State, updates: State.Updates) {
+  let redrawReceivedAt: TimeInterval?
+
+  public init(state: State, updates: State.Updates, redrawReceivedAt: TimeInterval? = nil) {
     self.state = state
     self.updates = updates
+    self.redrawReceivedAt = redrawReceivedAt
   }
 }
 

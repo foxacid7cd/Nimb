@@ -30,6 +30,7 @@ final nonisolated class GridMetalRenderer: @unchecked Sendable {
     float2 uvSize;
     float4 color;
     float rowSlot;
+    float backgroundLuminance;
   };
 
   struct Uniforms {
@@ -113,23 +114,26 @@ final nonisolated class GridMetalRenderer: @unchecked Sendable {
     );
     out.color = instance.color;
     float luminance = dot(instance.color.rgb, float3(0.2126, 0.7152, 0.0722));
-    out.gammaExponent = mix(1.15, 0.72, luminance);
+    float contrast = luminance - instance.backgroundLuminance;
+    out.gammaExponent = instance.backgroundLuminance < 0.0
+      ? 1.0
+      : 1.0 - 0.18 * abs(contrast) - 0.04 * contrast;
     return out;
   }
 
   fragment float4 glyphFragment(
     GlyphOut in [[stage_in]],
     texture2d<float> atlasTexture [[texture(0)]],
-    sampler atlasSampler [[sampler(0)]]
+    sampler atlasSampler [[sampler(0)]],
+    constant uint &isColor [[buffer(0)]]
   ) {
-    float alpha = atlasTexture.sample(atlasSampler, in.uv).r;
-    // Coverage is blended in a nonlinear space, where a half covered pixel
-    // reads as much darker than half. Light glyphs on a dark ground lose
-    // weight from that and dark glyphs on a light one gain it, so the exponent
-    // leans on the glyph's own luminance. CoreGraphics corrects text the same
-    // way when it composites a mask itself.
-    alpha = powr(alpha, in.gammaExponent);
-    return float4(in.color.rgb, in.color.a * alpha);
+    float4 sample = atlasTexture.sample(atlasSampler, in.uv);
+    if (isColor) {
+      return sample * in.color.a;
+    }
+    float alpha = sample.r;
+    alpha = powr(alpha, in.gammaExponent) * in.color.a;
+    return float4(in.color.rgb * alpha, alpha);
   }
   """#
 
@@ -139,8 +143,6 @@ final nonisolated class GridMetalRenderer: @unchecked Sendable {
   let glyphPipelineState: MTLRenderPipelineState
   let glyphSamplerState: MTLSamplerState
 
-  /// One 16MB atlas per backing scale, shared by every grid. The key is
-  /// (font, glyph), so per-grid copies would be identical by construction.
   private let glyphAtlases = Mutex<[Int: GridMetalGlyphAtlas]>([:])
 
   init?(device: MTLDevice? = MTLCreateSystemDefaultDevice()) {
@@ -187,6 +189,7 @@ final nonisolated class GridMetalRenderer: @unchecked Sendable {
         device: device,
         vertexFunction: glyphVertex,
         fragmentFunction: glyphFragment,
+        premultiplied: true,
       )
     } catch {
       logger.error("Metal glyph pipeline creation failed: \(error.localizedDescription)")
@@ -217,6 +220,7 @@ final nonisolated class GridMetalRenderer: @unchecked Sendable {
     device: MTLDevice,
     vertexFunction: MTLFunction,
     fragmentFunction: MTLFunction,
+    premultiplied: Bool = false,
   ) throws
   -> MTLRenderPipelineState {
     let descriptor = MTLRenderPipelineDescriptor()
@@ -226,8 +230,8 @@ final nonisolated class GridMetalRenderer: @unchecked Sendable {
     descriptor.colorAttachments[0].isBlendingEnabled = true
     descriptor.colorAttachments[0].rgbBlendOperation = .add
     descriptor.colorAttachments[0].alphaBlendOperation = .add
-    descriptor.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
-    descriptor.colorAttachments[0].sourceAlphaBlendFactor = .sourceAlpha
+    descriptor.colorAttachments[0].sourceRGBBlendFactor = premultiplied ? .one : .sourceAlpha
+    descriptor.colorAttachments[0].sourceAlphaBlendFactor = premultiplied ? .one : .sourceAlpha
     descriptor.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
     descriptor.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
     return try device.makeRenderPipelineState(descriptor: descriptor)
@@ -235,7 +239,7 @@ final nonisolated class GridMetalRenderer: @unchecked Sendable {
 
   /// The atlas for `scale`, created on first use. The atlas itself is not
   /// synchronised, so the lock guards only the lookup; callers are serialised.
-  func glyphAtlas(scale: CGFloat) -> GridMetalGlyphAtlas? {
+  func glyphAtlas(scale: CGFloat) -> GridMetalGlyphAtlas {
     // Quantised so float noise in backingScaleFactor cannot mint a second
     // 16MB atlas for what is really the same scale.
     let key = Int((max(scale, 1) * 1000).rounded())
@@ -244,9 +248,7 @@ final nonisolated class GridMetalRenderer: @unchecked Sendable {
       if let existing = atlases[key] {
         return existing
       }
-      guard let atlas = GridMetalGlyphAtlas(renderer: self, scale: scale) else {
-        return nil
-      }
+      let atlas = GridMetalGlyphAtlas(renderer: self, scale: scale)
       atlases[key] = atlas
       return atlas
     }

@@ -193,6 +193,11 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     apply(backingScale: newWindow.backingScaleFactor)
   }
 
+  override public func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    updateMetalPresentation()
+  }
+
   /// Backing scale can change without the view changing window. The Metal path
   /// takes contentsScale as gospel for glyph rasterisation and drawable size.
   override public func viewDidChangeBackingProperties() {
@@ -326,6 +331,7 @@ public class GridView: NSView, CALayerDelegate, Rendering {
   public func setHiddenByState(_ isHidden: Bool) {
     isHiddenByState = isHidden
     updateVisibility()
+    updateMetalPresentation()
   }
 
   public func resetPresentedFrame() {
@@ -364,11 +370,7 @@ public class GridView: NSView, CALayerDelegate, Rendering {
       // the incoming one repaint from scratch.
       gridLayer.isHidden = isCoreGraphics
       coreGraphicsLayer.isHidden = !isCoreGraphics
-      if isCoreGraphics {
-        coreGraphicsLayer.setNeedsDisplay()
-      } else {
-        gridLayer.setNeedsDisplay()
-      }
+      updateMetalPresentation()
     }
 
     guard let renderInput = makeRenderInput() else {
@@ -393,8 +395,6 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     }
 
     guard let metalSceneBuilder else {
-      // No Metal at all. Hand the snapshot over so GridLayer.display falls
-      // through to draw(in:).
       gridLayer.update(renderInput: renderInput)
       gridLayer.render()
       return
@@ -408,6 +408,7 @@ public class GridView: NSView, CALayerDelegate, Rendering {
       updates: renderInput.updates,
       bounds: bounds,
       scale: max(gridLayer.contentsScale, 1),
+      redrawReceivedAt: renderContext.redrawReceivedAt,
     )
   }
 
@@ -508,6 +509,10 @@ public class GridView: NSView, CALayerDelegate, Rendering {
 
   private func updateVisibility() {
     isHidden = isHiddenByState || !hasPresentedFrame
+  }
+
+  private func updateMetalPresentation() {
+    gridLayer.setPresentationActive(window != nil && !isHiddenByState && renderingMode == false)
   }
 
   private func markPresented() {

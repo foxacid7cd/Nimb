@@ -12,7 +12,7 @@ import Metal
 nonisolated struct GridPreparedMetalFrame: @unchecked Sendable {
   let scene: GridMetalScene
   let staticRevision: UInt64
-  let atlasTexture: MTLTexture
+  let atlasTextures: [Int: MTLTexture]
   let clearColor: MTLClearColor
 }
 
@@ -32,6 +32,41 @@ struct GridMetalGlyphInstance {
   var uvSize: SIMD2<Float>
   var color: SIMD4<Float>
   var rowSlot: Float
+  var backgroundLuminance: Float
+}
+
+struct GridMetalGlyphBatch {
+  let page: Int
+  let start: Int
+  var count: Int
+}
+
+nonisolated struct GridMetalGlyphs {
+  var instances: [GridMetalGlyphInstance] = []
+  var batches: [GridMetalGlyphBatch] = []
+  var pages: Set<Int> = []
+
+  mutating func append(_ instance: GridMetalGlyphInstance, page: Int) {
+    appendBatch(page: page, start: instances.count, count: 1)
+    instances.append(instance)
+  }
+
+  mutating func append(contentsOf other: Self) {
+    let offset = instances.count
+    for batch in other.batches {
+      appendBatch(page: batch.page, start: offset + batch.start, count: batch.count)
+    }
+    instances.append(contentsOf: other.instances)
+  }
+
+  private mutating func appendBatch(page: Int, start: Int, count: Int) {
+    if let last = batches.indices.last, batches[last].page == page {
+      batches[last].count += count
+    } else {
+      batches.append(.init(page: page, start: start, count: count))
+      pages.insert(page)
+    }
+  }
 }
 
 struct GridMetalScene {
@@ -40,9 +75,9 @@ struct GridMetalScene {
   var rowOffsets: [Float] = [0]
   var backgroundQuads: [GridMetalQuadInstance] = []
   var decorationQuads: [GridMetalQuadInstance] = []
-  var glyphInstances: [GridMetalGlyphInstance] = []
+  var glyphs = GridMetalGlyphs()
   var cursorQuads: [GridMetalQuadInstance] = []
-  var cursorGlyphInstances: [GridMetalGlyphInstance] = []
+  var cursorGlyphs = GridMetalGlyphs()
 }
 
 /// How large each of a scene's arrays turned out to be. Carried from one frame
@@ -59,17 +94,17 @@ nonisolated struct GridMetalSceneCounts {
   init(scene: GridMetalScene) {
     backgroundQuads = scene.backgroundQuads.count
     decorationQuads = scene.decorationQuads.count
-    glyphInstances = scene.glyphInstances.count
+    glyphInstances = scene.glyphs.instances.count
     cursorQuads = scene.cursorQuads.count
-    cursorGlyphInstances = scene.cursorGlyphInstances.count
+    cursorGlyphInstances = scene.cursorGlyphs.instances.count
   }
 
   func reserve(in scene: inout GridMetalScene) {
     scene.backgroundQuads.reserveCapacity(backgroundQuads)
     scene.decorationQuads.reserveCapacity(decorationQuads)
-    scene.glyphInstances.reserveCapacity(glyphInstances)
+    scene.glyphs.instances.reserveCapacity(glyphInstances)
     scene.cursorQuads.reserveCapacity(cursorQuads)
-    scene.cursorGlyphInstances.reserveCapacity(cursorGlyphInstances)
+    scene.cursorGlyphs.instances.reserveCapacity(cursorGlyphInstances)
   }
 }
 

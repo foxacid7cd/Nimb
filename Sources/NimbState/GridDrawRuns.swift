@@ -334,7 +334,7 @@ public struct DrawRun: Sendable {
       // originColumn and highlightID are overwritten by the caller, and the
       // glyphs depend only on what the key covers, so sharing is safe.
       self = cachedDrawRun
-    } else if case let .text(text, cellsCount, _) = rowPartContent {
+    } else if case let .text(text, cellsCount, isDoubleWidth) = rowPartContent {
       let appKitFont = font.appKit(
         isBold: isBold,
         isItalic: isItalic,
@@ -367,6 +367,25 @@ public struct DrawRun: Sendable {
 
       // Walked as a CFArray rather than bridged with `as! [CTRun]`, which
       // allocates a Swift array and dynamic-casts every element.
+      var cellSymbols: [Int: GlyphRun.CellSymbol] = [:]
+      if text.utf8.contains(where: { $0 == 0xE2 || $0 == 0xEE }) {
+        var utf16Offset = 0
+        for (column, character) in text.enumerated() {
+          let scalars = character.unicodeScalars
+          if
+            scalars.count == 1, let scalar = scalars.first,
+            (0x2500 ... 0x259F).contains(scalar.value) || (0xE0B0 ... 0xE0B7).contains(scalar.value)
+          {
+            cellSymbols[utf16Offset] = .init(
+              scalar: scalar.value,
+              column: column,
+              columnsCount: isDoubleWidth && column == 0 ? cellsCount : 1,
+            )
+          }
+          utf16Offset += character.utf16.count
+        }
+      }
+
       let ctRuns = CTLineGetGlyphRuns(ctLine)
       let ctRunsCount = CFArrayGetCount(ctRuns)
 
@@ -414,6 +433,22 @@ public struct DrawRun: Sendable {
         )
         .map { Unmanaged<NSFont>.fromOpaque($0).takeUnretainedValue() }
 
+        var symbols: [Int: GlyphRun.CellSymbol]? = nil
+        if !cellSymbols.isEmpty {
+          let stringIndices = [CFIndex](unsafeUninitializedCapacity: glyphCount) { buffer, count in
+            CTRunGetStringIndices(ctRun, .init(), buffer.baseAddress!)
+            count = glyphCount
+          }
+          for (index, stringIndex) in stringIndices.enumerated() {
+            if let symbol = cellSymbols[stringIndex] {
+              if symbols == nil {
+                symbols = [:]
+              }
+              symbols?[index] = symbol
+            }
+          }
+        }
+
         glyphRuns.append(
           .init(
             appKitFont: attributesFont ?? appKitFont,
@@ -421,6 +456,7 @@ public struct DrawRun: Sendable {
             glyphs: glyphs,
             positions: positions,
             advances: advances,
+            cellSymbols: symbols,
           ),
         )
       }
@@ -583,11 +619,18 @@ public struct DrawRun: Sendable {
 /// annotated Sendable. Everything else here is a value type.
 @PublicInit
 public struct GlyphRun: @unchecked Sendable {
+  public struct CellSymbol: Sendable {
+    public let scalar: UInt32
+    public let column: Int
+    public let columnsCount: Int
+  }
+
   public var appKitFont: NSFont
   public var textMatrix: CGAffineTransform
   public var glyphs: [CGGlyph]
   public var positions: [CGPoint]
   public var advances: [CGSize]
+  public var cellSymbols: [Int: CellSymbol]? = nil
 }
 
 @PublicInit

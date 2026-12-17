@@ -18,9 +18,10 @@ final nonisolated class GridSceneBuildQueue: Sendable {
     let target: GridLayer
     let builder: GridMetalSceneBuilder
     let snapshot: GridDrawSnapshot
-    let updates: State.Updates
+    var updates: State.Updates
     let bounds: CGRect
     let scale: CGFloat
+    var redrawReceivedAt: TimeInterval? = nil
   }
 
   private struct Storage {
@@ -48,8 +49,9 @@ final nonisolated class GridSceneBuildQueue: Sendable {
     updates: State.Updates,
     bounds: CGRect,
     scale: CGFloat,
+    redrawReceivedAt: TimeInterval?,
   ) {
-    let request = Request(
+    var request = Request(
       gridID: gridID,
       target: target,
       builder: builder,
@@ -57,14 +59,20 @@ final nonisolated class GridSceneBuildQueue: Sendable {
       updates: updates,
       bounds: bounds,
       scale: scale,
+      redrawReceivedAt: redrawReceivedAt,
     )
 
     let shouldStartDraining = storage.withLock { state in
-      if state.requests.updateValue(request, forKey: gridID) == nil {
-        state.gridIDs.append(gridID)
-      } else {
+      if let previous = state.requests[gridID] {
+        var updates = previous.updates
+        updates.formUnion(request.updates)
+        request.updates = updates
+        request.redrawReceivedAt = request.redrawReceivedAt ?? previous.redrawReceivedAt
         renderStats.count(.coalescedSceneRequests)
+      } else {
+        state.gridIDs.append(gridID)
       }
+      state.requests[gridID] = request
       guard !state.isDraining else {
         return false
       }
@@ -82,39 +90,42 @@ final nonisolated class GridSceneBuildQueue: Sendable {
   @concurrent
   private func drain() async {
     while true {
-      let batch = takePendingRequests()
-      guard !batch.isEmpty else {
+      let gridIDs = takePendingGridIDs()
+      guard !gridIDs.isEmpty else {
         return
       }
 
-      for request in batch {
-        let metalFrame = request.builder.makeFrame(
+      let frames = gridIDs.compactMap { gridID -> (Request, GridPreparedMetalFrame?)? in
+        guard let request = storage.withLock({ $0.requests.removeValue(forKey: gridID) }) else {
+          return nil
+        }
+        let frame = request.builder.makeFrame(
           gridID: request.gridID,
           snapshot: request.snapshot,
           updates: request.updates,
           bounds: request.bounds,
           scale: request.scale,
         )
-        request.target.update(
-          renderInput: .init(
-            snapshot: request.snapshot,
-            updates: request.updates,
-            metalFrame: metalFrame,
-          ),
-        )
+        return (request, frame)
       }
 
-      // One hop for the whole batch, so the grids of one frame reach the screen
-      // in a single compositor transaction.
       await MainActor.run {
-        for request in batch {
+        for (request, metalFrame) in frames {
+          request.target.update(
+            renderInput: .init(
+              snapshot: request.snapshot,
+              updates: request.updates,
+              metalFrame: metalFrame,
+              redrawReceivedAt: request.redrawReceivedAt,
+            ),
+          )
           request.target.render()
         }
       }
     }
   }
 
-  private func takePendingRequests() -> [Request] {
+  private func takePendingGridIDs() -> [Grid.ID] {
     storage.withLock { state in
       guard !state.gridIDs.isEmpty else {
         // Cleared under the same lock submit checks, so a request arriving now
@@ -123,10 +134,9 @@ final nonisolated class GridSceneBuildQueue: Sendable {
         return []
       }
 
-      let batch = state.gridIDs.compactMap { state.requests[$0] }
-      state.requests.removeAll(keepingCapacity: true)
-      state.gridIDs.removeAll(keepingCapacity: true)
-      return batch
+      let gridIDs = state.gridIDs
+      state.gridIDs = []
+      return gridIDs
     }
   }
 }

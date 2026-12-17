@@ -121,6 +121,7 @@ public class GridsView: NSView, Rendering {
 
     canDrawConcurrently = true
     messageSeparatorView.isHidden = true
+    messageSeparatorView.clipsToBounds = true
     addSubview(messageSeparatorView)
     markedTextView.isHidden = true
     addSubview(markedTextView)

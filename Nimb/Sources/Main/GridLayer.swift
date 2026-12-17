@@ -25,11 +25,12 @@ struct GridRenderInput: Sendable {
   let snapshot: GridDrawSnapshot
   let updates: State.Updates
   let metalFrame: GridPreparedMetalFrame?
+  var redrawReceivedAt: CFTimeInterval? = nil
 }
 
 /// Stays off the main actor: CALayer's initialisers and draw(in:) are
 /// nonisolated in the SDK, so an isolated subclass cannot override them.
-public nonisolated class GridLayer: CAMetalLayer {
+public nonisolated class GridLayer: CAMetalLayer, CAMetalDisplayLinkDelegate {
   private struct MetalUniforms {
     var viewportSize: SIMD2<Float>
   }
@@ -114,11 +115,18 @@ public nonisolated class GridLayer: CAMetalLayer {
     }
   }
 
-  private final class FirstFrameState: Sendable {
-    private let value = Mutex((generation: 0, hasSignalled: false))
+  private final class PresentationState: Sendable {
+    private let value = Mutex((generation: 0, hasSignalled: false, inFlight: 0))
 
-    var generation: Int {
-      value.withLock(\.generation)
+    var canSubmit: Bool {
+      value.withLock { $0.inFlight < GridLayer.maximumFramesInFlight }
+    }
+
+    func submitted() -> Int {
+      value.withLock { state in
+        state.inFlight += 1
+        return state.generation
+      }
     }
 
     func reset() {
@@ -128,9 +136,10 @@ public nonisolated class GridLayer: CAMetalLayer {
       }
     }
 
-    func shouldSignal(generation: Int) -> Bool {
+    func completed(generation: Int, rendered: Bool) -> Bool {
       value.withLock { state in
-        guard state.generation == generation, !state.hasSignalled else {
+        state.inFlight -= 1
+        guard rendered, state.generation == generation, !state.hasSignalled else {
           return false
         }
         state.hasSignalled = true
@@ -141,8 +150,6 @@ public nonisolated class GridLayer: CAMetalLayer {
 
   private static let metalRenderer = GridMetalRenderer.shared
   private static let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-  /// Also the depth of the instance buffer ring; the two have to agree, since
-  /// the drawable pool bounds how many frames the GPU can be reading.
   private static let maximumFramesInFlight = 3
 
   /// Called after this layer's first frame finishes rendering.
@@ -152,7 +159,10 @@ public nonisolated class GridLayer: CAMetalLayer {
   private let store: Store
   private nonisolated let isolatedRenderInput = Mutex<GridRenderInput?>(nil)
   private var metalBufferCache: MetalBufferCache? = nil
-  private let firstFrameState = FirstFrameState()
+  private let presentationState = PresentationState()
+  @MainActor private var displayLink: CAMetalDisplayLink?
+  @MainActor private var isPresentationActive = false
+  @MainActor private var hasPendingFrame = false
 
   override public init(layer: Any) {
     let gridLayer = layer as! GridLayer
@@ -176,28 +186,12 @@ public nonisolated class GridLayer: CAMetalLayer {
 
     masksToBounds = true
     drawsAsynchronously = true
-    needsDisplayOnBoundsChange = true
+    needsDisplayOnBoundsChange = Self.metalRenderer == nil
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) {
     fatalError("init(coder:) has not been implemented")
-  }
-
-  override public func display() {
-    let didRenderWithMetal = measuringRenderStage("display", .display) {
-      guard
-        let metalRenderer = Self.metalRenderer,
-        let renderInput = currentRenderInput()
-      else {
-        return false
-      }
-      return renderWithMetal(renderInput: renderInput, renderer: metalRenderer)
-    }
-
-    if !didRenderWithMetal {
-      super.display()
-    }
   }
 
   override public func draw(in ctx: CGContext) {
@@ -212,30 +206,87 @@ public nonisolated class GridLayer: CAMetalLayer {
     )
   }
 
-  public nonisolated func render() {
-    guard isolatedRenderInput.withLock({ $0 != nil }) else {
+  public func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
+    nonisolated(unsafe) let callback = (layer: self, link: link, update: update)
+    MainActor.assumeIsolated {
+      let (layer, link, update) = callback
+      guard
+        link === layer.displayLink,
+        layer.hasPendingFrame,
+        let renderer = Self.metalRenderer,
+        let input = layer.currentRenderInput(),
+        let metalFrame = input.metalFrame
+      else {
+        link.isPaused = true
+        return
+      }
+
+      let drawable = update.drawable
+      let didRender = measuringRenderStage("display", .display) {
+        layer.renderWithMetal(
+          metalFrame: metalFrame,
+          renderer: renderer,
+          drawable: drawable,
+          redrawReceivedAt: input.redrawReceivedAt,
+        )
+      }
+      if didRender {
+        renderStats.count(.presentedMetalFrames)
+        layer.hasPendingFrame = false
+        link.isPaused = true
+      }
+    }
+  }
+
+  @MainActor
+  func setPresentationActive(_ active: Bool) {
+    guard isPresentationActive != active else {
+      return
+    }
+    isPresentationActive = active
+    if active {
+      updateDisplayLink()
+    } else {
+      displayLink?.invalidate()
+      displayLink = nil
+    }
+  }
+
+  @MainActor
+  func render() {
+    guard let input = currentRenderInput() else {
+      return
+    }
+    guard input.metalFrame != nil else {
+      hasPendingFrame = false
+      displayLink?.isPaused = true
+      setNeedsDisplay()
       return
     }
 
-    // Whole layer, not the dirty rectangles: display() re-encodes the entire
-    // scene whatever is marked. Unconditional, since GridView already gated it.
-    setNeedsDisplay()
+    if hasPendingFrame {
+      renderStats.count(.coalescedMetalFrames)
+    }
+    hasPendingFrame = true
+    updateDisplayLink()
   }
 
   func resetFirstFrame() {
-    firstFrameState.reset()
+    presentationState.reset()
   }
 
   nonisolated func update(renderInput: GridRenderInput?) {
     isolatedRenderInput.withLock { $0 = renderInput }
   }
 
+  @MainActor
   func updateDrawableSize() {
     let scale = max(contentsScale, 1)
     drawableSize = .init(
       width: ceil(bounds.width * scale),
       height: ceil(bounds.height * scale),
     )
+    updateDisplayLink()
   }
 
   /// Painted behind the drawable, so the only moments it shows -- before the
@@ -244,8 +295,24 @@ public nonisolated class GridLayer: CAMetalLayer {
     backgroundColor = color.appKit.cgColor
   }
 
-  /// Both call sites are already on the main actor, which is what makes
-  /// assuming it here sound.
+  @MainActor
+  private func updateDisplayLink() {
+    guard isPresentationActive, hasPendingFrame, drawableSize.width > 0, drawableSize.height > 0 else {
+      displayLink?.isPaused = true
+      return
+    }
+
+    if let displayLink {
+      displayLink.isPaused = false
+    } else {
+      let link = CAMetalDisplayLink(metalLayer: self)
+      link.delegate = self
+      link.preferredFrameLatency = 1
+      link.add(to: .main, forMode: .common)
+      displayLink = link
+    }
+  }
+
   private func configureMetalLayer() {
     guard let metalRenderer = Self.metalRenderer else {
       return
@@ -272,13 +339,16 @@ public nonisolated class GridLayer: CAMetalLayer {
   }
 
   private func renderWithMetal(
-    renderInput: GridRenderInput,
+    metalFrame: GridPreparedMetalFrame,
     renderer: GridMetalRenderer,
+    drawable: CAMetalDrawable,
+    redrawReceivedAt: CFTimeInterval?,
   )
   -> Bool {
     guard
-      let metalFrame = renderInput.metalFrame,
-      let drawable = nextDrawable(),
+      presentationState.canSubmit,
+      drawable.texture.width == Int(drawableSize.width),
+      drawable.texture.height == Int(drawableSize.height),
       let commandBuffer = renderer.commandQueue.makeCommandBuffer()
     else {
       return false
@@ -301,8 +371,8 @@ public nonisolated class GridLayer: CAMetalLayer {
     let scale = max(contentsScale, 1)
     let uniforms = MetalUniforms(
       viewportSize: .init(
-        Float(drawableSize.width / scale),
-        Float(drawableSize.height / scale),
+        Float(CGFloat(drawable.texture.width) / scale),
+        Float(CGFloat(drawable.texture.height) / scale),
       ),
     )
     let bufferCache = prepareBufferCache(renderer: renderer)
@@ -337,42 +407,53 @@ public nonisolated class GridLayer: CAMetalLayer {
       encoder: renderEncoder,
     )
     encodeGlyphInstances(
-      metalFrame.scene.glyphInstances,
+      metalFrame.scene.glyphs,
       kind: .glyphs,
       uniforms: uniforms,
       renderer: renderer,
       bufferCache: bufferCache,
       revision: metalFrame.staticRevision,
       rowOffsetsBuffer: rowOffsetsBuffer,
-      atlasTexture: metalFrame.atlasTexture,
+      atlasTextures: metalFrame.atlasTextures,
       encoder: renderEncoder,
     )
     encodeQuadInstances(metalFrame.scene.cursorQuads, kind: .cursorQuads, uniforms: uniforms, renderer: renderer, bufferCache: bufferCache, rowOffsetsBuffer: rowOffsetsBuffer, encoder: renderEncoder)
     encodeGlyphInstances(
-      metalFrame.scene.cursorGlyphInstances,
+      metalFrame.scene.cursorGlyphs,
       kind: .cursorGlyphs,
       uniforms: uniforms,
       renderer: renderer,
       bufferCache: bufferCache,
       rowOffsetsBuffer: rowOffsetsBuffer,
-      atlasTexture: metalFrame.atlasTexture,
+      atlasTextures: metalFrame.atlasTextures,
       encoder: renderEncoder,
     )
     renderEncoder.endEncoding()
 
-    let generation = firstFrameState.generation
-    let firstFrameState = firstFrameState
+    let presentationState = presentationState
+    let generation = presentationState.submitted()
     let onFirstFrameReady = onFirstFrameReady
-    commandBuffer.addCompletedHandler { _ in
-      guard firstFrameState.shouldSignal(generation: generation), let onFirstFrameReady else {
+    commandBuffer.addCompletedHandler { buffer in
+      guard
+        presentationState.completed(generation: generation, rendered: buffer.status == .completed),
+        let onFirstFrameReady
+      else {
         return
       }
       Task { @MainActor in
         onFirstFrameReady()
       }
     }
-    commandBuffer.present(drawable)
+    if let redrawReceivedAt, renderStats.isEnabled {
+      drawable.addPresentedHandler { drawable in
+        let latency = drawable.presentedTime - redrawReceivedAt
+        if latency > 0 {
+          renderStats.recordPresentationLatency(seconds: latency)
+        }
+      }
+    }
     commandBuffer.commit()
+    drawable.present()
 
     return true
   }
@@ -417,20 +498,20 @@ public nonisolated class GridLayer: CAMetalLayer {
   }
 
   private func encodeGlyphInstances(
-    _ instances: [GridMetalGlyphInstance],
+    _ glyphs: GridMetalGlyphs,
     kind: MetalBufferCache.Kind,
     uniforms: MetalUniforms,
     renderer: GridMetalRenderer,
     bufferCache: MetalBufferCache,
     revision: UInt64? = nil,
     rowOffsetsBuffer: MTLBuffer?,
-    atlasTexture: MTLTexture,
+    atlasTextures: [Int: MTLTexture],
     encoder: MTLRenderCommandEncoder,
   ) {
     guard
-      !instances.isEmpty,
+      !glyphs.instances.isEmpty,
       let rowOffsetsBuffer,
-      let buffer = bufferCache.buffer(for: instances, kind: kind, revision: revision)
+      let buffer = bufferCache.buffer(for: glyphs.instances, kind: kind, revision: revision)
     else {
       return
     }
@@ -440,8 +521,21 @@ public nonisolated class GridLayer: CAMetalLayer {
     encoder.setVertexBuffer(buffer, offset: 0, index: 0)
     encoder.setVertexBytes(&uniforms, length: MemoryLayout<MetalUniforms>.stride, index: 1)
     encoder.setVertexBuffer(rowOffsetsBuffer, offset: 0, index: 2)
-    encoder.setFragmentTexture(atlasTexture, index: 0)
     encoder.setFragmentSamplerState(renderer.glyphSamplerState, index: 0)
-    encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: instances.count)
+    for batch in glyphs.batches {
+      guard let texture = atlasTextures[batch.page] else {
+        continue
+      }
+      var isColor: UInt32 = texture.pixelFormat == .rgba8Unorm ? 1 : 0
+      encoder.setFragmentTexture(texture, index: 0)
+      encoder.setFragmentBytes(&isColor, length: MemoryLayout<UInt32>.size, index: 0)
+      encoder.drawPrimitives(
+        type: .triangleStrip,
+        vertexStart: 0,
+        vertexCount: 4,
+        instanceCount: batch.count,
+        baseInstance: batch.start,
+      )
+    }
   }
 }

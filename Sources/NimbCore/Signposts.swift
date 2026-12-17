@@ -32,6 +32,8 @@ public enum RenderStage: Int, CaseIterable, Sendable {
   /// Rasterizing a glyph into the atlas. Counted per cache miss, not per
   /// lookup, so a high count here means the atlas is thrashing.
   case glyphRasterize
+  case glyphDraw
+  case atlasUpload
   /// Acquiring a drawable, encoding and presenting one grid.
   case display
   case metalUpload
@@ -47,6 +49,8 @@ public enum RenderStage: Int, CaseIterable, Sendable {
     case .frameHop: "frame-hop"
     case .sceneBuild: "scene-build"
     case .glyphRasterize: "glyph-raster"
+    case .glyphDraw: "glyph-draw"
+    case .atlasUpload: "atlas-upload"
     case .display: "display"
     case .metalUpload: "metal-upload"
     }
@@ -73,6 +77,12 @@ public enum RenderCounter: Int, CaseIterable, Sendable {
   case staticScenesReused
   case metalBuffersReused
   case glyphAtlasResets
+  case glyphAtlasPageEvictions
+  case glyphBitmapsReused
+  case atlasStagingBuffersAllocated
+  case atlasStagingBuffersReused
+  case presentedMetalFrames
+  case coalescedMetalFrames
   /// Frames carrying isAppearanceUpdated, which forces every grid to rebuild.
   /// Approaching one per frame means no per-grid skipping can fire.
   case appearanceUpdatedFrames
@@ -94,6 +104,12 @@ public enum RenderCounter: Int, CaseIterable, Sendable {
     case .staticScenesReused: "scenes-reused"
     case .metalBuffersReused: "buffers-reused"
     case .glyphAtlasResets: "atlas-resets"
+    case .glyphAtlasPageEvictions: "atlas-page-evictions"
+    case .glyphBitmapsReused: "glyph-bitmaps-reused"
+    case .atlasStagingBuffersAllocated: "atlas-buffers-allocated"
+    case .atlasStagingBuffersReused: "atlas-buffers-reused"
+    case .presentedMetalFrames: "metal-presented"
+    case .coalescedMetalFrames: "metal-coalesced"
     case .appearanceUpdatedFrames: "appearance"
     }
   }
@@ -111,6 +127,7 @@ public final class RenderStats: Sendable {
   private struct Storage {
     var isEnabled = false
     var frameCount = 0
+    var presentationLatencies = [Double]()
     var buckets = [Bucket](repeating: .init(), count: RenderStage.allCases.count)
     var counters = [Int](repeating: 0, count: RenderCounter.allCases.count)
   }
@@ -164,7 +181,15 @@ public final class RenderStats: Sendable {
     }
   }
 
-  /// Called once per presented frame. Emits a summary and starts a new window
+  public func recordPresentationLatency(seconds: Double) {
+    storage.withLock { state in
+      if state.isEnabled {
+        state.presentationLatencies.append(seconds)
+      }
+    }
+  }
+
+  /// Called once per main-actor update. Emits a summary and starts a new window
   /// every `framesPerSummary` frames.
   public func frameCompleted() {
     let summary: String? = storage.withLock { state in
@@ -206,13 +231,26 @@ public final class RenderStats: Sendable {
         }
         .joined(separator: "/")
 
+      let latencies = state.presentationLatencies.sorted()
+      let latencySummary: String
+      if latencies.isEmpty {
+        latencySummary = "flush-to-present -"
+      } else {
+        let index = (95 * latencies.count + 99) / 100 - 1
+        latencySummary = String(
+          format: "flush-to-present p95 %.2fms (n=%d)",
+          latencies[index] * 1000, latencies.count,
+        )
+      }
+
       state.frameCount = 0
+      state.presentationLatencies.removeAll(keepingCapacity: true)
       state.buckets = .init(
         repeating: .init(),
         count: RenderStage.allCases.count,
       )
       state.counters = .init(repeating: 0, count: RenderCounter.allCases.count)
-      return "frame stats over \(frameCount) frames (mean/peak per call, calls per frame): \(description)  |  counts/frame \(counters)"
+      return "frame stats over \(frameCount) frames (mean/peak per call, calls per frame): \(description)  |  \(latencySummary)  |  counts/frame \(counters)"
     }
 
     if let summary {
