@@ -44,6 +44,13 @@ public final class Neovim: Sendable {
     }
   }
 
+  private static let installModulesLua = """
+  for name, source in pairs(...) do
+    package.loaded[name] = nil
+    package.preload[name] = assert(loadstring(source, "=" .. name))
+  end
+  """
+
   public static var initialOuterGridSize: IntegerSize {
     UserDefaults.standard.savedWindowGeometry?.outerGridSize
       ?? .init(columnsCount: 110, rowsCount: 34)
@@ -146,6 +153,7 @@ public final class Neovim: Sendable {
     do {
       let channelNumber = try api.rpc.reconnect(to: SocketChannel(path: address))
       try await sendClientInfo()
+      try await installRuntime()
       if !channelConfig.isEmpty {
         try await api.nvimChanSet(chan: 0, config: channelConfig)
       }
@@ -195,13 +203,7 @@ public final class Neovim: Sendable {
         attributes: [:],
       )
 
-      let initLua = try String(
-        contentsOf: Bundle.main.resourceURL!
-          .appending(path: "nvim")
-          .appending(path: "init.lua"),
-        encoding: .utf8,
-      )
-      try await api.nvimExecLua(code: initLua, args: [])
+      try await installRuntime()
       try await attachUI(outerGridSize: outerGridSize)
     } catch {
       if process.isRunning {
@@ -217,6 +219,24 @@ public final class Neovim: Sendable {
     let reason: Termination.Reason = process.terminationReason == .exit ? .exit : .uncaughtSignal
     let standardError = launch.standardError.string
     return .init(status: status, reason: reason, standardError: standardError)
+  }
+
+  /// Sent on every attach instead of relying on the server's runtime, which
+  /// lacks nimb-gui when the server came from :connect.
+  private func installRuntime() async throws {
+    let runtimeURL = Bundle.main.resourceURL!.appending(path: "nvim")
+    let moduleURL = runtimeURL.appending(path: "runtime/lua/nimb-gui")
+    var modules = [Value: Value]()
+    for name in try FileManager.default.contentsOfDirectory(atPath: moduleURL.path(percentEncoded: false))
+      where name.hasSuffix(".lua")
+    {
+      let module = name == "init.lua" ? "nimb-gui" : "nimb-gui.\(name.dropLast(4))"
+      modules[.string(module)] = try .string(String(contentsOf: moduleURL.appending(path: name), encoding: .utf8))
+    }
+    try await api.nvimExecLua(code: Self.installModulesLua, args: [.dictionary(modules)])
+
+    let initLua = try String(contentsOf: runtimeURL.appending(path: "init.lua"), encoding: .utf8)
+    try await api.nvimExecLua(code: initLua, args: [])
   }
 
   private func sendClientInfo() async throws {

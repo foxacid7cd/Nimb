@@ -36,6 +36,10 @@ public class GridView: NSView, CALayerDelegate, Rendering {
   /// Columns of content per cell of finger travel. One to one, as before.
   private static let scrollColumnsPerCell = 1.0
 
+  /// Mirrors what `mousescroll` was last set to, so it is pushed only on
+  /// change. Shared, since the option is global; nil until Nimb has set it.
+  private static var appliedMouseScroll: (lines: Int, columns: Int)? = nil
+
   override public var frame: NSRect {
     didSet {
       gridLayer.frame = bounds
@@ -71,10 +75,6 @@ public class GridView: NSView, CALayerDelegate, Rendering {
   private var xScrollingReported: Double = 0
   private var yScrollingAccumulator: Double = 0
   private var yScrollingReported: Double = 0
-  /// Mirrors what `mousescroll` was last set to, so it is pushed only on
-  /// change. Starts at zero, since the config may have set it itself.
-  private var scrollLinesPerEvent = 0
-  private var scrollColumnsPerEvent = 0
 
   public var grid: Grid? {
     guard isRendered else {
@@ -292,9 +292,8 @@ public class GridView: NSView, CALayerDelegate, Rendering {
 
     let verticalDistance = max(abs(linesToScroll), 1)
     let horizontalDistance = max(abs(columnsToScroll), 1)
-    if verticalDistance != scrollLinesPerEvent || horizontalDistance != scrollColumnsPerEvent {
-      scrollLinesPerEvent = verticalDistance
-      scrollColumnsPerEvent = horizontalDistance
+    if Self.appliedMouseScroll.map({ $0 != (verticalDistance, horizontalDistance) }) ?? true {
+      Self.appliedMouseScroll = (verticalDistance, horizontalDistance)
       calls.append(APIFunctions.NvimSetOptionValue(
         name: "mousescroll",
         value: .string("ver:\(verticalDistance),hor:\(horizontalDistance)"),
@@ -324,6 +323,11 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     }
 
     store.api.fastCallsTransaction(with: calls)
+  }
+
+  /// A new server starts from its own `mousescroll`.
+  static func resetAppliedMouseScroll() {
+    appliedMouseScroll = nil
   }
 
   /// Set by GridsView from the state. The view stays hidden until it has also

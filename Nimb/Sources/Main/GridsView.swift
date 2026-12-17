@@ -297,6 +297,9 @@ public class GridsView: NSView, Rendering {
   }
 
   public func render() {
+    if updates.destroyedGridIDs.contains(Grid.OuterID) {
+      GridView.resetAppliedMouseScroll()
+    }
     for gridID in updates.destroyedGridIDs {
       let view = arrangedGridView(forGridWithID: gridID)
       view.resetPresentedFrame()

@@ -4,23 +4,6 @@ local r = require("nimb-gui.response")
 
 local M = {}
 
----@param direction string
----@param count number
-function M.scroll(direction, count)
-  local directions = {
-    up = [[<ScrollWheelUp>]],
-    down = [[<ScrollWheelDown>]],
-    left = [[<ScrollWheelLeft>]],
-    right = [[<ScrollWheelRight>]],
-  }
-  local keys = vim.api.nvim_replace_termcodes(directions[direction], true, false, true)
-  local multipleKeys = ""
-  for _ = 1, count, 1 do
-    multipleKeys = multipleKeys .. keys
-  end
-  vim.api.nvim_feedkeys(multipleKeys, "n", false)
-end
-
 ---@param window integer
 ---@param topline integer
 function M.scroll_window(window, topline)
@@ -191,11 +174,6 @@ end
 
 function M.quit_all()
   return run({ cmd = "qall", mods = { confirm = true } })
-end
-
-function M.echo_err(text)
-  local escaped = vim.fn.escape(text, "\"\\")
-  vim.cmd(([[echohl ErrorMsg | echomsg "%s" | echohl None]]):format(escaped))
 end
 
 return M
