@@ -719,7 +719,9 @@ public extension Actions {
           }
 
         case let .gridLine(batch):
-          var lineUpdatesByGrid = IntKeyedDictionary<[Grid.LineUpdate]>()
+          // A batch touches one grid or a few, and IntKeyedDictionary would
+          // allocate slots up to the highest grid ID on every batch.
+          var lineUpdatesByGrid = [(gridID: Grid.ID, updates: [Grid.LineUpdate])]()
 
           gridLines: for params in batch {
             if state.debug.isStoreActionsLoggingEnabled {
@@ -773,13 +775,12 @@ public extension Actions {
             }
             renderStats.count(.expandedCells, by: cells.count)
 
-            var gridLineUpdates = lineUpdatesByGrid.removeValue(forKey: gridID) ?? []
-            gridLineUpdates.append(.init(
-              originColumn: colStart,
-              cells: cells,
-              row: row,
-            ))
-            lineUpdatesByGrid[gridID] = gridLineUpdates
+            let lineUpdate = Grid.LineUpdate(originColumn: colStart, cells: cells, row: row)
+            if let index = lineUpdatesByGrid.firstIndex(where: { $0.gridID == gridID }) {
+              lineUpdatesByGrid[index].updates.append(lineUpdate)
+            } else {
+              lineUpdatesByGrid.append((gridID, [lineUpdate]))
+            }
           }
 
           let font = state.font

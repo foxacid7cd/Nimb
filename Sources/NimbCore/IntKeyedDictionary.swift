@@ -180,12 +180,11 @@ public struct IntKeyedDictionary<Value> {
   }
 
   private mutating func growStorageIfNeeded(for key: Key) {
-    while key >= valuesBackingStore.count {
-      valuesBackingStore += .init(
-        repeating: nil,
-        count: Swift.max(1, valuesBackingStore.count),
-      )
+    guard key >= valuesBackingStore.count else {
+      return
     }
+    let count = Swift.max(key + 1, valuesBackingStore.count * 2)
+    valuesBackingStore.append(contentsOf: repeatElement(nil, count: count - valuesBackingStore.count))
   }
 }
 
