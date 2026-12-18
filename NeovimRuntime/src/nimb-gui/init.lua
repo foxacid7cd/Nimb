@@ -145,35 +145,108 @@ local function set_cursor(window, line, column)
   vim.api.nvim_win_set_cursor(window, { row, byte })
 end
 
+---Whether a buffer is the empty one Neovim starts with, which a file replaces
+---rather than opens beside.
+---@param buffer integer
+local function is_blank(buffer)
+  return vim.api.nvim_buf_get_name(buffer) == ""
+    and vim.bo[buffer].buftype == ""
+    and not vim.bo[buffer].modified
+    and vim.api.nvim_buf_line_count(buffer) == 1
+    and vim.api.nvim_buf_get_lines(buffer, 0, 1, false)[1] == ""
+end
+
+---A tab of its own, so :wq closes the tab rather than quitting Neovim.
+---@param buffer integer
+local function show_in_tab(buffer)
+  local window = vim.fn.win_findbuf(buffer)[1]
+  if window then
+    vim.api.nvim_set_current_win(window)
+  elseif is_blank(vim.api.nvim_get_current_buf()) then
+    vim.api.nvim_win_set_buf(0, buffer)
+  else
+    vim.cmd.sbuffer({ args = { tostring(buffer) }, mods = { tab = vim.fn.tabpagenr() } })
+  end
+end
+
+---Removes the marker file `nimb --wait` polls once the buffer leaves its last
+---window, is deleted, or Neovim exits. The pid lets it notice a crash.
+---@param buffer integer
+---@param marker string
+local function release_on_close(buffer, marker)
+  vim.fn.writefile({ tostring(vim.fn.getpid()) }, marker)
+  local group = vim.api.nvim_create_augroup("nimb-wait:" .. marker, { clear = true })
+  local function release()
+    os.remove(marker)
+    vim.api.nvim_del_augroup_by_id(group)
+  end
+  vim.api.nvim_create_autocmd(
+    { "BufWinLeave", "BufDelete", "BufWipeout" },
+    { group = group, buffer = buffer, callback = release }
+  )
+  vim.api.nvim_create_autocmd("VimLeavePre", { group = group, callback = release })
+end
+
+---What `nimb -` read from its stdin, in an unnamed buffer, the way `nvim -` has it.
+---@param path string
+local function stdin_buffer(path)
+  local lines = vim.fn.readfile(path)
+  os.remove(path)
+  local buffer = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_lines(buffer, 0, -1, false, lines)
+  vim.bo[buffer].modified = false
+  local filetype = vim.filetype.match({ buf = buffer, contents = lines })
+  if filetype then
+    vim.bo[buffer].filetype = filetype
+  end
+  return buffer
+end
+
+---@class nimb.OpenTarget
+---@field path string?
+---@field stdin string?
+---@field line integer?
+---@field column integer?
+---@field wait string?
+
 ---Opens paths handed over by the system: the first in the current window, the
----rest as buffers, a directory as the working directory.
----@param paths (string|{path: string, line: integer?, column: integer?})[]
+---rest as buffers, a directory as the working directory. Those the nimb command
+---waits on each get a tab.
+---@param paths (string|nimb.OpenTarget)[]
 function M.open_paths(paths)
   for index, entry in ipairs(paths) do
-    local path, line, column = entry, nil, nil
-    if type(entry) == "table" then
-      path, line, column = entry.path, entry.line, entry.column
+    if type(entry) == "string" then
+      entry = { path = entry }
     end
-    if vim.fn.isdirectory(path) == 1 then
-      local failure = M.open_folder(path)
+    if entry.path and vim.fn.isdirectory(entry.path) == 1 then
+      local failure = M.open_folder(entry.path)
       if failure then
         return failure
       end
     else
-      -- The buffer API rather than :drop and :badd, which take several file
-      -- arguments and so split a path on its spaces.
-      local buffer = vim.fn.bufadd(path)
-      vim.bo[buffer].buflisted = true
-      if index == 1 then
+      local buffer
+      if entry.stdin then
+        buffer = stdin_buffer(entry.stdin)
+      else
+        -- The buffer API rather than :drop and :badd, which take several file
+        -- arguments and so split a path on its spaces.
+        buffer = vim.fn.bufadd(entry.path)
+        vim.bo[buffer].buflisted = true
+      end
+      local is_shown = entry.wait or index == 1
+      if entry.wait then
+        show_in_tab(buffer)
+        release_on_close(buffer, entry.wait)
+      elseif index == 1 then
         local window = vim.fn.win_findbuf(buffer)[1]
         if window then
           vim.api.nvim_set_current_win(window)
         else
           vim.api.nvim_win_set_buf(0, buffer)
         end
-        if line then
-          set_cursor(vim.api.nvim_get_current_win(), line, column)
-        end
+      end
+      if is_shown and entry.line then
+        set_cursor(vim.api.nvim_get_current_win(), entry.line, entry.column)
       end
     end
   end

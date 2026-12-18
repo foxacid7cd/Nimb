@@ -30,10 +30,11 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
   private var appliedGuifont: String? = nil
   private var isTerminatingAfterNeovimExit = false
 
-  /// Files handed over by Launch Services, held until Neovim is attached: the
-  /// first ones arrive before the process has even been spawned.
+  /// Files handed over by Launch Services, held until startup has run the user's
+  /// config: the first ones arrive before the process has even been spawned.
   private var pendingOpenURLs = [URL]()
   private var isNeovimAttached = false
+  private var isVimEntered = false
 
   private var cursorBlinkTask: Task<Void, Never>? = nil
 
@@ -61,7 +62,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
     return resolved.map(Font.init) ?? .init()
   }
 
-  /// A nimb://open URL lists each path followed by its optional line and column.
+  /// A nimb://open URL lists each path, or stdin file, followed by its optional
+  /// line, column and wait marker.
   private static func openTargets(_ url: URL) -> [Value] {
     if url.isFileURL {
       return [.string(url.path(percentEncoded: false))]
@@ -78,8 +80,9 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
         continue
       }
       switch item.name {
-      case "path":
-        targets.append([.string("path"): .string(value)])
+      case "path",
+           "stdin":
+        targets.append([.string(item.name): .string(value)])
 
       case "column",
            "line":
@@ -87,6 +90,12 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
           continue
         }
         targets[targets.count - 1][.string(item.name)] = .integer(number)
+
+      case "wait":
+        guard !targets.isEmpty else {
+          continue
+        }
+        targets[targets.count - 1][.string(item.name)] = .string(value)
 
       default:
         break
@@ -178,7 +187,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
   }
 
   private func openPendingURLs() {
-    guard isNeovimAttached, !pendingOpenURLs.isEmpty, let store else {
+    guard isNeovimAttached, isVimEntered, !pendingOpenURLs.isEmpty, let store else {
       return
     }
     let targets = pendingOpenURLs.flatMap(Self.openTargets)
@@ -272,6 +281,9 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
       // signal that API calls will be answered.
       isNeovimAttached = true
       reportFocus()
+    }
+    if isVimEntered != state.isVimEntered {
+      isVimEntered = state.isVimEntered
       openPendingURLs()
     }
     if updates.isRawOptionsUpdated || updates.isVimEnteredUpdated {
@@ -374,6 +386,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
         logger.debug("Neovim process terminated with status \(termination.status)")
 
         isNeovimAttached = false
+        isVimEntered = false
         if termination.reason == .exit, termination.status == 0 {
           terminateAfterNeovimExit()
           return
@@ -385,6 +398,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
         }
       } catch {
         isNeovimAttached = false
+        isVimEntered = false
         logger.error("Could not start Neovim: \(String(customDumping: error))")
         guard await recoveryChoice(startupError: error) == .restart else {
           terminateAfterNeovimExit()

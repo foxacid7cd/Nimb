@@ -1,15 +1,14 @@
 #!/bin/zsh
 # SPDX-License-Identifier: MIT
 #
-# Opens files and folders in Nimb: nimb [path[:line[:column]] ...]
+# Opens files and folders in Nimb.
 
 emulate -L zsh
 
-if [[ $1 == (-h|--help) ]]; then
-  print "usage: ${0:t} [path[:line[:column]] ...]"
-  exit 0
-fi
-[[ $1 == -- ]] && shift
+usage="usage: ${0:t} [-w|--wait] [path[:line[:column]] | - ...]
+
+  -w, --wait  return once every file opened is closed, as \$EDITOR needs
+  -           read stdin into an unnamed buffer"
 
 # Nimb.app/Contents/Resources/bin/nimb, following the installed symlink.
 app=${0:A:h:h:h:h}
@@ -28,22 +27,74 @@ encode() {
   print -rn -- $encoded
 }
 
-query=()
-for argument; do
-  target=$argument line= column=
-  if [[ -e $argument ]]; then
-    :
-  elif [[ $argument =~ '^(.+):([0-9]+):([0-9]+)$' ]]; then
-    target=$match[1] line=$match[2] column=$match[3]
-  elif [[ $argument =~ '^(.+):([0-9]+)$' ]]; then
-    target=$match[1] line=$match[2]
-  fi
-  query+=("path=$(encode ${target:a})")
-  [[ -n $line ]] && query+=("line=$line")
-  [[ -n $column ]] && query+=("column=$column")
+wait= arguments=()
+while (( $# )); do
+  case $1 in
+    (-h|--help) print -r -- $usage; exit 0 ;;
+    (-w|--wait) wait=1 ;;
+    (--) shift; arguments+=("$@"); break ;;
+    (-?*) print -ru2 -- "${0:t}: unknown option $1"$'\n'$usage; exit 2 ;;
+    (*) arguments+=("$1") ;;
+  esac
+  shift
 done
 
-if (( $#query )); then
-  exec open -a $app "nimb://open?${(j:&:)query}"
+query=() markers=()
+for argument in "${arguments[@]}"; do
+  if [[ $argument == - ]]; then
+    stdin=$(mktemp -t nimb-stdin) || exit
+    cat > $stdin
+    query+=("stdin=$(encode $stdin)")
+  else
+    target=$argument line= column=
+    if [[ -e $argument ]]; then
+      :
+    elif [[ $argument =~ '^(.+):([0-9]+):([0-9]+)$' ]]; then
+      target=$match[1] line=$match[2] column=$match[3]
+    elif [[ $argument =~ '^(.+):([0-9]+)$' ]]; then
+      target=$match[1] line=$match[2]
+    fi
+    query+=("path=$(encode ${target:a})")
+    [[ -n $line ]] && query+=("line=$line")
+    [[ -n $column ]] && query+=("column=$column")
+    [[ -d $target ]] && continue
+  fi
+  if [[ -n $wait ]]; then
+    marker=$(mktemp -t nimb-wait) || exit
+    markers+=($marker)
+    query+=("wait=$(encode $marker)")
+  fi
+done
+
+url="nimb://open?${(j:&:)query}"
+if (( ! $#markers )); then
+  (( $#query )) && exec open -a $app $url
+  exec open -a $app
 fi
-exec open -a $app
+
+# Nimb removes each marker once its buffer is closed, and writes its Neovim pid
+# into it first, so a Neovim or Nimb that dies without removing it ends the wait.
+trap 'rm -f -- $markers' EXIT
+trap 'exit 130' INT TERM HUP
+open -a $app $url || exit
+app_pid=${${(M)${(f)"$(ps -axo pid=,comm=)"}:#* $app/Contents/MacOS/Nimb}[1][(w)1]}
+zmodload zsh/zselect
+while true; do
+  existing=()
+  for marker in $markers; do
+    [[ -e $marker ]] && existing+=($marker)
+  done
+  markers=($existing)
+  (( $#markers )) || exit 0
+  if [[ -n $app_pid ]] && ! kill -0 $app_pid 2>/dev/null; then
+    exit 1
+  fi
+  for marker in $markers; do
+    pid=
+    { read -r pid < $marker } 2>/dev/null
+    if [[ -n $pid ]] && ! kill -0 $pid 2>/dev/null; then
+      exit 1
+    fi
+  done
+  zselect -t 20
+done
