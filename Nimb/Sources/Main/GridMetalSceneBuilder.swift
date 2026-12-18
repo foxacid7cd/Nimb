@@ -263,6 +263,9 @@ final nonisolated class GridMetalSceneBuilder {
   )
   -> CachedRow {
     var row = CachedRow(slot: slot, originY: rowOriginY)
+    row.glyphs.instances.reserveCapacity(rowDrawRun.drawRuns.reduce(0) { count, drawRun in
+      count + (drawRun.glyphRuns?.reduce(0) { $0 + $1.glyphs.count } ?? 0)
+    })
     var previousBackgroundEnd: Int? = nil
     let clearColor = snapshot.appearance.defaultBackgroundColor
 

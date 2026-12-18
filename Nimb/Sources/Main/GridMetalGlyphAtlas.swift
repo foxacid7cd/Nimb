@@ -159,6 +159,12 @@ final nonisolated class GridMetalGlyphAtlas {
   private var internedFonts: [NSFont] = []
   private var colorFonts: Set<Int> = []
   private var freeEntryIndices: [UInt32] = []
+  /// Consecutive glyphs mostly share a font and a page, so these skip the
+  /// dictionary lookups for all but the first of a run.
+  private var lastFont: NSFont? = nil
+  private var lastFontID = 0
+  private var lastUsedPage = -1
+  private var lastUsedPageFrame: UInt64 = 0
 
   init(renderer: GridMetalRenderer, scale: CGFloat, size: Int = 2048) {
     device = renderer.device
@@ -255,6 +261,16 @@ final nonisolated class GridMetalGlyphAtlas {
   }
 
   func fontID(for font: NSFont) -> Int {
+    if font === lastFont {
+      return lastFontID
+    }
+    let fontID = internFontID(for: font)
+    lastFont = font
+    lastFontID = fontID
+    return fontID
+  }
+
+  private func internFontID(for font: NSFont) -> Int {
     let identity = ObjectIdentifier(font)
     if let fontID = fontIDsByIdentity[identity] {
       return fontID
@@ -470,7 +486,12 @@ final nonisolated class GridMetalGlyphAtlas {
 
   private func useEntry(_ index: UInt32) -> GlyphEntry {
     let entry = entries[Int(index)]
-    pages[entry.page]?.lastUsedFrame = frame
+    // Page IDs are never reused, so a remembered one cannot name another page.
+    if entry.page != lastUsedPage || frame != lastUsedPageFrame {
+      pages[entry.page]?.lastUsedFrame = frame
+      lastUsedPage = entry.page
+      lastUsedPageFrame = frame
+    }
     return entry
   }
 
