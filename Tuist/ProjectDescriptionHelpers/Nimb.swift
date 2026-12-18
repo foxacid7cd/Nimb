@@ -46,7 +46,9 @@ public enum Nimb {
         .debug(name: "Debug", settings: [
           "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "DEBUG $(inherited)",
           "GCC_PREPROCESSOR_DEFINITIONS": "DEBUG=1 $(inherited)",
-          "SWIFT_OPTIMIZATION_LEVEL": "-Onone",
+          // NIMB_SWIFT_OPTIMIZATION_LEVEL=-O on the xcodebuild line profiles a Debug
+          // build at release speed; a plain override would reach the packages too.
+          "SWIFT_OPTIMIZATION_LEVEL": "$(NIMB_SWIFT_OPTIMIZATION_LEVEL:default=-Onone)",
           "GCC_OPTIMIZATION_LEVEL": "0",
           "ONLY_ACTIVE_ARCH": "YES",
           "DEBUG_INFORMATION_FORMAT": "dwarf",
