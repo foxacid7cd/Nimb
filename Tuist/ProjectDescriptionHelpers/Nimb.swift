@@ -49,6 +49,10 @@ public enum Nimb {
           // NIMB_SWIFT_OPTIMIZATION_LEVEL=-O on the xcodebuild line profiles a Debug
           // build at release speed; a plain override would reach the packages too.
           "SWIFT_OPTIMIZATION_LEVEL": "$(NIMB_SWIFT_OPTIMIZATION_LEVEL:default=-Onone)",
+          // With NIMB_SWIFT_COMPILATION_MODE=wholemodule and
+          // NIMB_OTHER_SWIFT_FLAGS=-cross-module-optimization, a profile matches Release.
+          "SWIFT_COMPILATION_MODE": "$(NIMB_SWIFT_COMPILATION_MODE:default=singlefile)",
+          "OTHER_SWIFT_FLAGS": "$(inherited) $(NIMB_OTHER_SWIFT_FLAGS)",
           "GCC_OPTIMIZATION_LEVEL": "0",
           "ONLY_ACTIVE_ARCH": "YES",
           "DEBUG_INFORMATION_FORMAT": "dwarf",
@@ -58,6 +62,9 @@ public enum Nimb {
         .release(name: "Release", settings: [
           "SWIFT_OPTIMIZATION_LEVEL": "-O",
           "SWIFT_COMPILATION_MODE": "wholemodule",
+          // The hot paths cross NimbCore, NimbState and the app; without this
+          // nothing is inlined across those boundaries.
+          "OTHER_SWIFT_FLAGS": "$(inherited) -cross-module-optimization",
           "DEBUG_INFORMATION_FORMAT": "dwarf-with-dsym",
           "ENABLE_NS_ASSERTIONS": "NO",
           "MTL_ENABLE_DEBUG_INFO": "NO",
