@@ -357,6 +357,7 @@ public class GridView: NSView, CALayerDelegate, Rendering {
   public func render() {
     renderStats.count(.gridsVisited)
     let isCoreGraphics = state.debug.isCoreGraphicsRenderingEnabled
+    gridLayer.setMaximumFramesPerSecond(window?.screen?.maximumFramesPerSecond ?? 60)
 
     // Kept in step with the editor background, so any moment the frame does
     // not cover shows the right colour instead of nothing.

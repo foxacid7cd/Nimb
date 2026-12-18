@@ -159,6 +159,8 @@ public nonisolated class GridLayer: CALayer {
     var isActive = false
     var hasPendingFrame = false
     var isPresenting = false
+    var lastRenderedAt: CFTimeInterval = 0
+    var minimumFrameInterval: CFTimeInterval = 1.0 / 60
   }
 
   private final class RenderTarget: @unchecked Sendable {
@@ -291,6 +293,16 @@ public nonisolated class GridLayer: CALayer {
     )
   }
 
+  /// Frames arriving faster than the display refreshes are rendered at its
+  /// rate; the first after a pause still goes out at once.
+  @MainActor
+  func setMaximumFramesPerSecond(_ framesPerSecond: Int) {
+    let interval = 1.0 / Double(max(framesPerSecond, 1))
+    // Just under the period, so jitter in frames arriving at display rate does
+    // not push each one a whole refresh back.
+    presentation.withLock { $0.minimumFrameInterval = interval * 0.9 }
+  }
+
   @MainActor
   func setPresentationActive(_ active: Bool) {
     presentation.withLock { $0.isActive = active }
@@ -376,6 +388,7 @@ public nonisolated class GridLayer: CALayer {
       )
     }
     if result == .rendered {
+      markRendered()
       renderStats.count(.presentedMetalFrames)
     } else {
       render()
@@ -408,16 +421,30 @@ public nonisolated class GridLayer: CALayer {
   /// added several frames of latency. Scenes arriving meanwhile collapse into
   /// the latest one.
   private func presentPendingFrames() {
-    while
-      presentation.withLock({ state in
+    while true {
+      let delay: CFTimeInterval? = presentation.withLock { state in
         guard state.isActive, state.hasPendingFrame else {
           state.isPresenting = false
-          return false
+          return nil
         }
-        state.hasPendingFrame = false
-        return true
-      })
-    {
+        // Stays presenting while it waits, so no second loop starts meanwhile.
+        let delay = state.lastRenderedAt + state.minimumFrameInterval - CACurrentMediaTime()
+        if delay <= 0 {
+          state.hasPendingFrame = false
+        }
+        return delay
+      }
+      guard let delay else {
+        return
+      }
+      if delay > 0 {
+        nonisolated(unsafe) let layer = self
+        presentationQueue.asyncAfter(deadline: .now() + delay) {
+          layer.presentPendingFrames()
+        }
+        return
+      }
+
       guard
         let renderer = Self.metalRenderer,
         let input = currentRenderInput(),
@@ -436,7 +463,7 @@ public nonisolated class GridLayer: CALayer {
       }
       switch result {
       case .rendered:
-        break
+        markRendered()
 
       case .noFreeTarget:
         deferPresentation()
@@ -453,6 +480,11 @@ public nonisolated class GridLayer: CALayer {
       }
       renderStats.count(.presentedMetalFrames)
     }
+  }
+
+  private func markRendered() {
+    let now = CACurrentMediaTime()
+    presentation.withLock { $0.lastRenderedAt = now }
   }
 
   /// Keeps the frame for the next trigger, such as the resize a size mismatch
