@@ -68,6 +68,9 @@ public final class API: Sendable {
       case "nimb_document":
         return .document(notification.parameters.first?.string)
 
+      case "nimb_vim_entered":
+        return .vimEntered
+
       default:
         return nil
       }

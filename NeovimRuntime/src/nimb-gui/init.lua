@@ -337,6 +337,19 @@ function M.attach(channel)
     callback = report,
   })
   forward_notifications(channel, group)
+  -- Options set during startup are defaults the config may replace, so Nimb
+  -- waits for this before applying 'guifont' and 'linespace'.
+  if vim.v.vim_did_enter == 1 then
+    pcall(vim.rpcnotify, channel, "nimb_vim_entered")
+  else
+    vim.api.nvim_create_autocmd("VimEnter", {
+      group = group,
+      once = true,
+      callback = function()
+        pcall(vim.rpcnotify, channel, "nimb_vim_entered")
+      end,
+    })
+  end
   report()
 end
 

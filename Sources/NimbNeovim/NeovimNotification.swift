@@ -6,6 +6,8 @@ public enum NeovimNotification: Sendable, Equatable {
   case nimbNotify([NimbNotify])
   /// Path of the file the current window shows, nil when it shows none.
   case document(String?)
+  /// Startup has finished, the config included.
+  case vimEntered
   /// Not from Neovim: the RPC channel with this number reached end of stream.
   case channelClosed(Int)
 }

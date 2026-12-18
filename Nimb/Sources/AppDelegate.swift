@@ -48,6 +48,19 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
     super.init()
   }
 
+  /// The font the last session ended up with, so the restored window size
+  /// fits the grid from the first frame instead of after the config sets it.
+  private static func lastGuifont() -> Font {
+    guard let guifont = UserDefaults.standard.string(forKey: "lastGuifont") else {
+      return .init()
+    }
+    let resolved = Font.parseGuifont(guifont)
+      .lazy
+      .compactMap { NSFont(name: $0.name, size: $0.size ?? NSFont.systemFontSize) }
+      .first
+    return resolved.map(Font.init) ?? .init()
+  }
+
   public func render() {
     renderChildren(mainMenuController!, mainWindowController!)
     if let settingsWindowController {
@@ -58,7 +71,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
   public func applicationDidFinishLaunching(_: Notification) {
     let initialState = State(
       debug: UserDefaults.standard.debug,
-      font: .init(),
+      font: Self.lastGuifont(),
     )
 
     // Applied here rather than from isDebugUpdated, which never carries it: the
@@ -181,6 +194,11 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
   /// 'guifont' and 'linespace' together, so a batch changing both ends in one
   /// font rather than the second undoing the first.
   private func applyFontOptionsIfNeeded(state: State) {
+    // Before startup ends these are Neovim's defaults, which would show for a
+    // frame before the config replaces them.
+    guard state.isVimEntered else {
+      return
+    }
     var font = state.font
     if case let .string(guifont)? = state.rawOptions["guifont"], guifont != appliedGuifont {
       appliedGuifont = guifont
@@ -196,6 +214,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
         .first
       if let resolved {
         font = Font(resolved)
+        UserDefaults.standard.set(guifont, forKey: "lastGuifont")
       }
     }
     if case let .integer(lineSpace)? = state.rawOptions["linespace"] {
@@ -218,7 +237,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
       reportFocus()
       openPendingURLs()
     }
-    if updates.isRawOptionsUpdated {
+    if updates.isRawOptionsUpdated || updates.isVimEnteredUpdated {
       applyFontOptionsIfNeeded(state: state)
     }
     // Both restart the cycle: a moved cursor waits out blinkwait again, and a

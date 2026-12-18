@@ -80,6 +80,7 @@ public struct State: Sendable {
     public var isPendingReattachUpdated: Bool = false
     public var isClosedChannelUpdated: Bool = false
     public var isDocumentUpdated: Bool = false
+    public var isVimEnteredUpdated: Bool = false
     public var isBellRung: Bool = false
     public var isVisualBellRung: Bool = false
 
@@ -156,6 +157,9 @@ public struct State: Sendable {
 
   /// Neovim's working directory, where file panels start.
   public var workingDirectory: String? = nil
+
+  /// Whether Neovim has finished starting up, its config included.
+  public var isVimEntered = false
 
   public var outerGrid: Grid? {
     get {
@@ -235,6 +239,7 @@ public struct State: Sendable {
       closedChannelNumber != previous.closedChannelNumber,
     )
     check("documentURL", updates.isDocumentUpdated, documentURL != previous.documentURL)
+    check("isVimEntered", updates.isVimEnteredUpdated, isVimEntered != previous.isVimEntered)
 
     return undeclared
   }

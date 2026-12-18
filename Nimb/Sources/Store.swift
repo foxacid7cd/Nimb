@@ -139,6 +139,9 @@ public final nonisolated class Store: Sendable {
                 notifiesContinuation.yield(value)
               }
 
+            case .vimEntered:
+              pendingActionsContinuation.yield(.single(Actions.SetVimEntered()))
+
             case let .document(path):
               // A remote server's paths need not exist here.
               let url = path.map { URL(filePath: $0) }

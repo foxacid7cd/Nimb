@@ -44,6 +44,7 @@ public enum Actions {
         isPendingReattachUpdated: true,
         isClosedChannelUpdated: true,
         isDocumentUpdated: true,
+        isVimEnteredUpdated: true,
       )
     }
   }
@@ -119,6 +120,18 @@ public enum Actions {
       state.closedChannelNumber = number
       // Ends the redraw frame too: nothing will complete one the channel left open.
       return .init(needFlush: true, isFromRedrawBatch: true, isClosedChannelUpdated: true)
+    }
+  }
+
+  public struct SetVimEntered: Action {
+    public init() { }
+
+    public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
+      guard !state.isVimEntered else {
+        return .init()
+      }
+      state.isVimEntered = true
+      return .init(needFlush: true, isVimEnteredUpdated: true)
     }
   }
 
