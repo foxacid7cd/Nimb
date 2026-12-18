@@ -171,33 +171,38 @@ public struct RowDrawRun: Sendable {
     drawRuns.reserveCapacity(layout.parts.count)
 
     var oldIndex = 0
-    for part in layout.parts {
-      let isBold = appearance.isBold(for: part.highlightID)
-      let isItalic = appearance.isItalic(for: part.highlightID)
+    for partIndex in layout.parts.indices {
+      let highlightID = layout.parts[partIndex].highlightID
+      let originColumn = layout.parts[partIndex].originColumn
+      let isBold = appearance.isBold(for: highlightID)
+      let isItalic = appearance.isItalic(for: highlightID)
 
       // Parts keep their order, so an unchanged part sits at or just past the
       // previous match: an edit earlier in the row shifts it by a part or two.
-      var reused: DrawRun?
-      if let old, !part.content.isWhitespace {
+      var reusedIndex: Int?
+      if let old, !layout.parts[partIndex].content.isWhitespace {
         for candidate in oldIndex ..< min(oldIndex + Self.reuseWindow, old.drawRuns.endIndex)
-          where old.drawRuns[candidate].shouldBeReused(for: part, isBold: isBold, isItalic: isItalic)
+          where old.drawRuns[candidate].shouldBeReused(for: layout.parts[partIndex], isBold: isBold, isItalic: isItalic)
         {
-          reused = old.drawRuns[candidate]
+          reusedIndex = candidate
           oldIndex = candidate + 1
           break
         }
       }
-      var drawRun = reused ?? DrawRun(
-        rowPartContent: part.content,
-        originColumn: part.originColumn,
-        highlightID: part.highlightID,
-        font: font,
-        isBold: isBold,
-        isItalic: isItalic,
-      )
-      drawRun.originColumn = part.originColumn
-      drawRun.highlightID = part.highlightID
-      drawRuns.append(drawRun)
+      if let reusedIndex, let old {
+        drawRuns.append(old.drawRuns[reusedIndex])
+      } else {
+        drawRuns.append(DrawRun(
+          rowPartContent: layout.parts[partIndex].content,
+          originColumn: originColumn,
+          highlightID: highlightID,
+          font: font,
+          isBold: isBold,
+          isItalic: isItalic,
+        ))
+      }
+      drawRuns[drawRuns.count - 1].originColumn = originColumn
+      drawRuns[drawRuns.count - 1].highlightID = highlightID
     }
 
     self.drawRuns = drawRuns
