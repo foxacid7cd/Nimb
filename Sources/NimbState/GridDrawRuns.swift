@@ -849,15 +849,18 @@ public struct CursorDrawRun: Sendable {
 public final class GlobalDrawRunsCache: Sendable {
   /// The full identity of a shaped run, so Dictionary compares real keys
   /// rather than letting a hash collision swap two runs' glyphs.
+  /// The font by identity, as Font compares, so a lookup retains no NSFont.
   public struct Key: Hashable, Sendable {
     public var content: RowPartContent
-    public var font: Font
+    public var fontID: Int
+    public var lineSpace: Double
     public var isBold: Bool
     public var isItalic: Bool
 
     public init(content: RowPartContent, font: Font, isBold: Bool, isItalic: Bool) {
       self.content = content
-      self.font = font
+      fontID = font.id
+      lineSpace = font.lineSpace
       self.isBold = isBold
       self.isItalic = isItalic
     }
