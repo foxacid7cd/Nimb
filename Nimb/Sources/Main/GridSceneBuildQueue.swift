@@ -33,6 +33,9 @@ final nonisolated class GridSceneBuildQueue: Sendable {
     /// rather than in dictionary order.
     var gridIDs = [Grid.ID]()
     var isDraining = false
+    /// Set while no window shows the grids: requests keep coalescing, and the
+    /// latest one per grid is built once they are visible again.
+    var isPaused = false
     var nextSequence = 1
   }
 
@@ -79,13 +82,28 @@ final nonisolated class GridSceneBuildQueue: Sendable {
       request.sequence = state.nextSequence
       state.nextSequence += 1
       state.requests[gridID] = request
-      guard !state.isDraining else {
+      guard !state.isDraining, !state.isPaused else {
         return false
       }
       state.isDraining = true
       return true
     }
 
+    if shouldStartDraining {
+      Task { await drain() }
+    }
+  }
+
+  @MainActor
+  func setPaused(_ isPaused: Bool) {
+    let shouldStartDraining = storage.withLock { state in
+      state.isPaused = isPaused
+      guard !isPaused, !state.isDraining, !state.gridIDs.isEmpty else {
+        return false
+      }
+      state.isDraining = true
+      return true
+    }
     if shouldStartDraining {
       Task { await drain() }
     }
@@ -174,7 +192,7 @@ final nonisolated class GridSceneBuildQueue: Sendable {
 
   private func takePendingGridIDs() -> [Grid.ID] {
     storage.withLock { state in
-      guard !state.gridIDs.isEmpty else {
+      guard !state.gridIDs.isEmpty, !state.isPaused else {
         // Cleared under the same lock submit checks, so a request arriving now
         // starts a new drain rather than waiting on one that is returning.
         state.isDraining = false

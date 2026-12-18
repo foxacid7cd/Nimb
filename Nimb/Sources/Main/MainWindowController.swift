@@ -153,6 +153,12 @@ extension MainWindowController: NSWindowDelegate {
     store.dispatch(Actions.SetWindowKey(value: false))
   }
 
+  /// Minimized, hidden or covered, nothing would show the frames, so building
+  /// them waits until the window shows again.
+  public func windowDidChangeOcclusionState(_: Notification) {
+    GridSceneBuildQueue.shared.setPaused(!customWindow.occlusionState.contains(.visible))
+  }
+
   public func windowDidResize(_: Notification) {
     if canReportOuterGridSize {
       let outerGridSize = viewController.reportOuterGridSizeChanged()
