@@ -84,7 +84,11 @@ public struct Cell: Sendable, Hashable, BitwiseCopyable {
     if scalars.next() == nil {
       return first.value
     }
-    return graphemeFlag | GraphemeTable.index(of: text)
+    // Past the table's cap a new cluster keeps only its first scalar.
+    guard let index = GraphemeTable.index(of: text) else {
+      return first.value
+    }
+    return graphemeFlag | index
   }
 
   public func appendUTF8(to bytes: inout [UInt8]) {
@@ -117,19 +121,26 @@ public struct Cell: Sendable, Hashable, BitwiseCopyable {
   }
 }
 
-/// Append-only, so an index stays valid for every copy of every grid.
+/// Append-only, so an index stays valid for every copy of every grid. Capped,
+/// since nothing can be evicted while any snapshot might still hold an index.
 private enum GraphemeTable {
   private struct Storage {
     var strings = [String]()
     var indices = [String: UInt32]()
   }
 
+  private static let capacity = 1 << 16
+
   private static let storage = Mutex(Storage())
 
-  static func index(of string: String) -> UInt32 {
+  /// nil once the table is full.
+  static func index(of string: String) -> UInt32? {
     storage.withLock { storage in
       if let index = storage.indices[string] {
         return index
+      }
+      guard storage.strings.count < capacity else {
+        return nil
       }
       let index = UInt32(storage.strings.count)
       storage.strings.append(string)
