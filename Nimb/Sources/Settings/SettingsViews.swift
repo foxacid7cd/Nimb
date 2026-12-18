@@ -122,7 +122,7 @@ struct SettingsStartupView: View {
         Text("Environment Variables")
       } footer: {
         if model.duplicateEnvironmentNames.isEmpty {
-          footnote("Added to the environment Neovim starts with, after the login shell's.")
+          footnote("Passed to the login shell that sets up Neovim's environment; shell startup files can override them.")
         } else {
           footnote("Defined more than once: \(model.duplicateEnvironmentNames.sorted().joined(separator: ", ")). The last one wins.")
             .foregroundStyle(.red)

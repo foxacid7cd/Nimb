@@ -20,10 +20,36 @@ public final class Neovim: Sendable {
   private final class Launch: @unchecked Sendable {
     let process: Process
     let standardError: StandardErrorBuffer
+    let shell: String
+    let shellEnvironment: [String: String]
+    let nvimExecutablePath: String
+    let nvimArguments: [String]
 
-    init(process: Process, standardError: StandardErrorBuffer) {
+    init(
+      process: Process,
+      standardError: StandardErrorBuffer,
+      shell: String,
+      shellEnvironment: [String: String],
+      nvimExecutablePath: String,
+      nvimArguments: [String],
+    ) {
       self.process = process
       self.standardError = standardError
+      self.shell = shell
+      self.shellEnvironment = shellEnvironment
+      self.nvimExecutablePath = nvimExecutablePath
+      self.nvimArguments = nvimArguments
+    }
+
+    /// Starts Neovim with the login shell's environment, captured earlier,
+    /// so no shell runs in between. Without one, the shell set up in makeLaunch stays.
+    func startDirectly() async {
+      guard let environment = await LoginShellEnvironment.resolve(shell: shell, base: shellEnvironment) else {
+        return
+      }
+      process.executableURL = URL(filePath: nvimExecutablePath)
+      process.arguments = nvimArguments
+      process.environment = environment
     }
   }
 
@@ -89,6 +115,8 @@ public final class Neovim: Sendable {
   private static func makeLaunch() -> Launch {
     let process = Process()
 
+    process.qualityOfService = .userInteractive
+
     var environment = UserDefaults.standard.environmentOverlay
     // percentEncoded: false, because this is a filesystem path and not a URL
     // component, and a path with a space would otherwise arrive with %20.
@@ -105,20 +133,28 @@ public final class Neovim: Sendable {
         "nvim is missing from the app bundle; run 'make neovim' and rebuild",
       )
     }
+    let shellEnvironment = environment
     environment["NIMB_NVIM_EXECUTABLE"] = nvimExecutablePath
 
     var vimrcArgument = ""
+    var nvimArguments = ["--embed"]
     switch UserDefaults.standard.vimrc {
     case .default:
       break
+
     case .norc:
       vimrcArgument = " -u NORC"
+      nvimArguments += ["-u", "NORC"]
+
     case .none:
       vimrcArgument = " -u NONE"
+      nvimArguments += ["-u", "NONE"]
+
     case let .custom(url):
       // Same reason as above: the path is passed through, not spliced in.
       environment["NIMB_NVIM_VIMRC"] = url.path(percentEncoded: false)
       vimrcArgument = " -u \"$NIMB_NVIM_VIMRC\""
+      nvimArguments += ["-u", url.path(percentEncoded: false)]
     }
 
     process.environment = environment
@@ -146,7 +182,14 @@ public final class Neovim: Sendable {
       standardError.append(data)
     }
 
-    return .init(process: process, standardError: standardError)
+    return .init(
+      process: process,
+      standardError: standardError,
+      shell: shell,
+      shellEnvironment: shellEnvironment,
+      nvimExecutablePath: nvimExecutablePath,
+      nvimArguments: nvimArguments,
+    )
   }
 
   public func bootstrap() async throws -> Termination {
@@ -201,6 +244,7 @@ public final class Neovim: Sendable {
       continuation.yield(process.terminationStatus)
       continuation.finish()
     }
+    await launch.startDirectly()
     try process.run()
 
     do {
