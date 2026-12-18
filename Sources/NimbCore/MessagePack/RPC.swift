@@ -5,7 +5,6 @@ import Collections
 import Combine
 import CustomDump
 import Foundation
-import msgpack_c
 import Synchronization
 
 public final class RPC: Sendable {
