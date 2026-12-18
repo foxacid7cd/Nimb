@@ -750,19 +750,15 @@ public extension Actions {
                   highlightID = runHighlightID
                 }
 
-                if run.text.count > 1 {
+                var cell = Cell(text: run.text, isDoubleWidth: false, highlightID: highlightID)
+                if cell.isGraphemeCluster, run.text.count > 1 {
                   handleError(
                     Failure("grid line cell text has more than one character", run.text),
                   )
-                } else if run.text.isEmpty, !cells.isEmpty {
+                  cell = Cell(character: run.text.first, isDoubleWidth: false, highlightID: highlightID)
+                } else if !cell.hasCharacter, !cells.isEmpty {
                   cells[cells.count - 1].isDoubleWidth = true
                 }
-
-                let cell = Cell(
-                  character: run.text.first,
-                  isDoubleWidth: false,
-                  highlightID: highlightID,
-                )
                 for _ in 0 ..< (run.repeatCount ?? 1) {
                   cells.append(cell)
                 }

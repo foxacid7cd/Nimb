@@ -28,19 +28,6 @@ public struct GridLayout: Sendable {
 }
 
 @PublicInit
-public struct Cell: Sendable, Hashable {
-  public static let whitespace = Self(
-    character: " ",
-    isDoubleWidth: false,
-    highlightID: .zero,
-  )
-
-  public var character: Character? = nil
-  public var isDoubleWidth: Bool
-  public var highlightID: Highlight.ID
-}
-
-@PublicInit
 public struct RowLayout: Sendable {
   public var parts: [RowPart]
 
@@ -115,7 +102,7 @@ public struct RowLayout: Sendable {
 private struct RowPartsAccumulator {
   private enum InternalPartContent {
     case whitespaceCharacters(count: Int)
-    case doubleWidthCharacter(Character, isWithSecondFillerCharacter: Bool)
+    case doubleWidthCharacter(Cell, isWithSecondFillerCharacter: Bool)
     /// Accumulated as text, with the count carried alongside because counting
     /// a string's characters walks it.
     case singleWidthCharacters(String, count: Int)
@@ -141,12 +128,12 @@ private struct RowPartsAccumulator {
           case let .whitespaceCharacters(count):
             .whitespace(columnsCount: count)
 
-          case let .doubleWidthCharacter(character, isWithSecondFillerCharacter):
-            if isWithSecondFillerCharacter {
-              .text(String(character) + " ", cellsCount: 2, isDoubleWidth: true)
-            } else {
-              .text(String(character), cellsCount: 1, isDoubleWidth: true)
-            }
+          case let .doubleWidthCharacter(cell, isWithSecondFillerCharacter):
+            .text(
+              Self.text(of: cell) + (isWithSecondFillerCharacter ? " " : ""),
+              cellsCount: isWithSecondFillerCharacter ? 2 : 1,
+              isDoubleWidth: true,
+            )
 
           case let .singleWidthCharacters(text, count):
             .text(text, cellsCount: count, isDoubleWidth: false)
@@ -163,25 +150,27 @@ private struct RowPartsAccumulator {
     self.startColumn = startColumn
   }
 
+  private static func text(of cell: Cell) -> String {
+    var text = ""
+    cell.appendCharacter(to: &text)
+    return text
+  }
+
   mutating func append(_ cell: Cell) {
     defer { cellsCount += 1 }
 
     enum CellCharacterType {
       case whitespace
-      case regular(Character, isDoubleWidth: Bool)
+      case regular(isDoubleWidth: Bool)
       case missing
     }
     let cellCharacterType: CellCharacterType =
-      if let character = cell.character {
-        // Space first, because Character.isWhitespace resolves a Unicode binary
-        // property and this runs once per cell of every row rebuilt.
-        if character == " " || character.isWhitespace {
-          .whitespace
-        } else {
-          .regular(character, isDoubleWidth: cell.isDoubleWidth)
-        }
-      } else {
+      if !cell.hasCharacter {
         .missing
+      } else if cell.isWhitespace {
+        .whitespace
+      } else {
+        .regular(isDoubleWidth: cell.isDoubleWidth)
       }
 
     // Indexed rather than through internalParts.last, which binds a copy and
@@ -198,22 +187,22 @@ private struct RowPartsAccumulator {
 
         case .missing:
           if
-            case let .doubleWidthCharacter(character, false) = internalParts[lastIndex]
+            case let .doubleWidthCharacter(doubleWidthCell, false) = internalParts[lastIndex]
               .content
           {
             internalParts[lastIndex].content = .doubleWidthCharacter(
-              character,
+              doubleWidthCell,
               isWithSecondFillerCharacter: true,
             )
             return
           }
 
-        case let .regular(character, false):
+        case .regular(isDoubleWidth: false):
           if case .singleWidthCharacters(var text, let count) = internalParts[lastIndex].content {
             // Drop the enum's reference before appending so the storage is
             // uniquely referenced and grows in place.
             internalParts[lastIndex].content = .whitespaceCharacters(count: 0)
-            text.append(character)
+            cell.appendCharacter(to: &text)
             internalParts[lastIndex].content = .singleWidthCharacters(
               text,
               count: count + 1,
@@ -232,11 +221,11 @@ private struct RowPartsAccumulator {
       case .whitespace:
         .whitespaceCharacters(count: 1)
 
-      case let .regular(character, isDoubleWidth):
+      case let .regular(isDoubleWidth):
         if isDoubleWidth {
-          .doubleWidthCharacter(character, isWithSecondFillerCharacter: false)
+          .doubleWidthCharacter(cell, isWithSecondFillerCharacter: false)
         } else {
-          .singleWidthCharacters(String(character), count: 1)
+          .singleWidthCharacters(Self.text(of: cell), count: 1)
         }
 
       case .missing:

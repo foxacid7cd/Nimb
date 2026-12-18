@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: MIT
+
+import Synchronization
+
+/// Plain data, so copying and comparing cells takes no reference counting. A
+/// character of one scalar is stored inline, a longer grapheme as an index into
+/// a shared table.
+public struct Cell: Sendable, Hashable, BitwiseCopyable {
+  public static let whitespace = Self(content: 0x20, isDoubleWidth: false, highlightID: 0)
+
+  private static let graphemeFlag: UInt32 = 1 << 31
+
+  public var isDoubleWidth: Bool
+
+  /// 0 for no character, as in the right half of a double-width one.
+  private var content: UInt32
+  private var storedHighlightID: Int32
+
+  public var highlightID: Highlight.ID {
+    get { Highlight.ID(storedHighlightID) }
+    set { storedHighlightID = Int32(truncatingIfNeeded: newValue) }
+  }
+
+  public var hasCharacter: Bool {
+    content != 0
+  }
+
+  /// Whether the text holds more than one Unicode scalar.
+  public var isGraphemeCluster: Bool {
+    content & Self.graphemeFlag != 0
+  }
+
+  public var character: Character? {
+    if isGraphemeCluster {
+      return Character(GraphemeTable.string(at: content & ~Self.graphemeFlag))
+    }
+    return Unicode.Scalar(content).map(Character.init)
+  }
+
+  /// Character.isWhitespace without building a Character for the usual case.
+  public var isWhitespace: Bool {
+    switch content {
+    case 0x09 ... 0x0D,
+         0x20:
+      true
+    case 0 ..< 0x80:
+      false
+    case _ where isGraphemeCluster:
+      character?.isWhitespace ?? false
+    default:
+      Unicode.Scalar(content)?.properties.isWhitespace ?? false
+    }
+  }
+
+  public init(character: Character?, isDoubleWidth: Bool, highlightID: Highlight.ID) {
+    self.init(
+      content: character.map { Self.content(of: String($0)) } ?? 0,
+      isDoubleWidth: isDoubleWidth,
+      highlightID: highlightID,
+    )
+  }
+
+  /// text is a cell's text as grid_line sends it: one grapheme, or empty.
+  public init(text: String, isDoubleWidth: Bool, highlightID: Highlight.ID) {
+    self.init(content: Self.content(of: text), isDoubleWidth: isDoubleWidth, highlightID: highlightID)
+  }
+
+  private init(content: UInt32, isDoubleWidth: Bool, highlightID: Highlight.ID) {
+    self.content = content
+    storedHighlightID = Int32(truncatingIfNeeded: highlightID)
+    self.isDoubleWidth = isDoubleWidth
+  }
+
+  private static func content(of text: String) -> UInt32 {
+    var scalars = text.unicodeScalars.makeIterator()
+    guard let first = scalars.next() else {
+      return 0
+    }
+    if scalars.next() == nil {
+      return first.value
+    }
+    return graphemeFlag | GraphemeTable.index(of: text)
+  }
+
+  public func appendCharacter(to string: inout String) {
+    if isGraphemeCluster {
+      string.append(GraphemeTable.string(at: content & ~Self.graphemeFlag))
+    } else if content != 0, let scalar = Unicode.Scalar(content) {
+      string.unicodeScalars.append(scalar)
+    }
+  }
+}
+
+/// Append-only, so an index stays valid for every copy of every grid.
+private enum GraphemeTable {
+  private struct Storage {
+    var strings = [String]()
+    var indices = [String: UInt32]()
+  }
+
+  private static let storage = Mutex(Storage())
+
+  static func index(of string: String) -> UInt32 {
+    storage.withLock { storage in
+      if let index = storage.indices[string] {
+        return index
+      }
+      let index = UInt32(storage.strings.count)
+      storage.strings.append(string)
+      storage.indices[string] = index
+      return index
+    }
+  }
+
+  static func string(at index: UInt32) -> String {
+    storage.withLock { $0.strings[Int(index)] }
+  }
+}
