@@ -153,6 +153,8 @@ public struct RowDrawRun: Sendable {
 
   private static let nextRawID = Atomic<UInt64>(1)
 
+  private static let reuseWindow = 3
+
   /// Fresh on every construction, preserved by assignment, so an unchanged id
   /// means unchanged geometry.
   public var id: ID = RowDrawRun.makeID()
@@ -168,24 +170,31 @@ public struct RowDrawRun: Sendable {
     var drawRuns = [DrawRun]()
     drawRuns.reserveCapacity(layout.parts.count)
 
-    for (index, part) in layout.parts.enumerated() {
-      // Index-aligned against the previous version of this row, which covers
-      // the case that matters: the row did not change.
-      var drawRun: DrawRun =
-        if
-          let old, index < old.drawRuns.endIndex,
-          old.drawRuns[index].shouldBeReused(for: part, appearance: appearance)
+    var oldIndex = 0
+    for part in layout.parts {
+      let isBold = appearance.isBold(for: part.highlightID)
+      let isItalic = appearance.isItalic(for: part.highlightID)
+
+      // Parts keep their order, so an unchanged part sits at or just past the
+      // previous match: an edit earlier in the row shifts it by a part or two.
+      var reused: DrawRun?
+      if let old, !part.content.isWhitespace {
+        for candidate in oldIndex ..< min(oldIndex + Self.reuseWindow, old.drawRuns.endIndex)
+          where old.drawRuns[candidate].shouldBeReused(for: part, isBold: isBold, isItalic: isItalic)
         {
-          old.drawRuns[index]
-        } else {
-          DrawRun(
-            rowPartContent: part.content,
-            originColumn: part.originColumn,
-            highlightID: part.highlightID,
-            font: font,
-            appearance: appearance,
-          )
+          reused = old.drawRuns[candidate]
+          oldIndex = candidate + 1
+          break
         }
+      }
+      var drawRun = reused ?? DrawRun(
+        rowPartContent: part.content,
+        originColumn: part.originColumn,
+        highlightID: part.highlightID,
+        font: font,
+        isBold: isBold,
+        isItalic: isItalic,
+      )
       drawRun.originColumn = part.originColumn
       drawRun.highlightID = part.highlightID
       drawRuns.append(drawRun)
@@ -314,11 +323,9 @@ public struct DrawRun: Sendable {
     originColumn: Int,
     highlightID: Highlight.ID,
     font: Font,
-    appearance: Appearance,
+    isBold: Bool,
+    isItalic: Bool,
   ) {
-    let isBold = appearance.isBold(for: highlightID)
-    let isItalic = appearance.isItalic(for: highlightID)
-
     // Cache any run that fits. The miss path below runs CoreText typesetting,
     // and a code buffer repeats the same identifiers constantly.
     let cacheKey: GlobalDrawRunsCache.Key? =
@@ -604,14 +611,14 @@ public struct DrawRun: Sendable {
     }
   }
 
-  public func shouldBeReused(for rowPart: RowPart, appearance: Appearance) -> Bool {
-    guard !rowPart.content.isWhitespace, rowPart.content == rowPartContent else {
-      return false
-    }
+  public func shouldBeReused(for rowPart: RowPart, isBold: Bool, isItalic: Bool) -> Bool {
     // Glyphs are shaped for a specific weight and slant, so unchanged text
     // still has to be reshaped when its highlight turns bold or italic.
-    return isBold == appearance.isBold(for: rowPart.highlightID)
-      && isItalic == appearance.isItalic(for: rowPart.highlightID)
+    rowPart.columnsCount == columnsCount
+      && self.isBold == isBold
+      && self.isItalic == isItalic
+      && !rowPart.content.isWhitespace
+      && rowPart.content == rowPartContent
   }
 }
 
@@ -857,12 +864,30 @@ public final class GlobalDrawRunsCache: Sendable {
     public var isBold: Bool
     public var isItalic: Bool
 
+    /// Computed once, so a lookup hashes one word instead of the whole text.
+    private var contentHash: UInt64
+
     public init(content: RowPartContent, font: Font, isBold: Bool, isItalic: Bool) {
       self.content = content
       fontID = font.id
       lineSpace = font.lineSpace
       self.isBold = isBold
       self.isItalic = isItalic
+      contentHash = content.fnv1aHash
+    }
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+      lhs.contentHash == rhs.contentHash
+        && lhs.fontID == rhs.fontID
+        && lhs.isBold == rhs.isBold
+        && lhs.isItalic == rhs.isItalic
+        && lhs.lineSpace == rhs.lineSpace
+        && lhs.content.isIdentical(to: rhs.content)
+    }
+
+    public func hash(into hasher: inout Hasher) {
+      hasher.combine(contentHash)
+      hasher.combine(fontID)
     }
   }
 

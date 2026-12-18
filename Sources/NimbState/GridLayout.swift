@@ -230,6 +230,39 @@ public enum RowPartContent: Sendable, Hashable {
       false
     }
   }
+
+  /// FNV-1a over the UTF-8, cheaper than Hasher for short text.
+  var fnv1aHash: UInt64 {
+    var hash: UInt64 = 0xCBF2_9CE4_8422_2325
+    func mix(_ byte: UInt8) {
+      hash = (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01B3
+    }
+    switch self {
+    case let .text(text, cellsCount, isDoubleWidth):
+      for byte in text.utf8 {
+        mix(byte)
+      }
+      mix(UInt8(truncatingIfNeeded: cellsCount))
+      mix(isDoubleWidth ? 1 : 0)
+
+    case let .whitespace(columnsCount):
+      mix(0xFF)
+      mix(UInt8(truncatingIfNeeded: columnsCount))
+    }
+    return hash
+  }
+
+  /// Byte-wise, unlike String's ==, which normalises; pairs with fnv1aHash.
+  func isIdentical(to other: Self) -> Bool {
+    switch (self, other) {
+    case let (.text(text, cellsCount, isDoubleWidth), .text(otherText, otherCellsCount, otherIsDoubleWidth)):
+      cellsCount == otherCellsCount && isDoubleWidth == otherIsDoubleWidth && text.utf8.elementsEqual(otherText.utf8)
+    case let (.whitespace(columnsCount), .whitespace(otherColumnsCount)):
+      columnsCount == otherColumnsCount
+    default:
+      false
+    }
+  }
 }
 
 @PublicInit

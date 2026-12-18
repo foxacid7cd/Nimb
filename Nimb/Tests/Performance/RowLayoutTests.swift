@@ -35,6 +35,25 @@ final class RowLayoutTests: XCTestCase {
     }
   }
 
+  @MainActor
+  func testDrawRunsFollowShiftedParts() {
+    let font = Font()
+    let appearance = Appearance()
+    let before = cells("alpha beta gamma delta", highlightIDs: nil)
+    let after = cells("new alpha beta  gamma delta", highlightIDs: nil)
+    let old = RowDrawRun(row: 0, layout: RowLayout(rowCells: before[...]), font: font, appearance: appearance, old: nil)
+    let layout = RowLayout(rowCells: after[...])
+    let updated = RowDrawRun(row: 0, layout: layout, font: font, appearance: appearance, old: old)
+    let fresh = RowDrawRun(row: 0, layout: layout, font: font, appearance: appearance, old: nil)
+
+    func summary(_ rowDrawRun: RowDrawRun) -> [String] {
+      rowDrawRun.drawRuns.map { drawRun in
+        "\(drawRun.rowPartContent) \(drawRun.columnsRange) \(drawRun.glyphRuns?.map(\.glyphs) ?? [])"
+      }
+    }
+    XCTAssertEqual(summary(updated), summary(fresh))
+  }
+
   private func cells(_ text: String, highlightIDs: [Int]?) -> [Cell] {
     text.enumerated().map { index, character in
       Cell(character: character, isDoubleWidth: false, highlightID: highlightIDs?[index] ?? 0)
