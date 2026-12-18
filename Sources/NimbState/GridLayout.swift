@@ -32,7 +32,7 @@ public struct RowLayout: Sendable {
   public var parts: [RowPart]
 
   public init(rowCells: ArraySlice<Cell>) {
-    var accumulator = RowPartsAccumulator(startColumn: 0)
+    var accumulator = RowPartsAccumulator(startColumn: 0, capacity: rowCells.count)
     for cell in rowCells {
       accumulator.append(cell)
     }
@@ -69,7 +69,7 @@ public struct RowLayout: Sendable {
       return
     }
 
-    var accumulator = RowPartsAccumulator(startColumn: rebuilt.lowerBound)
+    var accumulator = RowPartsAccumulator(startColumn: rebuilt.lowerBound, capacity: rebuilt.count)
     for column in rebuilt {
       accumulator.append(rowCells[rowCells.startIndex + column])
     }
@@ -99,17 +99,20 @@ public struct RowLayout: Sendable {
   }
 }
 
+/// Builds every part's text into one UTF-8 buffer and makes each String once,
+/// rather than appending to a String per cell.
 private struct RowPartsAccumulator {
-  private enum InternalPartContent {
-    case whitespaceCharacters(count: Int)
-    case doubleWidthCharacter(Cell, isWithSecondFillerCharacter: Bool)
-    /// Accumulated as text, with the count carried alongside because counting
-    /// a string's characters walks it.
-    case singleWidthCharacters(String, count: Int)
+  private enum Kind {
+    case whitespace
+    case singleWidth
+    case doubleWidth(hasFiller: Bool)
   }
 
   private struct InternalPart {
-    var content: InternalPartContent
+    var kind: Kind
+    var cellsCount: Int
+    /// Where the part's text starts in the buffer; it ends where the next begins.
+    var textStart: Int
     var highlightID: Highlight.ID
     var originColumn: Int
   }
@@ -119,125 +122,88 @@ private struct RowPartsAccumulator {
   private let startColumn: Int
   private var cellsCount = 0
   private var internalParts: [InternalPart] = []
+  private var text: [UInt8] = []
 
   var rowParts: [RowPart] {
-    internalParts
-      .map { internalPart in
+    var parts = [RowPart]()
+    parts.reserveCapacity(internalParts.count)
+    text.withUnsafeBufferPointer { text in
+      for index in internalParts.indices {
+        let part = internalParts[index]
+        let textEnd = index + 1 < internalParts.count ? internalParts[index + 1].textStart : text.count
+        let partText = UnsafeBufferPointer(rebasing: text[part.textStart ..< textEnd])
         let content: RowPartContent =
-          switch internalPart.content {
-          case let .whitespaceCharacters(count):
-            .whitespace(columnsCount: count)
+          switch part.kind {
+          case .whitespace:
+            .whitespace(columnsCount: part.cellsCount)
 
-          case let .doubleWidthCharacter(cell, isWithSecondFillerCharacter):
+          case .singleWidth:
+            .text(String(decoding: partText, as: UTF8.self), cellsCount: part.cellsCount, isDoubleWidth: false)
+
+          case let .doubleWidth(hasFiller):
             .text(
-              Self.text(of: cell) + (isWithSecondFillerCharacter ? " " : ""),
-              cellsCount: isWithSecondFillerCharacter ? 2 : 1,
+              String(decoding: partText, as: UTF8.self) + (hasFiller ? " " : ""),
+              cellsCount: part.cellsCount,
               isDoubleWidth: true,
             )
-
-          case let .singleWidthCharacters(text, count):
-            .text(text, cellsCount: count, isDoubleWidth: false)
           }
-        return RowPart(
-          content: content,
-          highlightID: internalPart.highlightID,
-          originColumn: internalPart.originColumn,
-        )
+        parts.append(.init(content: content, highlightID: part.highlightID, originColumn: part.originColumn))
       }
+    }
+    return parts
   }
 
-  init(startColumn: Int) {
+  init(startColumn: Int, capacity: Int) {
     self.startColumn = startColumn
-  }
-
-  private static func text(of cell: Cell) -> String {
-    var text = ""
-    cell.appendCharacter(to: &text)
-    return text
+    text.reserveCapacity(capacity)
   }
 
   mutating func append(_ cell: Cell) {
     defer { cellsCount += 1 }
 
-    enum CellCharacterType {
-      case whitespace
-      case regular(isDoubleWidth: Bool)
-      case missing
+    let isMissing = !cell.hasCharacter
+    let isWhitespace = !isMissing && cell.isWhitespace
+
+    if let last = internalParts.indices.last, internalParts[last].highlightID == cell.highlightID {
+      switch internalParts[last].kind {
+      case .whitespace where isWhitespace:
+        internalParts[last].cellsCount += 1
+        return
+
+      case .doubleWidth(hasFiller: false) where isMissing:
+        internalParts[last].kind = .doubleWidth(hasFiller: true)
+        internalParts[last].cellsCount += 1
+        return
+
+      case .singleWidth where !isMissing && !isWhitespace && !cell.isDoubleWidth:
+        cell.appendUTF8(to: &text)
+        internalParts[last].cellsCount += 1
+        return
+
+      default:
+        break
+      }
     }
-    let cellCharacterType: CellCharacterType =
-      if !cell.hasCharacter {
-        .missing
-      } else if cell.isWhitespace {
+
+    let kind: Kind =
+      if isMissing || isWhitespace {
         .whitespace
+      } else if cell.isDoubleWidth {
+        .doubleWidth(hasFiller: false)
       } else {
-        .regular(isDoubleWidth: cell.isDoubleWidth)
+        .singleWidth
       }
-
-    // Indexed rather than through internalParts.last, which binds a copy and
-    // makes appending to the run copy it -- quadratic in the run length.
-    if !internalParts.isEmpty {
-      let lastIndex = internalParts.index(before: internalParts.endIndex)
-      if internalParts[lastIndex].highlightID == cell.highlightID {
-        switch cellCharacterType {
-        case .whitespace:
-          if case let .whitespaceCharacters(count) = internalParts[lastIndex].content {
-            internalParts[lastIndex].content = .whitespaceCharacters(count: count + 1)
-            return
-          }
-
-        case .missing:
-          if
-            case let .doubleWidthCharacter(doubleWidthCell, false) = internalParts[lastIndex]
-              .content
-          {
-            internalParts[lastIndex].content = .doubleWidthCharacter(
-              doubleWidthCell,
-              isWithSecondFillerCharacter: true,
-            )
-            return
-          }
-
-        case .regular(isDoubleWidth: false):
-          if case .singleWidthCharacters(var text, let count) = internalParts[lastIndex].content {
-            // Drop the enum's reference before appending so the storage is
-            // uniquely referenced and grows in place.
-            internalParts[lastIndex].content = .whitespaceCharacters(count: 0)
-            cell.appendCharacter(to: &text)
-            internalParts[lastIndex].content = .singleWidthCharacters(
-              text,
-              count: count + 1,
-            )
-            return
-          }
-
-        default:
-          break
-        }
-      }
+    let textStart = text.count
+    if !isMissing, !isWhitespace {
+      cell.appendUTF8(to: &text)
     }
-
-    let content: InternalPartContent =
-      switch cellCharacterType {
-      case .whitespace:
-        .whitespaceCharacters(count: 1)
-
-      case let .regular(isDoubleWidth):
-        if isDoubleWidth {
-          .doubleWidthCharacter(cell, isWithSecondFillerCharacter: false)
-        } else {
-          .singleWidthCharacters(Self.text(of: cell), count: 1)
-        }
-
-      case .missing:
-        .whitespaceCharacters(count: 1)
-      }
-    internalParts.append(
-      .init(
-        content: content,
-        highlightID: cell.highlightID,
-        originColumn: startColumn + cellsCount,
-      ),
-    )
+    internalParts.append(.init(
+      kind: kind,
+      cellsCount: 1,
+      textStart: textStart,
+      highlightID: cell.highlightID,
+      originColumn: startColumn + cellsCount,
+    ))
   }
 }
 

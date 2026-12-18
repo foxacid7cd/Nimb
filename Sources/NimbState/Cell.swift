@@ -39,17 +39,13 @@ public struct Cell: Sendable, Hashable, BitwiseCopyable {
 
   /// Character.isWhitespace without building a Character for the usual case.
   public var isWhitespace: Bool {
-    switch content {
-    case 0x09 ... 0x0D,
-         0x20:
-      true
-    case 0 ..< 0x80:
-      false
-    case _ where isGraphemeCluster:
-      character?.isWhitespace ?? false
-    default:
-      Unicode.Scalar(content)?.properties.isWhitespace ?? false
+    if content < 0x80 {
+      return content == 0x20 || (content &- 0x09) <= 0x04
     }
+    if isGraphemeCluster {
+      return character?.isWhitespace ?? false
+    }
+    return Unicode.Scalar(content)?.properties.isWhitespace ?? false
   }
 
   public init(character: Character?, isDoubleWidth: Bool, highlightID: Highlight.ID) {
@@ -91,11 +87,32 @@ public struct Cell: Sendable, Hashable, BitwiseCopyable {
     return graphemeFlag | GraphemeTable.index(of: text)
   }
 
-  public func appendCharacter(to string: inout String) {
+  public func appendUTF8(to bytes: inout [UInt8]) {
     if isGraphemeCluster {
-      string.append(GraphemeTable.string(at: content & ~Self.graphemeFlag))
-    } else if content != 0, let scalar = Unicode.Scalar(content) {
-      string.unicodeScalars.append(scalar)
+      bytes.append(contentsOf: GraphemeTable.string(at: content & ~Self.graphemeFlag).utf8)
+      return
+    }
+    switch content {
+    case 0:
+      break
+
+    case ..<0x80:
+      bytes.append(UInt8(content))
+
+    case ..<0x800:
+      bytes.append(0xC0 | UInt8(content >> 6))
+      bytes.append(0x80 | UInt8(content & 0x3F))
+
+    case ..<0x10000:
+      bytes.append(0xE0 | UInt8(content >> 12))
+      bytes.append(0x80 | UInt8((content >> 6) & 0x3F))
+      bytes.append(0x80 | UInt8(content & 0x3F))
+
+    default:
+      bytes.append(0xF0 | UInt8(content >> 18))
+      bytes.append(0x80 | UInt8((content >> 12) & 0x3F))
+      bytes.append(0x80 | UInt8((content >> 6) & 0x3F))
+      bytes.append(0x80 | UInt8(content & 0x3F))
     }
   }
 }
