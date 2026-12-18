@@ -36,24 +36,33 @@ public final class Unpacker {
   }
 
   /// The end of the message being scanned, or nil until more bytes arrive.
+  /// Works on locals: the stored properties would pay an access check per item.
   private func scanMessage() throws -> Int? {
-    try bytes.withUnsafeBytes { buffer in
-      while let header = try MessagePackReader.header(in: buffer, at: scanOffset) {
-        scanOffset += header.length
+    var offset = scanOffset
+    var remaining = [Int]()
+    swap(&remaining, &remainingItems)
+    defer {
+      scanOffset = offset
+      swap(&remaining, &remainingItems)
+    }
+
+    return try bytes.withUnsafeBytes { buffer in
+      while let header = try MessagePackReader.header(in: buffer, at: offset) {
+        offset += header.length
         if header.items > 0 {
-          remainingItems.append(header.items)
+          remaining.append(header.items)
           continue
         }
         // A finished item can finish the containers around it in turn.
-        while let last = remainingItems.indices.last {
-          remainingItems[last] -= 1
-          guard remainingItems[last] == 0 else {
+        while let last = remaining.indices.last {
+          remaining[last] -= 1
+          guard remaining[last] == 0 else {
             break
           }
-          remainingItems.removeLast()
+          remaining.removeLast()
         }
-        if remainingItems.isEmpty {
-          return scanOffset
+        if remaining.isEmpty {
+          return offset
         }
       }
       return nil
@@ -74,11 +83,23 @@ struct MessagePackReader {
   /// The size of the header at offset, payload included for anything that is
   /// not a container, and how many items a container holds. nil when the
   /// bytes stop short of it.
+  @inline(__always)
   static func header(in bytes: UnsafeRawBufferPointer, at offset: Int) throws -> (length: Int, items: Int)? {
     guard offset < bytes.count else {
       return nil
     }
     let available = bytes.count - offset
+    let first = bytes[offset]
+    if first < 0x80 {
+      return (1, 0)
+    }
+    if first & 0xE0 == 0xA0 {
+      let length = 1 + Int(first & 0x1F)
+      return available >= length ? (length, 0) : nil
+    }
+    if first & 0xF0 == 0x90 {
+      return (1, Int(first & 0x0F))
+    }
 
     func length(_ size: Int) -> Int? {
       guard available >= 1 + size else {
