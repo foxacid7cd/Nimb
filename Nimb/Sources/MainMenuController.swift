@@ -102,11 +102,6 @@ final class MainMenuController: NSObject, Rendering {
     appMenu.addItem(.separator())
     settingsMenuItem.target = self
     appMenu.addItem(settingsMenuItem)
-    appMenu.addItem(
-      withTitle: "Install '\(CommandLineTool.name)' Command",
-      action: #selector(handleInstallCommand),
-      keyEquivalent: "",
-    ).target = self
     appMenu.addItem(.separator())
     let servicesItem = NSMenuItem(title: "Services", action: nil, keyEquivalent: "")
     let servicesMenu = NSMenu(title: "Services")
@@ -221,10 +216,6 @@ final class MainMenuController: NSObject, Rendering {
 
   @objc private func handleSettings() {
     settingsClicked?()
-  }
-
-  @objc private func handleInstallCommand() {
-    CommandLineTool.install()
   }
 
   @objc private func handleOpen() {

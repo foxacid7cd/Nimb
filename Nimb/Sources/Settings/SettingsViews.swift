@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: MIT
+
+import NimbState
+import SwiftUI
+
+private let formWidth: CGFloat = 500
+
+struct SettingsGeneralView: View {
+  @Bindable var model: SettingsModel
+
+  private var commandStatusDescription: String {
+    switch model.commandStatus {
+    case .installed: "Installed in \(CommandLineTool.directory)"
+    case .notInstalled: "Not installed"
+    case .linkedElsewhere: "Links to another copy of Nimb"
+    case .occupied: "\(CommandLineTool.destination) belongs to another program"
+    }
+  }
+
+  var body: some View {
+    Form {
+      Section {
+        LabeledContent {
+          HStack {
+            Button("Reset", action: model.resetFont)
+            Button("Choose…", action: model.chooseFont)
+          }
+        } label: {
+          Text("Font")
+          Text(model.fontDescription)
+        }
+        Picker("Option key as Meta", selection: $model.optionAsMeta) {
+          ForEach(OptionAsMeta.allCases, id: \.self) { Text($0.title) }
+        }
+      } header: {
+        Text("Editor")
+      } footer: {
+        footnote("The font sets 'guifont' for this session; set it in your config to keep it. An Option key acting as Meta sends <M-…> chords instead of the characters it types on your layout.")
+      }
+
+      Section {
+        LabeledContent {
+          switch model.commandStatus {
+          case .installed:
+            Button("Uninstall", action: model.uninstallCommand)
+          case .linkedElsewhere,
+               .notInstalled:
+            Button("Install", action: model.installCommand)
+          case .occupied:
+            EmptyView()
+          }
+        } label: {
+          Text("\(CommandLineTool.name) command")
+          Text(commandStatusDescription)
+        }
+      } header: {
+        Text("Command Line")
+      } footer: {
+        footnote(
+          "Opens files and folders from a terminal: \(CommandLineTool.name) [path[:line[:column]] …]. Use \(CommandLineTool.name) --wait as $EDITOR, and \(CommandLineTool.name) - to read stdin.",
+        )
+      }
+    }
+    .settingsFormStyle()
+    .onAppear(perform: model.refreshCommandStatus)
+  }
+}
+
+struct SettingsStartupView: View {
+  @Bindable var model: SettingsModel
+
+  var body: some View {
+    Form {
+      Section {
+        Picker("Configuration", selection: .init(get: { model.vimrcChoice }, set: model.selectVimrc)) {
+          Text("Default").tag(SettingsModel.VimrcChoice.standard)
+          Text("Skip user config (NORC)").tag(SettingsModel.VimrcChoice.norc)
+          Text("Skip config and plugins (NONE)").tag(SettingsModel.VimrcChoice.none)
+          Divider()
+          Text("Custom File").tag(SettingsModel.VimrcChoice.custom)
+        }
+        if let path = model.customVimrcPath {
+          LabeledContent {
+            Button("Choose…", action: model.chooseVimrcFile)
+          } label: {
+            Text("File")
+            Text(path)
+              .lineLimit(1)
+              .truncationMode(.middle)
+              .help(path)
+          }
+        }
+      } header: {
+        Text("Neovim")
+      } footer: {
+        footnote("Takes effect the next time Nimb starts.")
+      }
+
+      Section {
+        ForEach($model.environment) { $variable in
+          HStack {
+            TextField("Name", text: $variable.name, prompt: Text("NAME"))
+              .labelsHidden()
+              .font(.body.monospaced())
+              .frame(width: 200)
+            TextField("Value", text: $variable.value, prompt: Text("value"))
+              .labelsHidden()
+              .font(.body.monospaced())
+            Button {
+              model.removeEnvironmentVariable(id: variable.id)
+            } label: {
+              Image(systemName: "minus.circle.fill")
+                .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.borderless)
+            .help("Remove")
+          }
+        }
+        Button("Add Variable", systemImage: "plus", action: model.addEnvironmentVariable)
+          .buttonStyle(.borderless)
+      } header: {
+        Text("Environment Variables")
+      } footer: {
+        if model.duplicateEnvironmentNames.isEmpty {
+          footnote("Added to the environment Neovim starts with, after the login shell's.")
+        } else {
+          footnote("Defined more than once: \(model.duplicateEnvironmentNames.sorted().joined(separator: ", ")). The last one wins.")
+            .foregroundStyle(.red)
+        }
+      }
+    }
+    .settingsFormStyle()
+  }
+}
+
+struct SettingsAdvancedView: View {
+  @Bindable var model: SettingsModel
+
+  var body: some View {
+    Form {
+      Section {
+        Picker("Renderer", selection: model.debugBinding(\.isCoreGraphicsRenderingEnabled) {
+          Actions.ToggleCoreGraphicsRendering()
+        }) {
+          Text("Metal").tag(false)
+          Text("Core Graphics").tag(true)
+        }
+      } header: {
+        Text("Rendering")
+      } footer: {
+        footnote("Metal is recommended. Core Graphics helps tell rendering bugs apart.")
+      }
+
+      Section {
+        Toggle("Log Neovim UI events", isOn: model.debugBinding(\.isUIEventsLoggingEnabled) {
+          Actions.ToggleDebugUIEventsLogging()
+        })
+        Toggle("Capture MessagePack traffic", isOn: model.debugBinding(\.isMessagePackInspectorEnabled) {
+          Actions.ToggleDebugMessagePackInspector()
+        })
+        Toggle("Log state actions", isOn: model.debugBinding(\.isStoreActionsLoggingEnabled) {
+          Actions.ToggleStoreActionsLogging()
+        })
+        Toggle("Verify state updates", isOn: model.debugBinding(\.isUpdatesVerificationEnabled) {
+          Actions.ToggleUpdatesVerification()
+        })
+        Toggle("Log rendering performance", isOn: model.debugBinding(\.isFrameStatsLoggingEnabled) {
+          Actions.ToggleFrameStatsLogging()
+        })
+        Toggle("Reduce state on main thread", isOn: model.debugBinding(\.isReducingOnMainThreadEnabled) {
+          Actions.ToggleReducingOnMainThread()
+        })
+      } header: {
+        Text("Diagnostics")
+      } footer: {
+        footnote("Reducing state on the main thread takes effect the next time Nimb starts.")
+      }
+    }
+    .settingsFormStyle()
+  }
+}
+
+private extension SettingsModel {
+  func debugBinding(
+    _ keyPath: KeyPath<NimbState.State.Debug, Bool>,
+    toggle: @escaping () -> any Action,
+  )
+    -> Binding<Bool>
+  {
+    .init(
+      get: { self.debug[keyPath: keyPath] },
+      set: { isOn in
+        if isOn != self.debug[keyPath: keyPath] {
+          self.dispatch(toggle())
+        }
+      },
+    )
+  }
+}
+
+private func footnote(_ text: String) -> some View {
+  Text(text)
+    .font(.footnote)
+    .foregroundStyle(.secondary)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .fixedSize(horizontal: false, vertical: true)
+}
+
+private extension View {
+  func settingsFormStyle() -> some View {
+    formStyle(.grouped)
+      .scrollDisabled(true)
+      .frame(width: formWidth)
+      .fixedSize(horizontal: false, vertical: true)
+  }
+}

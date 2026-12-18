@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: MIT
+
+import AppKit
+import NimbNeovim
+import NimbState
+import Observation
+
+/// What the Settings views show and change: app state mirrored on each render,
+/// and preferences read from and written to UserDefaults.
+@Observable
+final class SettingsModel {
+  enum VimrcChoice: Hashable {
+    case standard
+    case norc
+    case none
+    case custom
+  }
+
+  struct EnvironmentVariable: Identifiable {
+    let id = UUID()
+    var name: String
+    var value: String
+  }
+
+  private(set) var fontDescription = ""
+  private(set) var debug = State.Debug()
+  private(set) var vimrc = UserDefaults.standard.vimrc
+  private(set) var commandStatus = CommandLineTool.status
+
+  var optionAsMeta = UserDefaults.standard.optionAsMeta {
+    didSet {
+      UserDefaults.standard.optionAsMeta = optionAsMeta
+    }
+  }
+
+  var environment = UserDefaults.standard.environmentOverlay
+    .sorted { $0.key < $1.key }
+    .map { EnvironmentVariable(name: $0.key, value: $0.value) }
+  {
+    didSet {
+      saveEnvironment()
+    }
+  }
+
+  private(set) var duplicateEnvironmentNames = Set<String>()
+
+  @ObservationIgnored private let store: Store
+  @ObservationIgnored private var font = Font()
+  @ObservationIgnored private lazy var fontPanelTarget = FontPanelTarget(
+    currentFont: { [weak self] in self?.font.appKit() },
+    fontChanged: { [weak self] in self?.setGuifont($0) },
+  )
+
+  // MARK: Vimrc
+
+  var vimrcChoice: VimrcChoice {
+    switch vimrc {
+    case .default: .standard
+    case .norc: .norc
+    case .none: .none
+    case .custom: .custom
+    }
+  }
+
+  var customVimrcPath: String? {
+    guard case let .custom(url) = vimrc else {
+      return nil
+    }
+    return (url.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
+  }
+
+  init(store: Store) {
+    self.store = store
+  }
+
+  func update(state: State) {
+    if state.font != font {
+      font = state.font
+      let appKitFont = font.appKit()
+      let name = (appKitFont.displayName ?? appKitFont.fontName).trimmingCharacters(in: .whitespacesAndNewlines)
+      fontDescription = "\(name), \(appKitFont.pointSize.formatted()) pt"
+    }
+    if state.debug != debug {
+      debug = state.debug
+    }
+  }
+
+  // MARK: Font
+
+  func chooseFont() {
+    let manager = NSFontManager.shared
+    manager.target = fontPanelTarget
+    manager.setSelectedFont(font.appKit(), isMultiple: false)
+    manager.orderFrontFontPanel(nil)
+  }
+
+  func resetFont() {
+    setGuifont(Font(NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)))
+  }
+
+  func dispatch(_ action: any Action) {
+    store.dispatch(action)
+  }
+
+  func selectVimrc(_ choice: VimrcChoice) {
+    switch choice {
+    case .standard: setVimrc(.default)
+    case .norc: setVimrc(.norc)
+    case .none: setVimrc(.none)
+    case .custom: chooseVimrcFile()
+    }
+  }
+
+  func chooseVimrcFile() {
+    let panel = NSOpenPanel()
+    panel.canChooseDirectories = false
+    panel.allowsMultipleSelection = false
+    panel.showsHiddenFiles = true
+    panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".config/nvim")
+    Task {
+      guard await panel.begin() == .OK, let url = panel.url else {
+        return
+      }
+      setVimrc(.custom(url))
+    }
+  }
+
+  // MARK: Environment
+
+  func addEnvironmentVariable() {
+    environment.append(.init(name: "", value: ""))
+  }
+
+  func removeEnvironmentVariable(id: EnvironmentVariable.ID) {
+    environment.removeAll { $0.id == id }
+  }
+
+  // MARK: Command line tool
+
+  func refreshCommandStatus() {
+    commandStatus = CommandLineTool.status
+  }
+
+  func installCommand() {
+    perform(CommandLineTool.install)
+  }
+
+  func uninstallCommand() {
+    perform(CommandLineTool.uninstall)
+  }
+
+  private func setGuifont(_ font: Font) {
+    store.api.fastCall(APIFunctions.NvimSetOptionValue(
+      name: "guifont",
+      value: .string(font.guifontEntry),
+      opts: [:],
+    ))
+  }
+
+  private func setVimrc(_ vimrc: Vimrc) {
+    UserDefaults.standard.vimrc = vimrc
+    self.vimrc = UserDefaults.standard.vimrc
+  }
+
+  private func saveEnvironment() {
+    var dictionary = [String: String]()
+    var duplicates = Set<String>()
+    for variable in environment {
+      let name = variable.name.trimmingCharacters(in: .whitespaces)
+      guard !name.isEmpty else {
+        continue
+      }
+      if dictionary.updateValue(variable.value, forKey: name) != nil {
+        duplicates.insert(name)
+      }
+    }
+    UserDefaults.standard.environmentOverlay = dictionary
+    if duplicates != duplicateEnvironmentNames {
+      duplicateEnvironmentNames = duplicates
+    }
+  }
+
+  private func perform(_ change: () throws -> Void) {
+    do {
+      try change()
+    } catch {
+      let alert = NSAlert()
+      alert.alertStyle = .warning
+      alert.messageText = "Could not change the '\(CommandLineTool.name)' command."
+      alert.informativeText = error.localizedDescription
+      alert.runModal()
+    }
+    refreshCommandStatus()
+  }
+}
+
+/// The font panel sends changeFont(_:) to its target, which has to be an object.
+private final class FontPanelTarget: NSObject, NSFontChanging {
+  private let currentFont: () -> NSFont?
+  private let fontChanged: (Font) -> Void
+
+  init(currentFont: @escaping () -> NSFont?, fontChanged: @escaping (Font) -> Void) {
+    self.currentFont = currentFont
+    self.fontChanged = fontChanged
+  }
+
+  func changeFont(_ sender: NSFontManager?) {
+    guard let sender, let font = currentFont() else {
+      return
+    }
+    fontChanged(Font(sender.convert(font)))
+  }
+}

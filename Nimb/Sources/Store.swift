@@ -84,9 +84,13 @@ public final nonisolated class Store: Sendable {
   /// vim.notify messages nimb-gui forwards while Nimb is in the background.
   public let notifies: AsyncStream<NimbNotify>
 
+  /// The Settings tab :NimbSettings names, or nil for whichever was last shown.
+  public let settingsRequests: AsyncStream<String?>
+
   private let actionsContinuation: AsyncStream<Action>.Continuation
   private let alertsContinuation: AsyncStream<Alert>.Continuation
   private let notifiesContinuation: AsyncStream<NimbNotify>.Continuation
+  private let settingsRequestsContinuation: AsyncStream<String?>.Continuation
 
   public init(api: API, initialState: State) {
     self.api = api
@@ -96,6 +100,7 @@ public final nonisolated class Store: Sendable {
 
     (alerts, alertsContinuation) = AsyncStream.makeStream()
     (notifies, notifiesContinuation) = AsyncStream.makeStream()
+    (settingsRequests, settingsRequestsContinuation) = AsyncStream.makeStream()
 
     let pendingActionsStream: AsyncStream<PendingActions>
     let pendingActionsContinuation: AsyncStream<PendingActions>.Continuation
@@ -115,7 +120,7 @@ public final nonisolated class Store: Sendable {
       }
     }
 
-    let neovimNotificationsTask = Task { [alertsContinuation, notifiesContinuation] in
+    let neovimNotificationsTask = Task { [alertsContinuation, notifiesContinuation, settingsRequestsContinuation] in
       do {
         for try await neovimNotificationsBatch in api.neovimNotifications {
           guard !Task.isCancelled else {
@@ -141,6 +146,9 @@ public final nonisolated class Store: Sendable {
 
             case .vimEntered:
               pendingActionsContinuation.yield(.single(Actions.SetVimEntered()))
+
+            case let .settings(tab):
+              settingsRequestsContinuation.yield(tab)
 
             case let .document(path):
               // A remote server's paths need not exist here.

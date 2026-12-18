@@ -8,7 +8,7 @@ public class SettingsWindowController: NSWindowController, Rendering {
   public var renderContext: RenderContext! = nil
 
   private let customWindow = CustomWindow(
-    contentRect: .init(x: 0, y: 0, width: 520, height: 420),
+    contentRect: .init(x: 0, y: 0, width: 500, height: 400),
     styleMask: [.closable, .titled],
     backing: .buffered,
     defer: true,
@@ -32,5 +32,9 @@ public class SettingsWindowController: NSWindowController, Rendering {
 
   public func render() {
     renderChildren(viewController)
+  }
+
+  func selectTab(named name: String) {
+    viewController.selectTab(named: name)
   }
 }

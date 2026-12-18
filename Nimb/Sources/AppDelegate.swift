@@ -23,6 +23,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
   private var store: Store? = nil
   private var alertsTask: Task<Void, Never>? = nil
   private var notifiesTask: Task<Void, Never>? = nil
+  private var settingsRequestsTask: Task<Void, Never>? = nil
   private var updatesTask: Task<Void, Never>? = nil
 
   private nonisolated let pendingStateAndUpdates = Mutex<Store.Update?>(nil)
@@ -494,6 +495,11 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
         self?.post(notify)
       }
     }
+    settingsRequestsTask = Task { [weak self] in
+      for await tab in store.settingsRequests {
+        self?.showSettings(store: store, tab: tab)
+      }
+    }
     updatesTask = Task { [weak self] in
       await self?.runUpdatesLoop(store: store)
     }
@@ -553,14 +559,21 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
     }
   }
 
+  private func showSettings(store: Store, tab: String? = nil) {
+    if settingsWindowController == nil {
+      settingsWindowController = .init(store: store)
+      renderChildren(settingsWindowController!)
+    }
+    if let tab {
+      settingsWindowController!.selectTab(named: tab)
+    }
+    settingsWindowController!.showWindow(nil)
+  }
+
   private func setupInitialControllers(store: Store, initialFont: Font) {
     mainMenuController = MainMenuController(store: store)
     mainMenuController!.settingsClicked = { [unowned self] in
-      if settingsWindowController == nil {
-        settingsWindowController = .init(store: store)
-        renderChildren(settingsWindowController!)
-      }
-      settingsWindowController!.showWindow(nil)
+      showSettings(store: store)
     }
     NSApplication.shared.mainMenu = mainMenuController!.menu
 

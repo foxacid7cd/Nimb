@@ -71,6 +71,10 @@ public final class API: Sendable {
       case "nimb_vim_entered":
         return .vimEntered
 
+      case "nimb_settings":
+        let tab = notification.parameters.first?.string
+        return .settings(tab?.isEmpty == false ? tab : nil)
+
       default:
         return nil
       }

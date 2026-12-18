@@ -8,6 +8,8 @@ public enum NeovimNotification: Sendable, Equatable {
   case document(String?)
   /// Startup has finished, the config included.
   case vimEntered
+  /// :NimbSettings was run, with the tab it names if any.
+  case settings(String?)
   /// Not from Neovim: the RPC channel with this number reached end of stream.
   case channelClosed(Int)
 }

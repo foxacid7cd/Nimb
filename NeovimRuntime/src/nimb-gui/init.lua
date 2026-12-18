@@ -432,6 +432,15 @@ function M.attach(channel)
     callback = report,
   })
   forward_notifications(channel, group)
+  vim.api.nvim_create_user_command("NimbSettings", function(opts)
+    pcall(vim.rpcnotify, channel, "nimb_settings", opts.args)
+  end, {
+    nargs = "?",
+    complete = function()
+      return { "general", "startup", "advanced" }
+    end,
+    desc = "Open the Nimb Settings window, at a tab if one is given",
+  })
   -- Options set during startup are defaults the config may replace, so Nimb
   -- waits for this before applying 'guifont' and 'linespace'.
   if vim.v.vim_did_enter == 1 then
