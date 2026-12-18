@@ -68,7 +68,7 @@ public struct State: Sendable {
     public var tabline: TablineUpdate = .init()
     public var updatedLayoutGridIDs: Set<Grid.ID> = []
     public var updatedViewportGridIDs: Set<Grid.ID> = []
-    public var gridUpdates: IntKeyedDictionary<Grid.UpdateResult> = [:]
+    public var gridUpdates: [Grid.ID: Grid.UpdateResult] = [:]
     @MergeCustom public var destroyedGridIDs: Set<Grid.ID> = []
     public var isGridsHierarchyUpdated: Bool = false
     public var isCursorBlinkingPhaseUpdated: Bool = false

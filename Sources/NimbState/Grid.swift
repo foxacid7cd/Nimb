@@ -467,7 +467,7 @@ public struct Grid: Sendable, Identifiable {
   }
 }
 
-public extension IntKeyedDictionary where Value == Grid.UpdateResult {
+public extension [Grid.ID: Grid.UpdateResult] {
   mutating func formUnion(_ other: Self) {
     for (gridID, gridUpdate) in other {
       if var accumulator = self[gridID] {
