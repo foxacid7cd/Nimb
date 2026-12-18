@@ -29,7 +29,7 @@ public class MainViewController: NSViewController, Rendering {
     (
       reportOuterGridSizeChanged,
       reportOuterGridSizeChangedContinuation,
-    ) = AsyncStream.makeStream()
+    ) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
     super.init(nibName: nil, bundle: nil)
 
     gridsView.onOuterGridFirstFramePresented = { [weak self] in
@@ -37,20 +37,26 @@ public class MainViewController: NSViewController, Rendering {
       self?.renderLoadingIndicator()
     }
 
+    // One resize in flight at a time, the newest size waiting behind it, so a
+    // live resize follows Neovim's pace. The timeout keeps a stuck reply from blocking later sizes.
     reportOuterGridSizeChangedTask = Task {
-      let outerGridSizes = reportOuterGridSizeChanged
-        .throttle(for: .milliseconds(50), clock: .continuous) { _, latest in latest }
-
-      for await outerGridSize in outerGridSizes {
-        store.api
-          .fastCall(
-            APIFunctions
-              .NvimUITryResizeGrid(
+      for await outerGridSize in reportOuterGridSizeChanged {
+        await withTaskGroup { group in
+          group.addTask {
+            _ = try? await store.api.call(
+              APIFunctions.NvimUITryResizeGrid(
                 grid: Grid.OuterID,
                 width: outerGridSize.columnsCount,
                 height: outerGridSize.rowsCount,
               ),
-          )
+            )
+          }
+          group.addTask {
+            try? await Task.sleep(for: .milliseconds(500))
+          }
+          await group.next()
+          group.cancelAll()
+        }
       }
     }
   }
