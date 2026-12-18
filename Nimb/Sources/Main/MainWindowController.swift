@@ -21,7 +21,7 @@ public class MainWindowController: NSWindowController, Rendering {
   private let store: Store
   private let customWindow = CustomWindow(
     contentRect: .init(),
-    styleMask: [.titled, .miniaturizable, .fullSizeContentView],
+    styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
     backing: .buffered,
     defer: true,
   )
@@ -64,9 +64,14 @@ public class MainWindowController: NSWindowController, Rendering {
       if backgroundColor.alpha == 0 {
         customWindow.isOpaque = true
         customWindow.backgroundColor = .windowBackgroundColor
+        customWindow.appearance = nil
       } else {
         customWindow.isOpaque = backgroundColor.alpha == 1
         customWindow.backgroundColor = backgroundColor.appKit
+        // Title bar, menus and scrollers follow the colorscheme rather than the system.
+        let luminance = 0.2126 * backgroundColor.red + 0.7152 * backgroundColor.green
+          + 0.0722 * backgroundColor.blue
+        customWindow.appearance = NSAppearance(named: luminance < 0.5 ? .darkAqua : .aqua)
       }
     }
 
@@ -133,6 +138,12 @@ public class MainWindowController: NSWindowController, Rendering {
 }
 
 extension MainWindowController: NSWindowDelegate {
+  /// The only window: closing it quits, which asks Neovim first.
+  public func windowShouldClose(_: NSWindow) -> Bool {
+    NSApplication.shared.terminate(nil)
+    return false
+  }
+
   public func windowDidBecomeKey(_: Notification) {
     customWindow.makeFirstResponder(viewController.gridsView)
     store.dispatch(Actions.SetWindowKey(value: true))

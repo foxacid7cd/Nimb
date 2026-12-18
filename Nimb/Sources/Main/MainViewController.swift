@@ -68,16 +68,6 @@ public class MainViewController: NSViewController, Rendering {
     let view = NSView()
     view.wantsLayer = true
 
-    //    let visualEffectView = NSVisualEffectView()
-    //    visualEffectView.blendingMode = .withinWindow
-    //    visualEffectView.material = .titlebar
-
-    //    visualEffectView.translatesAutoresizingMaskIntoConstraints = false
-    //    view.addSubview(visualEffectView)
-    //    visualEffectView.topToSuperview()
-    //    visualEffectView.leading(to: view)
-    //    visualEffectView.trailing(to: view)
-
     tablineView.setContentCompressionResistancePriority(
       .init(rawValue: 900),
       for: .vertical,
@@ -95,14 +85,13 @@ public class MainViewController: NSViewController, Rendering {
     tablineDoubleClickGestureRecognizer.numberOfClicksRequired = 2
     tablineView.addGestureRecognizer(tablineDoubleClickGestureRecognizer)
 
-    let topSeparatorView = NSView()
+    let topSeparatorView = NSBox()
+    topSeparatorView.boxType = .separator
     view.addSubview(topSeparatorView)
     topSeparatorView.topToBottom(of: tablineView)
     topSeparatorView.leading(to: view)
     topSeparatorView.trailing(to: view)
     topSeparatorView.height(1)
-    topSeparatorView.wantsLayer = true
-    topSeparatorView.layer!.backgroundColor = NSColor.black.withAlphaComponent(0.3).cgColor
 
     view.addSubview(
       gridsContainerView,
@@ -216,6 +205,18 @@ public class MainViewController: NSViewController, Rendering {
   @objc private func handleTablineDoubleClick(_: NSClickGestureRecognizer) {
     guard let window = view.window, let screen = window.screen ?? .main else {
       return
+    }
+
+    switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+    case "Minimize":
+      window.miniaturize(nil)
+      return
+
+    case "None":
+      return
+
+    default:
+      break
     }
 
     let isMaximized = window.frame == screen.visibleFrame

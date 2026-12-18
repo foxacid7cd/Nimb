@@ -196,6 +196,12 @@ public class GridView: NSView, CALayerDelegate, Rendering {
   override public func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     updateMetalPresentation()
+    scrollbar.updateColor(for: effectiveAppearance)
+  }
+
+  override public func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    scrollbar.updateColor(for: effectiveAppearance)
   }
 
   /// Backing scale can change without the view changing window. The Metal path

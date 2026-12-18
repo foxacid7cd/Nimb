@@ -1,22 +1,33 @@
 // SPDX-License-Identifier: MIT
 
 import AppKit
-import NimbState
+import NimbCore
 
-/// The current mode, as a slanted colour panel filling the space under the
-/// window buttons. Colour alone, since a label there would collide with them.
+/// The current mode as a tinted capsule beside the window buttons.
 final class TablineModeView: NSView {
-  /// What the window's traffic light buttons occupy. The panel is exactly that
-  /// wide, so nothing shifts as the mode changes.
-  static let trafficLightsWidth: CGFloat = 68
-  static let trafficLightsTrailingInset: CGFloat = 8
+  private static let labels = [
+    "NORMAL", "INSERT", "VISUAL", "SELECT", "REPLACE", "COMMAND", "TERMINAL", "PENDING",
+  ]
 
-  override var frame: NSRect {
-    didSet {
-      if frame != oldValue {
-        redrawBackground()
-      }
-    }
+  private static let font = NSFont.systemFont(ofSize: 10, weight: .semibold)
+  private static let kern: CGFloat = 0.6
+
+  private static let width: CGFloat = labels
+    .map { attributedLabel($0, color: .labelColor).size().width.rounded(.up) }
+    .max()! + 18
+
+  private static let paragraphStyle: NSParagraphStyle = {
+    let paragraphStyle = NSMutableParagraphStyle()
+    paragraphStyle.alignment = .center
+    return paragraphStyle
+  }()
+
+  override var wantsUpdateLayer: Bool {
+    true
+  }
+
+  override var intrinsicContentSize: NSSize {
+    .init(width: Self.width, height: 18)
   }
 
   var mode: String? = nil {
@@ -27,25 +38,30 @@ final class TablineModeView: NSView {
     }
   }
 
-  var isApplicationActive = true {
+  var isActive = true {
     didSet {
-      if isApplicationActive != oldValue {
+      if isActive != oldValue {
         renderMode()
       }
     }
   }
 
-  private let backgroundImageView = NSImageView()
+  private let textField = NSTextField(labelWithString: "")
 
   init() {
     super.init(frame: .zero)
 
     wantsLayer = true
+    layer!.cornerRadius = 9
+    layer!.cornerCurve = .continuous
 
-    backgroundImageView.wantsLayer = true
-    backgroundImageView.imageScaling = .scaleNone
-    addSubview(backgroundImageView)
-    backgroundImageView.centerInSuperview()
+    addSubview(textField)
+    textField.leading(to: self)
+    textField.trailing(to: self)
+    textField.centerY(to: self)
+
+    setContentHuggingPriority(.required, for: .horizontal)
+    setContentCompressionResistancePriority(.required, for: .horizontal)
 
     renderMode()
   }
@@ -55,52 +71,72 @@ final class TablineModeView: NSView {
     fatalError("init(coder:) has not been implemented")
   }
 
-  /// The colour that stands for a mode. Neovim reports the mode name and
-  /// nothing about how to colour it, so these are chosen here.
-  private static func color(forMode mode: String) -> NSColor {
+  override func updateLayer() {
+    let color = isActive ? mode.map(Self.color(forMode:)) ?? .systemBlue : .secondaryLabelColor
+    layer!.backgroundColor = color.withAlphaComponent(isActive ? 0.2 : 0.12).cgColor
+  }
+
+  private static func attributedLabel(_ label: String, color: NSColor) -> NSAttributedString {
+    .init(string: label, attributes: [
+      .font: font,
+      .kern: kern,
+      .foregroundColor: color,
+      .paragraphStyle: paragraphStyle,
+    ])
+  }
+
+  private static func label(forMode mode: String) -> String {
     switch mode {
-    case let mode where mode.hasPrefix("insert"):
-      .systemGreen
+    case let mode where mode.hasPrefix("insert") || mode.hasPrefix("showmatch"):
+      "INSERT"
     case let mode where mode.hasPrefix("replace"):
-      .systemRed
-    case let mode where mode.hasPrefix("visual"),
-         let mode where mode.hasPrefix("select"):
-      .systemPurple
+      "REPLACE"
+    case let mode where mode == "visual_select" || mode.hasPrefix("select"):
+      "SELECT"
+    case let mode where mode.hasPrefix("visual"):
+      "VISUAL"
     case let mode where mode.hasPrefix("cmdline"):
-      .systemYellow
+      "COMMAND"
     case let mode where mode.hasPrefix("terminal"):
-      .systemTeal
+      "TERMINAL"
     case let mode where mode.hasPrefix("operator"):
+      "PENDING"
+    default:
+      "NORMAL"
+    }
+  }
+
+  /// Neovim names the mode and nothing about its colour, so these are chosen here.
+  private static func color(forMode mode: String) -> NSColor {
+    switch label(forMode: mode) {
+    case "INSERT":
+      .systemGreen
+    case "REPLACE":
+      .systemRed
+    case "SELECT",
+         "VISUAL":
+      .systemPurple
+    case "COMMAND":
       .systemOrange
+    case "TERMINAL":
+      .systemTeal
+    case "PENDING":
+      .systemYellow
     default:
       .systemBlue
     }
   }
 
   private func renderMode() {
-    guard mode != nil else {
+    guard let mode else {
       isHidden = true
       return
     }
     isHidden = false
-    alphaValue = isApplicationActive ? 0.8 : 0.7
-    redrawBackground()
-  }
-
-  private func redrawBackground() {
-    guard let mode, !bounds.isEmpty else {
-      return
-    }
-    let color = Self.color(forMode: mode)
-    backgroundImageView.image = .makeSlantedBackground(
-      // Flat against the window edge, slanted where it meets the buffers, so it
-      // reads as the start of that run.
-      isFlatLeft: true,
-      size: bounds.size,
-      fill: .gradient(
-        from: color.withAlphaComponent(0.85),
-        to: color.withAlphaComponent(0.6),
-      ),
+    textField.attributedStringValue = Self.attributedLabel(
+      Self.label(forMode: mode),
+      color: isActive ? Self.color(forMode: mode) : .secondaryLabelColor,
     )
+    needsDisplay = true
   }
 }

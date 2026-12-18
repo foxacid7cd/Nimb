@@ -5,9 +5,7 @@ import NimbNeovim
 import NimbState
 
 final class TablineView: NSVisualEffectView, Rendering {
-  override var isOpaque: Bool {
-    true
-  }
+  private static let trafficLightsTrailing: CGFloat = 76
 
   override var intrinsicContentSize: NSSize {
     .init(width: NSView.noIntrinsicMetric, height: preferredViewHeight)
@@ -24,26 +22,14 @@ final class TablineView: NSVisualEffectView, Rendering {
   }
 
   private let store: Store
-  private let buffersScrollView = NSScrollView()
+  private let modeView = TablineModeView()
+  private var modeViewLeadingConstraint: NSLayoutConstraint! = nil
+  private let buffersScrollView = FadingScrollView()
   private let buffersStackView = NSStackView(views: [])
-  private let buffersMaskLayer = CALayer()
-  private var buffersScrollViewFrameObservation: NSKeyValueObservation? = nil
-  private let tabsScrollView = NSScrollView()
-  private let tabsStackView = NSStackView(views: [])
-  private let tabsMaskLayer = CALayer()
-  private var tabsScrollViewFrameObservation: NSKeyValueObservation? = nil
+  private let tabsControl = NSSegmentedControl()
   private let titleTextField = NSTextField(labelWithString: "")
   private let documentIconView = TablineDocumentIconView()
   private lazy var titleStackView = NSStackView(views: [documentIconView, titleTextField])
-  private let modeView = TablineModeView()
-  private var modeViewWidthConstraint: NSLayoutConstraint! = nil
-
-  private lazy var titleParagraphStyle: NSParagraphStyle = {
-    let paragraphStyle = NSMutableParagraphStyle()
-    paragraphStyle.alignment = .right
-    paragraphStyle.lineBreakMode = .byTruncatingTail
-    return paragraphStyle
-  }()
 
   init(store: Store) {
     self.store = store
@@ -51,138 +37,60 @@ final class TablineView: NSVisualEffectView, Rendering {
 
     material = .titlebar
     blendingMode = .withinWindow
+    (self as NSVisualEffectView).state = .followsWindowActiveState
 
-    wantsLayer = true
+    addSubview(modeView)
+    modeViewLeadingConstraint = modeView.leading(to: self, offset: Self.trafficLightsTrailing)
+    modeView.centerY(to: self)
 
     buffersScrollView.automaticallyAdjustsContentInsets = false
-    buffersScrollView.contentInsets = .init(
-      top: 0,
-      left: 12,
-      bottom: 0,
-      right: 12,
-    )
+    buffersScrollView.hasHorizontalScroller = false
     buffersScrollView.horizontalScrollElasticity = .none
     buffersScrollView.verticalScrollElasticity = .none
     buffersScrollView.drawsBackground = false
     buffersScrollView.isVerticalContentSizeConstraintActive = false
-    buffersScrollView.wantsLayer = true
-    buffersScrollView.layer!.mask = buffersMaskLayer
-    buffersScrollViewFrameObservation = buffersScrollView
-      .observe(\.frame, options: .new) { [weak self] buffersScrollView, _ in
-        Task { @MainActor [self] in
-          let size = buffersScrollView.frame.size
-          self?.buffersMaskLayer.frame = .init(origin: .init(), size: size)
-          self?.buffersMaskLayer.contents = NSImage.makeSlantedBackground(
-            size: size,
-            fill: .color(.black),
-          )
-        }
-      }
-    // Under the traffic lights, ending where the buffers start.
-    addSubview(modeView)
-    modeView.leading(to: self)
-    modeView.top(to: self)
-    modeView.bottom(to: self)
-    modeViewWidthConstraint = modeView.width(TablineModeView.trafficLightsWidth)
-
     addSubview(buffersScrollView)
-    // Items sit 14 apart while their slanted backgrounds overhang 12, leaving
-    // 2 of separator between them. The mode panel gets the same.
-    buffersScrollView.leadingToTrailing(of: modeView, offset: 2)
+    buffersScrollView.leadingToTrailing(of: modeView, offset: 6)
     buffersScrollView.top(to: self)
     buffersScrollView.bottom(to: self)
-    buffersScrollView.widthToSuperview(
-      nil,
-      multiplier: 0.5,
-      relation: .equalOrLess,
-    )
+    buffersScrollView.widthToSuperview(nil, multiplier: 0.5, relation: .equalOrLess)
     buffersScrollView.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-    buffersScrollView.setContentCompressionResistancePriority(
-      .defaultHigh,
-      for: .horizontal,
-    )
+    buffersScrollView.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
 
     buffersStackView.orientation = .horizontal
-    buffersStackView.spacing = 14
+    buffersStackView.alignment = .centerY
+    buffersStackView.spacing = 2
     buffersScrollView.documentView = buffersStackView
     buffersStackView.height(to: buffersScrollView)
     buffersStackView.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+    buffersScrollView.width(to: buffersStackView, priority: .init(rawValue: 500))
 
-    buffersScrollView.width(
-      to: buffersStackView,
-      offset: buffersScrollView.contentInsets.left + buffersScrollView
-        .contentInsets.right,
-      priority: .init(rawValue: 500),
+    tabsControl.controlSize = .small
+    tabsControl.segmentStyle = .automatic
+    tabsControl.trackingMode = .selectOne
+    tabsControl.font = .monospacedDigitSystemFont(
+      ofSize: NSFont.systemFontSize(for: .small),
+      weight: .medium,
     )
-
-    tabsScrollView.automaticallyAdjustsContentInsets = false
-    tabsScrollView.contentInsets = .init(top: 0, left: 12, bottom: 0, right: 12)
-    tabsScrollView.horizontalScrollElasticity = .none
-    tabsScrollView.verticalScrollElasticity = .none
-    tabsScrollView.drawsBackground = false
-    tabsScrollView.isVerticalContentSizeConstraintActive = false
-    tabsScrollView.wantsLayer = true
-    tabsScrollView.layer!.mask = tabsMaskLayer
-    tabsScrollViewFrameObservation = tabsScrollView
-      .observe(\.frame, options: .new) { [weak self] tabsScrollView, _ in
-        Task { @MainActor [self] in
-          let size = tabsScrollView.frame.size
-          self?.tabsMaskLayer.frame = .init(origin: .init(), size: size)
-          self?.tabsMaskLayer.contents = NSImage.makeSlantedBackground(
-            isFlatRight: true,
-            size: size,
-            fill: .color(.black),
-          )
-        }
-      }
-    addSubview(tabsScrollView)
-    tabsScrollView.trailing(to: self)
-    tabsScrollView.top(to: self)
-    tabsScrollView.bottom(to: self)
-    tabsScrollView.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-    tabsScrollView.widthToSuperview(
-      nil,
-      multiplier: 0.3,
-      relation: .equalOrLess,
-    )
-
-    tabsStackView.orientation = .horizontal
-    tabsStackView.spacing = 14
-    tabsScrollView.documentView = tabsStackView
-    tabsStackView.height(to: tabsScrollView)
-    tabsStackView.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-
-    tabsScrollView.width(
-      to: tabsStackView,
-      offset: tabsScrollView.contentInsets.left + tabsScrollView.contentInsets
-        .right,
-      priority: .init(rawValue: 500),
-    )
+    tabsControl.target = self
+    tabsControl.action = #selector(tabSelected)
+    tabsControl.isHidden = true
+    addSubview(tabsControl)
+    tabsControl.trailing(to: self, offset: -10)
+    tabsControl.centerY(to: self)
+    tabsControl.widthToSuperview(nil, multiplier: 0.3, relation: .equalOrLess)
 
     titleStackView.orientation = .horizontal
     titleStackView.alignment = .centerY
-    titleStackView.spacing = 4
+    titleStackView.spacing = 5
     addSubview(titleStackView)
     titleStackView.centerX(to: self, priority: .init(rawValue: 100))
     titleStackView.centerY(to: self)
-    titleStackView.leadingToTrailing(
-      of: buffersScrollView,
-      offset: 10,
-      relation: .equalOrGreater,
-    )
-    titleStackView.trailingToLeading(
-      of: tabsScrollView,
-      offset: -10,
-      relation: .equalOrLess,
-    )
-    titleTextField.setContentHuggingPriority(
-      .init(rawValue: 100),
-      for: .horizontal,
-    )
-    titleTextField.setContentCompressionResistancePriority(
-      .defaultLow,
-      for: .horizontal,
-    )
+    titleStackView.leadingToTrailing(of: buffersScrollView, offset: 10, relation: .equalOrGreater)
+    titleStackView.trailingToLeading(of: tabsControl, offset: -10, relation: .equalOrLess)
+    titleTextField.lineBreakMode = .byTruncatingTail
+    titleTextField.setContentHuggingPriority(.init(rawValue: 100), for: .horizontal)
+    titleTextField.setContentCompressionResistancePriority(.init(rawValue: 400), for: .horizontal)
   }
 
   @available(*, unavailable)
@@ -197,15 +105,10 @@ final class TablineView: NSVisualEffectView, Rendering {
       return
     }
     let buttonFrame = zoomButton.convert(zoomButton.bounds, to: self)
-    modeViewWidthConstraint.constant = max(
-      TablineModeView.trafficLightsWidth,
-      buttonFrame.maxX + TablineModeView.trafficLightsTrailingInset,
-    )
+    modeViewLeadingConstraint.constant = max(Self.trafficLightsTrailing, buttonFrame.maxX + 14)
   }
 
-  /// Items take their own mouse events, so anything arriving here is empty
-  /// title bar: the whole of it drags the window, including the gaps between
-  /// items, which is what a title bar does everywhere else.
+  /// Anything reaching here is empty title bar, which drags the window.
   override func mouseDown(with event: NSEvent) {
     if
       event.modifierFlags.contains(.command),
@@ -223,15 +126,14 @@ final class TablineView: NSVisualEffectView, Rendering {
       return
     }
 
-    if updates.isTitleUpdated || updates.isApplicationActiveUpdated {
+    if updates.isTitleUpdated || updates.isDocumentUpdated || updates.isWindowKeyUpdated {
+      let title = state.title.flatMap { $0.isEmpty ? nil : $0 }
+        ?? state.documentURL.map { FileManager.default.displayName(atPath: $0.path(percentEncoded: false)) }
       titleTextField.attributedStringValue = .init(
-        string: state.title ?? "",
+        string: title ?? "",
         attributes: [
-          .foregroundColor: state.isApplicationActive ?
-            NSColor.labelColor :
-            NSColor.secondaryLabelColor,
-          .font: NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .medium),
-          .paragraphStyle: titleParagraphStyle,
+          .foregroundColor: state.isWindowKey ? NSColor.labelColor : NSColor.tertiaryLabelColor,
+          .font: NSFont.titleBarFont(ofSize: NSFont.systemFontSize),
         ],
       )
     }
@@ -244,176 +146,142 @@ final class TablineView: NSVisualEffectView, Rendering {
       modeView.mode = state.mode?.name
     }
 
-    if updates.isApplicationActiveUpdated {
-      modeView.isApplicationActive = state.isApplicationActive
-      titleTextField.alphaValue = state.isApplicationActive ? 0.8 : 0.7
-      documentIconView.alphaValue = state.isApplicationActive ? 1 : 0.6
-
-      let sublayersOpacity: Double = state.isApplicationActive ? 1 : 0.7
-      buffersScrollView.alphaValue = sublayersOpacity
-      tabsScrollView.alphaValue = sublayersOpacity
-
-      if state.isApplicationActive {
-        buffersScrollView.layer!.filters = []
-        tabsScrollView.layer!.filters = []
-      } else {
-        let monochromeFilter = CIFilter(
-          name: "CIColorControls",
-          parameters: [kCIInputSaturationKey: 0],
-        )!
-        buffersScrollView.layer!.filters = [monochromeFilter]
-        tabsScrollView.layer!.filters = [monochromeFilter]
+    if updates.isWindowKeyUpdated {
+      modeView.isActive = state.isWindowKey
+      documentIconView.alphaValue = state.isWindowKey ? 1 : 0.5
+      tabsControl.isEnabled = state.isWindowKey
+      for case let itemView as TablineItemView in buffersStackView.arrangedSubviews {
+        itemView.isActive = state.isWindowKey
       }
     }
 
-    if state.tabline == nil {
-      if updates.tabline.isBuffersUpdated {
-        reloadBuffers()
-      }
-      if updates.tabline.isTabpagesUpdated {
-        reloadTabpages()
-      }
-    } else if let tabline = state.tabline {
-      if updates.tabline.isBuffersUpdated {
-        reloadBuffers()
-      } else if updates.tabline.isSelectedBufferUpdated {
-        for (bufferIndex, buffer) in tabline.buffers.enumerated() {
-          let itemView = buffersStackView
-            .arrangedSubviews[bufferIndex] as! TablineItemView
-          let isSelected = buffer.id == tabline.currentBufferID
-          if isSelected != itemView.isSelected {
-            itemView.isSelected = isSelected
-
-            if itemView.isSelected {
-              buffersScrollView.contentView.scrollToVisible(itemView.frame)
-            }
-          }
-
-          itemView.render()
+    if updates.tabline.isBuffersUpdated {
+      reloadBuffers()
+    } else if updates.tabline.isSelectedBufferUpdated, let tabline = state.tabline {
+      for (buffer, view) in zip(tabline.buffers, buffersStackView.arrangedSubviews) {
+        let itemView = view as! TablineItemView
+        itemView.isSelected = buffer.id == tabline.currentBufferID
+        if itemView.isSelected {
+          scrollToVisible(itemView)
         }
       }
+    }
 
-      if updates.tabline.isTabpagesUpdated {
-        reloadTabpages()
-      } else if updates.tabline.isTabpagesContentUpdated {
-        for (tabpageIndex, tabpage) in tabline.tabpages.enumerated() {
-          let itemView = tabsStackView
-            .arrangedSubviews[tabpageIndex] as! TablineItemView
-          itemView.text = "\(tabpageIndex + 1)"
-
-          itemView.isSelected = tabpage.id == tabline.currentTabpageID
-          if itemView.isSelected {
-            tabsScrollView.contentView.scrollToVisible(itemView.frame)
-          }
-
-          itemView.render()
-        }
-
-      } else if updates.tabline.isSelectedTabpageUpdated {
-        for (tabpageIndex, tabpage) in tabline.tabpages.enumerated() {
-          let itemView = tabsStackView
-            .arrangedSubviews[tabpageIndex] as! TablineItemView
-
-          let isSelected = tabpage.id == tabline.currentTabpageID
-          if isSelected != itemView.isSelected {
-            itemView.isSelected = isSelected
-            itemView.render()
-
-            if itemView.isSelected {
-              tabsScrollView.contentView.scrollToVisible(itemView.frame)
-            }
-          }
-        }
-      }
+    if
+      updates.tabline.isTabpagesUpdated
+      || updates.tabline.isTabpagesContentUpdated
+      || updates.tabline.isSelectedTabpageUpdated
+    {
+      reloadTabpages()
     }
   }
 
   private func reloadBuffers() {
-    buffersStackView.arrangedSubviews
-      .forEach { $0.removeFromSuperview() }
+    buffersStackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
 
     guard let tabline = state.tabline else {
       return
     }
 
     for buffer in tabline.buffers {
-      let text: String =
-        if let match = buffer.name.firstMatch(of: /([^\/]+$)/) {
-          String(match.output.1)
-        } else {
-          buffer.name
-        }
-
-      let itemView = TablineItemView(store: store)
-      itemView.filledColor = .systemGreen
-      itemView.text = text
-      let isSelected = buffer.id == tabline.currentBufferID
-      itemView.isSelected = isSelected
-      if isSelected {
-        var observation: NSKeyValueObservation?
-        observation = itemView
-          .observe(\.frame, options: .new) { [buffersScrollView] itemView, _ in
-            MainActor.assumeIsolated {
-              if itemView.frame.size != .zero, observation != nil {
-                buffersScrollView.contentView.scrollToVisible(itemView.frame)
-                observation = nil
-              }
-            }
-          }
-      }
-      itemView.isLast = false
+      let itemView = TablineItemView(bufferName: buffer.name)
+      itemView.isActive = state.isWindowKey
+      itemView.isSelected = buffer.id == tabline.currentBufferID
       itemView.clicked = { [store] in
         store.api.fastCall(APIFunctions.NvimSetCurrentBuf(bufferID: buffer.id))
       }
-      itemView.render()
       buffersStackView.addArrangedSubview(itemView)
-
-      itemView.heightToSuperview()
-      itemView.setContentCompressionResistancePriority(
-        .init(rawValue: 800),
-        for: .horizontal,
-      )
+      if itemView.isSelected {
+        scrollToVisible(itemView)
+      }
     }
   }
 
   private func reloadTabpages() {
-    tabsStackView.arrangedSubviews
-      .forEach { $0.removeFromSuperview() }
-
-    guard let tabline = state.tabline else {
+    guard let tabline = state.tabline, tabline.tabpages.count > 1 else {
+      tabsControl.isHidden = true
       return
     }
 
-    for (tabpageIndex, tabpage) in tabline.tabpages.enumerated() {
-      let itemView = TablineItemView(store: store)
-      itemView.filledColor = .cyan
-      itemView.text = "\(tabpageIndex + 1)"
-      let isSelected = tabpage.id == tabline.currentTabpageID
-      itemView.isSelected = isSelected
-      if isSelected {
-        var observation: NSKeyValueObservation?
-        observation = itemView
-          .observe(\.frame, options: .new) { [tabsScrollView] itemView, _ in
-            MainActor.assumeIsolated {
-              if itemView.frame.size != .zero, observation != nil {
-                tabsScrollView.contentView.scrollToVisible(itemView.frame)
-                observation = nil
-              }
-            }
-          }
+    tabsControl.isHidden = false
+    tabsControl.segmentCount = tabline.tabpages.count
+    for (index, tabpage) in tabline.tabpages.enumerated() {
+      tabsControl.setLabel("\(index + 1)", forSegment: index)
+      tabsControl.setWidth(22, forSegment: index)
+      tabsControl.setToolTip(tabpage.name, forSegment: index)
+      if tabpage.id == tabline.currentTabpageID {
+        tabsControl.selectedSegment = index
       }
-      itemView.isLast = tabpageIndex == tabline.tabpages.count - 1
-      itemView.clicked = { [store] in
-        store.api.fastCall(APIFunctions.NvimSetCurrentTabpage(tabpageID: tabpage.id))
-      }
-      itemView.render()
-      tabsStackView.addArrangedSubview(itemView)
+    }
+  }
 
-      itemView.heightToSuperview()
-      itemView.setContentCompressionResistancePriority(
-        .init(rawValue: 800),
-        for: .horizontal,
+  private func scrollToVisible(_ itemView: NSView) {
+    DispatchQueue.main.async { [buffersScrollView] in
+      buffersScrollView.layoutSubtreeIfNeeded()
+      buffersScrollView.contentView.scrollToVisible(
+        itemView.frame.insetBy(dx: -FadingScrollView.fadeWidth, dy: 0),
       )
     }
+  }
+
+  @objc private func tabSelected() {
+    guard
+      let tabline = state.tabline,
+      tabline.tabpages.indices.contains(tabsControl.selectedSegment)
+    else {
+      return
+    }
+    let tabpage = tabline.tabpages[tabsControl.selectedSegment]
+    store.api.fastCall(APIFunctions.NvimSetCurrentTabpage(tabpageID: tabpage.id))
+  }
+}
+
+/// Fades out the ends that have more content scrolled past them.
+private final class FadingScrollView: NSScrollView {
+  static let fadeWidth: CGFloat = 24
+
+  private let fadeMask = CAGradientLayer()
+
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    wantsLayer = true
+    fadeMask.startPoint = .init(x: 0, y: 0.5)
+    fadeMask.endPoint = .init(x: 1, y: 0.5)
+    layer!.mask = fadeMask
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override func layout() {
+    super.layout()
+    updateFade()
+  }
+
+  override func reflectScrolledClipView(_ clipView: NSClipView) {
+    super.reflectScrolledClipView(clipView)
+    updateFade()
+  }
+
+  private func updateFade() {
+    let visibleRect = contentView.bounds
+    let documentWidth = documentView?.frame.width ?? 0
+    let fadesLeading = visibleRect.minX > 0.5
+    let fadesTrailing = visibleRect.maxX < documentWidth - 0.5
+    let fraction = bounds.width > 0 ? min(0.5, Self.fadeWidth / bounds.width) : 0
+
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    fadeMask.frame = bounds
+    fadeMask.colors = [
+      fadesLeading ? NSColor.clear.cgColor : NSColor.black.cgColor,
+      NSColor.black.cgColor,
+      NSColor.black.cgColor,
+      fadesTrailing ? NSColor.clear.cgColor : NSColor.black.cgColor,
+    ]
+    fadeMask.locations = [0, fraction, 1 - fraction, 1].map { NSNumber(value: $0) }
+    CATransaction.commit()
   }
 }

@@ -102,9 +102,14 @@ final class GridScrollbar {
 
   init(scroll: @escaping (References.Window, Int) -> Void) {
     self.scroll = scroll
-    layer.backgroundColor = NSColor.labelColor.withAlphaComponent(0.35).cgColor
     layer.cornerRadius = GridScrollbarGeometry.thumbWidth / 2
     layer.opacity = 0
+  }
+
+  func updateColor(for appearance: NSAppearance) {
+    appearance.performAsCurrentDrawingAppearance {
+      layer.backgroundColor = NSColor.labelColor.withAlphaComponent(0.35).cgColor
+    }
   }
 
   func begin(
