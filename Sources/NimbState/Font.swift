@@ -141,18 +141,19 @@ public extension Font {
 @MainActor
 final class FontBridge {
   /// Unchecked for the same reason as GlyphRun: it holds NSFont values,
-  /// which are immutable but unannotated.
-  struct WrappedFont: @unchecked Sendable {
-    var index: Int
-    var regular: NSFont
-    var bold: NSFont
-    var italic: NSFont
-    var boldItalic: NSFont
-    var cellWidth: Double
-    var cellHeight: Double
+  /// which are immutable but unannotated. A class, so copying a Font retains
+  /// one object rather than every font and dictionary in it.
+  final class WrappedFont: @unchecked Sendable {
+    let index: Int
+    let regular: NSFont
+    let bold: NSFont
+    let italic: NSFont
+    let boldItalic: NSFont
+    let cellWidth: Double
+    let cellHeight: Double
     /// Indexed by `variantIndex`, so the four trait combinations line up with
     /// the four fonts above.
-    var attributes: [CFDictionary]
+    let attributes: [CFDictionary]
 
     init(index: Int, appKit: NSFont) {
       self.index = index
@@ -165,11 +166,13 @@ final class FontBridge {
       if fontManager.traits(of: regular).contains(.italicFontMask) {
         regular = fontManager.convert(regular, toNotHaveTrait: .italicFontMask)
       }
+      let bold = fontManager.convert(appKit, toHaveTrait: .boldFontMask)
+      let italic = fontManager.convert(appKit, toHaveTrait: .italicFontMask)
+      let boldItalic = fontManager.convert(bold, toHaveTrait: .italicFontMask)
       self.regular = regular
-
-      bold = fontManager.convert(appKit, toHaveTrait: .boldFontMask)
-      italic = fontManager.convert(appKit, toHaveTrait: .italicFontMask)
-      boldItalic = fontManager.convert(bold, toHaveTrait: .italicFontMask)
+      self.bold = bold
+      self.italic = italic
+      self.boldItalic = boldItalic
 
       cellWidth = appKit.makeCellWidth()
       cellHeight = appKit.makeCellHeight()
