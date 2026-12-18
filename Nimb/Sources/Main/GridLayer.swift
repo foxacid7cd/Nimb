@@ -26,6 +26,9 @@ struct GridRenderInput: Sendable {
   let updates: State.Updates
   let metalFrame: GridPreparedMetalFrame?
   var redrawReceivedAt: CFTimeInterval? = nil
+  /// Order of the snapshot, so a frame built late cannot replace a newer one.
+  /// Zero for inputs that are never built out of order.
+  var sequence = 0
 }
 
 /// Stays off the main actor: CALayer's initialisers and draw(in:) are
@@ -152,6 +155,8 @@ public nonisolated class GridLayer: CAMetalLayer {
   /// and a frame of latency. Also the depth of the instance buffer ring.
   private static let maximumFramesInFlight = 2
 
+  @MainActor private static var hasUncommittedPresent = Set<ObjectIdentifier>()
+
   /// Called after this layer's first frame finishes rendering.
   nonisolated(unsafe) var onFirstFrameReady: (@MainActor @Sendable () -> Void)? = nil
 
@@ -210,6 +215,17 @@ public nonisolated class GridLayer: CAMetalLayer {
     )
   }
 
+  /// Commits what this pass presented together with the frame changes, so the
+  /// next pass starts a transaction of its own.
+  @MainActor
+  static func commitSynchronousPresents() {
+    guard !hasUncommittedPresent.isEmpty else {
+      return
+    }
+    CATransaction.flush()
+    hasUncommittedPresent.removeAll()
+  }
+
   @MainActor
   func setPresentationActive(_ active: Bool) {
     presentation.withLock { $0.isActive = active }
@@ -242,17 +258,72 @@ public nonisolated class GridLayer: CAMetalLayer {
   }
 
   nonisolated func update(renderInput: GridRenderInput?) {
-    isolatedRenderInput.withLock { $0 = renderInput }
+    isolatedRenderInput.withLock { current in
+      if let renderInput, let current, renderInput.sequence != 0, renderInput.sequence < current.sequence {
+        return
+      }
+      current = renderInput
+    }
   }
 
+  /// A frame change leaves presenting to the render that follows it, which
+  /// does so in step with the change.
   @MainActor
-  func updateDrawableSize() {
+  func updateDrawableSize(presenting: Bool = true) {
     let scale = max(contentsScale, 1)
     drawableSize = .init(
       width: ceil(bounds.width * scale),
       height: ceil(bounds.height * scale),
     )
-    schedulePresentation()
+    if presenting {
+      schedulePresentation()
+    }
+  }
+
+  /// For frames that change the layout: presented in the Core Animation
+  /// transaction that moves and resizes the grids, so nothing stale shows
+  /// between the two. Falls back to the queue when it cannot.
+  @MainActor
+  func presentSynchronously() {
+    // A drawable presented this way stays unavailable until its transaction
+    // commits, so a second one before then would wait out nextDrawable()'s
+    // one-second timeout on this thread.
+    guard !Self.hasUncommittedPresent.contains(ObjectIdentifier(self)) else {
+      render()
+      return
+    }
+    presentation.withLock { $0.hasPendingFrame = false }
+    presentationQueue.sync { }
+    guard
+      presentation.withLock(\.isActive),
+      drawableSize.width > 0,
+      drawableSize.height > 0,
+      let renderer = Self.metalRenderer,
+      let input = currentRenderInput(),
+      let metalFrame = input.metalFrame,
+      let drawable = nextDrawable()
+    else {
+      render()
+      return
+    }
+
+    presentsWithTransaction = true
+    defer { presentsWithTransaction = false }
+    let didRender = measuringRenderStage("display", .display) {
+      renderWithMetal(
+        metalFrame: metalFrame,
+        renderer: renderer,
+        drawable: drawable,
+        redrawReceivedAt: input.redrawReceivedAt,
+        waitsUntilScheduled: true,
+      )
+    }
+    if didRender {
+      renderStats.count(.presentedMetalFrames)
+      Self.hasUncommittedPresent.insert(ObjectIdentifier(self))
+    } else {
+      render()
+    }
   }
 
   /// Painted behind the drawable, so the only moments it shows -- before the
@@ -360,6 +431,7 @@ public nonisolated class GridLayer: CAMetalLayer {
     renderer: GridMetalRenderer,
     drawable: CAMetalDrawable,
     redrawReceivedAt: CFTimeInterval?,
+    waitsUntilScheduled: Bool = false,
   )
   -> Bool {
     guard
@@ -470,6 +542,10 @@ public nonisolated class GridLayer: CAMetalLayer {
       }
     }
     commandBuffer.commit()
+    // presentsWithTransaction requires the work to be scheduled first.
+    if waitsUntilScheduled {
+      commandBuffer.waitUntilScheduled()
+    }
     drawable.present()
 
     return true

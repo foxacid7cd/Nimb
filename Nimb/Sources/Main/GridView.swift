@@ -43,7 +43,7 @@ public class GridView: NSView, CALayerDelegate, Rendering {
   override public var frame: NSRect {
     didSet {
       gridLayer.frame = bounds
-      gridLayer.updateDrawableSize()
+      gridLayer.updateDrawableSize(presenting: false)
       coreGraphicsLayer.frame = bounds
     }
   }
@@ -388,6 +388,19 @@ public class GridView: NSView, CALayerDelegate, Rendering {
       return
     }
     renderStats.count(.gridsBuilt)
+    // Any split layout change in this frame, this grid's or another's, so
+    // grids, separators and status lines reach the screen together. Floats
+    // move with every completion keystroke and stay on the queue.
+    let isLayoutChange = builtBounds != bounds || updates.isFontUpdated
+      || updates.updatedLayoutGridIDs.contains { id in
+        if id == Grid.OuterID {
+          return true
+        }
+        if case .plain = state.grids[id]?.associatedWindow {
+          return true
+        }
+        return false
+      }
     builtBounds = bounds
 
     // The CoreGraphics path stays synchronous: its work happens inside
@@ -401,6 +414,20 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     guard let metalSceneBuilder else {
       gridLayer.update(renderInput: renderInput)
       gridLayer.render()
+      return
+    }
+
+    if isLayoutChange {
+      gridLayer.update(renderInput: GridSceneBuildQueue.shared.buildNow(
+        gridID: gridID,
+        builder: metalSceneBuilder,
+        snapshot: renderInput.snapshot,
+        updates: renderInput.updates,
+        bounds: bounds,
+        scale: max(gridLayer.contentsScale, 1),
+        redrawReceivedAt: renderContext.redrawReceivedAt,
+      ))
+      gridLayer.presentSynchronously()
       return
     }
 

@@ -22,6 +22,7 @@ final nonisolated class GridSceneBuildQueue: Sendable {
     let bounds: CGRect
     let scale: CGFloat
     var redrawReceivedAt: TimeInterval? = nil
+    var sequence = 0
   }
 
   private struct Storage {
@@ -32,11 +33,14 @@ final nonisolated class GridSceneBuildQueue: Sendable {
     /// rather than in dictionary order.
     var gridIDs = [Grid.ID]()
     var isDraining = false
+    var nextSequence = 1
   }
 
   static let shared = GridSceneBuildQueue()
 
   private let storage = Mutex(Storage())
+  /// Builds share the glyph atlas, so the drain and buildNow take turns.
+  private let buildLock = Mutex(())
 
   private init() { }
 
@@ -72,6 +76,8 @@ final nonisolated class GridSceneBuildQueue: Sendable {
       } else {
         state.gridIDs.append(gridID)
       }
+      request.sequence = state.nextSequence
+      state.nextSequence += 1
       state.requests[gridID] = request
       guard !state.isDraining else {
         return false
@@ -83,6 +89,44 @@ final nonisolated class GridSceneBuildQueue: Sendable {
     if shouldStartDraining {
       Task { await drain() }
     }
+  }
+
+  /// Builds on the caller, for a frame presented in step with a layout change.
+  /// Takes over any request still pending for the grid, updates included.
+  @MainActor
+  func buildNow(
+    gridID: Grid.ID,
+    builder: GridMetalSceneBuilder,
+    snapshot: GridDrawSnapshot,
+    updates: State.Updates,
+    bounds: CGRect,
+    scale: CGFloat,
+    redrawReceivedAt: TimeInterval?,
+  )
+  -> GridRenderInput {
+    var updates = updates
+    var redrawReceivedAt = redrawReceivedAt
+    let sequence = storage.withLock { state in
+      if let pending = state.requests.removeValue(forKey: gridID) {
+        var merged = pending.updates
+        merged.formUnion(updates)
+        updates = merged
+        redrawReceivedAt = redrawReceivedAt ?? pending.redrawReceivedAt
+        state.gridIDs.removeAll { $0 == gridID }
+      }
+      defer { state.nextSequence += 1 }
+      return state.nextSequence
+    }
+    let metalFrame = buildLock.withLock { _ in
+      builder.makeFrame(gridID: gridID, snapshot: snapshot, updates: updates, bounds: bounds, scale: scale)
+    }
+    return .init(
+      snapshot: snapshot,
+      updates: updates,
+      metalFrame: metalFrame,
+      redrawReceivedAt: redrawReceivedAt,
+      sequence: sequence,
+    )
   }
 
   /// Explicitly off the main actor: a bare `Task {}` from `submit` would
@@ -99,13 +143,15 @@ final nonisolated class GridSceneBuildQueue: Sendable {
         guard let request = storage.withLock({ $0.requests.removeValue(forKey: gridID) }) else {
           return nil
         }
-        let frame = request.builder.makeFrame(
-          gridID: request.gridID,
-          snapshot: request.snapshot,
-          updates: request.updates,
-          bounds: request.bounds,
-          scale: request.scale,
-        )
+        let frame = buildLock.withLock { _ in
+          request.builder.makeFrame(
+            gridID: request.gridID,
+            snapshot: request.snapshot,
+            updates: request.updates,
+            bounds: request.bounds,
+            scale: request.scale,
+          )
+        }
         return (request, frame)
       }
 
@@ -117,6 +163,7 @@ final nonisolated class GridSceneBuildQueue: Sendable {
               updates: request.updates,
               metalFrame: metalFrame,
               redrawReceivedAt: request.redrawReceivedAt,
+              sequence: request.sequence,
             ),
           )
           request.target.render()
