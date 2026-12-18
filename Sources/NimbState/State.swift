@@ -133,9 +133,9 @@ public struct State: Sendable {
   public var mode: Mode? = nil
   public var cursor: Cursor? = nil
   public var tabline: Tabline? = nil
-  public var grids: IntKeyedDictionary<Grid> = [:]
-  public var viewports: IntKeyedDictionary<Viewport> = [:]
-  public var viewportMargins: IntKeyedDictionary<ViewportMargins> = [:]
+  public var grids: [Grid.ID: Grid] = [:]
+  public var viewports: [Grid.ID: Viewport] = [:]
+  public var viewportMargins: [Grid.ID: ViewportMargins] = [:]
   public var gridsHierarchy: GridsHierarchy = .init()
   public var cursorBlinkingPhase: Bool = true
   public var isBusy: Bool = false
@@ -186,7 +186,7 @@ public struct State: Sendable {
   }
 
   public mutating func flushDrawRuns() {
-    for gridID in grids.keys {
+    for gridID in Array(grids.keys) {
       grids[gridID]!.flushDrawRuns(font: font, appearance: appearance)
     }
   }

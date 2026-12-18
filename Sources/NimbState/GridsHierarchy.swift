@@ -12,7 +12,7 @@ public struct GridsHierarchy: Sendable {
     public var children: OrderedSet<Grid.ID>
   }
 
-  public var allNodes: IntKeyedDictionary<Node> = .init()
+  public var allNodes: [Grid.ID: Node] = [:]
 
   public mutating func removeNode(id: Grid.ID) {
     guard let node = allNodes.removeValue(forKey: id) else {

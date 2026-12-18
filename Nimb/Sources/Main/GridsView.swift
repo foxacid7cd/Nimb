@@ -93,7 +93,7 @@ public class GridsView: NSView, Rendering {
   var onOuterGridFirstFramePresented: (() -> Void)? = nil
 
   private var store: Store
-  private var arrangedGridViews = IntKeyedDictionary<GridView>()
+  private var arrangedGridViews = [Grid.ID: GridView]()
   private let messageSeparatorView = MessageSeparatorView()
   private var leftMouseInteraction: LeftMouseInteraction? = nil
   private var scrollbarHoverTarget: GridView? = nil

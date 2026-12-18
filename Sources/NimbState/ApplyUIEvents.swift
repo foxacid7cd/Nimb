@@ -710,7 +710,7 @@ public extension Actions {
 
           let font = state.font
           let appearance = state.appearance
-          for gridID in state.grids.keys where state.grids[gridID]!.refreshDrawRuns(
+          for gridID in Array(state.grids.keys) where state.grids[gridID]!.refreshDrawRuns(
             forHighlightIDs: updatedHighlightIDs,
             font: font,
             appearance: appearance,
@@ -719,8 +719,7 @@ public extension Actions {
           }
 
         case let .gridLine(batch):
-          // A batch touches one grid or a few, and IntKeyedDictionary would
-          // allocate slots up to the highest grid ID on every batch.
+          // A batch touches one grid or a few, so a linear scan beats hashing.
           var lineUpdatesByGrid = [(gridID: Grid.ID, updates: [Grid.LineUpdate])]()
 
           gridLines: for params in batch {

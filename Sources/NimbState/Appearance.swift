@@ -29,7 +29,7 @@ public struct Appearance: Sendable {
     case winSeparator = "WinSeparator"
   }
 
-  public var highlights: IntKeyedDictionary<Highlight> = [:]
+  public var highlights = HighlightTable()
   public var observedHighlights: TreeDictionary<ObservedHighlightName, Int> = [:]
   public var defaultForegroundColor: Color = .black
   public var defaultBackgroundColor: Color = .clear
@@ -159,5 +159,30 @@ public struct Appearance: Sendable {
     return highlight
       .specialColor ??
       (highlight.isReverse ? defaultBackgroundColor : defaultForegroundColor)
+  }
+}
+
+/// Neovim numbers highlights densely from 1, so a lookup is an array index.
+public struct HighlightTable: Sendable {
+  private var storage: [Highlight?] = []
+
+  public init() { }
+
+  public subscript(id: Highlight.ID) -> Highlight? {
+    get {
+      storage.indices.contains(id) ? storage[id] : nil
+    }
+    set {
+      guard id >= 0 else {
+        return
+      }
+      if id >= storage.count {
+        guard newValue != nil else {
+          return
+        }
+        storage.append(contentsOf: repeatElement(nil, count: id + 1 - storage.count))
+      }
+      storage[id] = newValue
+    }
   }
 }

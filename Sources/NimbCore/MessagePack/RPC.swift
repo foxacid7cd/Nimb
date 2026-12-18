@@ -212,7 +212,7 @@ public final class RPC: Sendable {
 /// synchronous call and sends need no task that could race another to the pipe.
 private final class Storage: Sendable {
   private struct State {
-    var currentRequests = IntKeyedDictionary<@Sendable (Message.Response) -> Void>()
+    var currentRequests = [Int: @Sendable (Message.Response) -> Void]()
     var announcedRequestsCount = 0
     var requestResponder: (@Sendable (Message.Request) -> Void)? = nil
   }
