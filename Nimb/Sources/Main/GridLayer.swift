@@ -186,6 +186,9 @@ public nonisolated class GridLayer: CAMetalLayer {
     configureMetalLayer()
 
     masksToBounds = true
+    // Until the frame for a new size arrives, the last one stays at scale in
+    // the top-left, where row 0 is, rather than being stretched to fit.
+    contentsGravity = .topLeft
     drawsAsynchronously = true
     needsDisplayOnBoundsChange = Self.metalRenderer == nil
   }
