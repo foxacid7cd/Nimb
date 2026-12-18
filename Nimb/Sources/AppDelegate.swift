@@ -61,6 +61,40 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
     return resolved.map(Font.init) ?? .init()
   }
 
+  /// A nimb://open URL lists each path followed by its optional line and column.
+  private static func openTargets(_ url: URL) -> [Value] {
+    if url.isFileURL {
+      return [.string(url.path(percentEncoded: false))]
+    }
+    guard
+      url.scheme == "nimb", url.host() == "open",
+      let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+    else {
+      return []
+    }
+    var targets = [[Value: Value]]()
+    for item in queryItems {
+      guard let value = item.value else {
+        continue
+      }
+      switch item.name {
+      case "path":
+        targets.append([.string("path"): .string(value)])
+
+      case "column",
+           "line":
+        guard !targets.isEmpty, let number = Int(value) else {
+          continue
+        }
+        targets[targets.count - 1][.string(item.name)] = .integer(number)
+
+      default:
+        break
+      }
+    }
+    return targets.map(Value.dictionary)
+  }
+
   public func render() {
     renderChildren(mainMenuController!, mainWindowController!)
     if let settingsWindowController {
@@ -147,10 +181,13 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
     guard isNeovimAttached, !pendingOpenURLs.isEmpty, let store else {
       return
     }
-    let paths = pendingOpenURLs.map { Value.string($0.path(percentEncoded: false)) }
+    let targets = pendingOpenURLs.flatMap(Self.openTargets)
     pendingOpenURLs.removeAll()
+    guard !targets.isEmpty else {
+      return
+    }
 
-    store.api.nimbFast(method: "open_paths", parameters: [.array(paths)])
+    store.api.nimbFast(method: "open_paths", parameters: [.array(targets)])
   }
 
   private func restartCursorBlinking(state: State) {

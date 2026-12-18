@@ -130,11 +130,30 @@ function M.open_folder(path)
   return run({ cmd = "edit", args = { path } })
 end
 
+---Puts the cursor on a 1-based line and character column, clamped to the text.
+---@param window integer
+---@param line integer
+---@param column integer?
+local function set_cursor(window, line, column)
+  local buffer = vim.api.nvim_win_get_buf(window)
+  local row = math.max(1, math.min(line, vim.api.nvim_buf_line_count(buffer)))
+  local text = vim.api.nvim_buf_get_lines(buffer, row - 1, row, false)[1]
+  local byte = vim.fn.byteidx(text, math.max((column or 1) - 1, 0))
+  if byte < 0 then
+    byte = #text
+  end
+  vim.api.nvim_win_set_cursor(window, { row, byte })
+end
+
 ---Opens paths handed over by the system: the first in the current window, the
 ---rest as buffers, a directory as the working directory.
----@param paths string[]
+---@param paths (string|{path: string, line: integer?, column: integer?})[]
 function M.open_paths(paths)
-  for index, path in ipairs(paths) do
+  for index, entry in ipairs(paths) do
+    local path, line, column = entry, nil, nil
+    if type(entry) == "table" then
+      path, line, column = entry.path, entry.line, entry.column
+    end
     if vim.fn.isdirectory(path) == 1 then
       local failure = M.open_folder(path)
       if failure then
@@ -151,6 +170,9 @@ function M.open_paths(paths)
           vim.api.nvim_set_current_win(window)
         else
           vim.api.nvim_win_set_buf(0, buffer)
+        end
+        if line then
+          set_cursor(vim.api.nvim_get_current_win(), line, column)
         end
       end
     end

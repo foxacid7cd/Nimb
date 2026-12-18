@@ -1,0 +1,49 @@
+#!/bin/zsh
+# SPDX-License-Identifier: MIT
+#
+# Opens files and folders in Nimb: nimb [path[:line[:column]] ...]
+
+emulate -L zsh
+
+if [[ $1 == (-h|--help) ]]; then
+  print "usage: ${0:t} [path[:line[:column]] ...]"
+  exit 0
+fi
+[[ $1 == -- ]] && shift
+
+# Nimb.app/Contents/Resources/bin/nimb, following the installed symlink.
+app=${0:A:h:h:h:h}
+
+# Byte by byte, so a UTF-8 path is escaped as its bytes.
+encode() {
+  local LC_ALL=C char escaped encoded=
+  for char in ${(s::)1}; do
+    if [[ $char == [A-Za-z0-9/._~-] ]]; then
+      encoded+=$char
+    else
+      printf -v escaped '%%%02X' "'$char"
+      encoded+=$escaped
+    fi
+  done
+  print -rn -- $encoded
+}
+
+query=()
+for argument; do
+  target=$argument line= column=
+  if [[ -e $argument ]]; then
+    :
+  elif [[ $argument =~ '^(.+):([0-9]+):([0-9]+)$' ]]; then
+    target=$match[1] line=$match[2] column=$match[3]
+  elif [[ $argument =~ '^(.+):([0-9]+)$' ]]; then
+    target=$match[1] line=$match[2]
+  fi
+  query+=("path=$(encode ${target:a})")
+  [[ -n $line ]] && query+=("line=$line")
+  [[ -n $column ]] && query+=("column=$column")
+done
+
+if (( $#query )); then
+  exec open -a $app "nimb://open?${(j:&:)query}"
+fi
+exec open -a $app

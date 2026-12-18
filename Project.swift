@@ -173,6 +173,14 @@ let project = Project(
             ]),
           ]),
         ]),
+        // What the nimb command opens paths through: unlike a file URL, one
+        // naming a file that does not exist yet, and a line and column.
+        "CFBundleURLTypes": .array([
+          .dictionary([
+            "CFBundleURLName": "$(PRODUCT_BUNDLE_IDENTIFIER)",
+            "CFBundleURLSchemes": .array(["nimb"]),
+          ]),
+        ]),
         "NSHumanReadableCopyright": "Copyright © 2022 foxacid7cd. All rights reserved.",
       ]),
       sources: ["Nimb/Sources/**"],
@@ -181,6 +189,12 @@ let project = Project(
         .post(
           path: "Scripts/copy-neovim-runtime.sh",
           name: "Copy Neovim Runtime",
+          basedOnDependencyAnalysis: false,
+          shellPath: "/bin/zsh",
+        ),
+        .post(
+          path: "Scripts/copy-nimb-command.sh",
+          name: "Copy nimb Command",
           basedOnDependencyAnalysis: false,
           shellPath: "/bin/zsh",
         ),
