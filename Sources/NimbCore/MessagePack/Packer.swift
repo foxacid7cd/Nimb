@@ -38,7 +38,7 @@ public class Packer {
           fieldsCount = 3
         }
         msgpack_pack_array(&pk, fieldsCount)
-        process(.string(run.text))
+        process(.string(run.text.string))
         if let highlightID = run.highlightID {
           process(.integer(highlightID))
         }

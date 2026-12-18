@@ -237,7 +237,7 @@ public enum Value: Sendable, Hashable, ExpressibleByStringLiteral,
 
       runs.append(
         .init(
-          text: Self.string(fields[0]),
+          text: Self.cellText(fields[0]),
           highlightID: highlightID,
           repeatCount: repeatCount,
         ),
@@ -245,6 +245,40 @@ public enum Value: Sendable, Hashable, ExpressibleByStringLiteral,
     }
 
     return runs
+  }
+
+  /// Reads a single scalar straight from the bytes, the common case, so no
+  /// String is made for it.
+  private static func cellText(_ object: msgpack_object) -> RawCellRun.Text {
+    let str = object.via.str
+    guard str.size > 0, let pointer = str.ptr else {
+      return .scalar(0)
+    }
+    let bytes = UnsafeRawBufferPointer(start: pointer, count: Int(str.size))
+    if let scalar = singleScalar(bytes) {
+      return .scalar(scalar)
+    }
+    return .init(string(object))
+  }
+
+  /// nil for anything but exactly one valid UTF-8 scalar.
+  private static func singleScalar(_ bytes: UnsafeRawBufferPointer) -> UInt32? {
+    let first = bytes[0]
+    if first < 0x80 {
+      return bytes.count == 1 ? UInt32(first) : nil
+    }
+    guard bytes.count <= 4 else {
+      return nil
+    }
+    var iterator = bytes.makeIterator()
+    var parser = Unicode.UTF8.ForwardParser()
+    guard
+      case let .valid(encoded) = parser.parseScalar(from: &iterator),
+      case .emptyInput = parser.parseScalar(from: &iterator)
+    else {
+      return nil
+    }
+    return Unicode.UTF8.decode(encoded).value
   }
 
   private static func string(_ object: msgpack_object) -> String {
@@ -276,11 +310,44 @@ public enum Value: Sendable, Hashable, ExpressibleByStringLiteral,
 
 /// One run of identical cells as Neovim sends it: text, the highlight it
 /// switches to, and how many columns it covers.
-@PublicInit
 public struct RawCellRun: Sendable, Hashable {
-  public var text: String
+  public enum Text: Sendable, Hashable {
+    /// The value of the text's only scalar, or 0 for empty text.
+    case scalar(UInt32)
+    case cluster(String)
+
+    public var string: String {
+      switch self {
+      case let .scalar(value):
+        value == 0 ? "" : Unicode.Scalar(value).map(String.init) ?? ""
+      case let .cluster(string):
+        string
+      }
+    }
+
+    public init(_ string: String) {
+      var scalars = string.unicodeScalars.makeIterator()
+      guard let first = scalars.next() else {
+        self = .scalar(0)
+        return
+      }
+      self = scalars.next() == nil ? .scalar(first.value) : .cluster(string)
+    }
+  }
+
+  public var text: Text
   public var highlightID: Int? = nil
   public var repeatCount: Int? = nil
+
+  public init(text: Text, highlightID: Int? = nil, repeatCount: Int? = nil) {
+    self.text = text
+    self.highlightID = highlightID
+    self.repeatCount = repeatCount
+  }
+
+  public init(text: String, highlightID: Int? = nil, repeatCount: Int? = nil) {
+    self.init(text: Text(text), highlightID: highlightID, repeatCount: repeatCount)
+  }
 }
 
 /// The `data` parameter of a grid_line event. Accepts both the fast-path and

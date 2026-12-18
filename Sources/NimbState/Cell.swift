@@ -60,6 +60,15 @@ public struct Cell: Sendable, Hashable, BitwiseCopyable {
     )
   }
 
+  /// scalarValue is a valid Unicode scalar's value, or 0 for no character.
+  public init(scalarValue: UInt32, isDoubleWidth: Bool, highlightID: Highlight.ID) {
+    self.init(
+      content: scalarValue < Self.graphemeFlag ? scalarValue : 0xFFFD,
+      isDoubleWidth: isDoubleWidth,
+      highlightID: highlightID,
+    )
+  }
+
   /// text is a cell's text as grid_line sends it: one grapheme, or empty.
   public init(text: String, isDoubleWidth: Bool, highlightID: Highlight.ID) {
     self.init(content: Self.content(of: text), isDoubleWidth: isDoubleWidth, highlightID: highlightID)
