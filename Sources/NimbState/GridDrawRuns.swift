@@ -371,9 +371,18 @@ public struct DrawRun: Sendable {
       CTLineGetTypographicBounds(ctLine, &ascent, &descent, &leading)
       let bounds = CTLineGetBoundsWithOptions(ctLine, [])
 
-      let xOffset = (font.cellWidth - bounds.width / Double(cellsCount)) /
-        2
-      let yOffset = (font.cellHeight - bounds.height) / 2 + descent
+      // A wide character is centered in its two cells by its own advance;
+      // the filler after it would pull it left.
+      let xOffset =
+        if isDoubleWidth, let first = text.first {
+          (2 * font.cellWidth - CTLineGetOffsetForStringIndex(ctLine, first.utf16.count, nil)) / 2
+        } else {
+          (font.cellWidth - bounds.width / Double(cellsCount)) / 2
+        }
+      // The main font's leading rather than the line's, which only counts it
+      // when a main font glyph is in the run: a wide character's filler came
+      // and went with the highlight, moving the character up and down.
+      let yOffset = (font.cellHeight - (ascent + descent + CTFontGetLeading(appKitFont))) / 2 + descent
       let offset = CGPoint(x: xOffset, y: yOffset)
 
       // Walked as a CFArray rather than bridged with `as! [CTRun]`, which
