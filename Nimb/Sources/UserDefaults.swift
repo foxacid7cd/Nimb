@@ -84,6 +84,17 @@ extension UserDefaults {
     }
   }
 
+  /// Lines or columns scrolled per cell of trackpad travel.
+  var scrollSpeed: Double {
+    get {
+      let value = double(forKey: "scrollSpeed")
+      return value > 0 ? value : 1
+    }
+    set {
+      set(newValue, forKey: "scrollSpeed")
+    }
+  }
+
   var keepsNeovimRunningWhenWindowCloses: Bool {
     get {
       object(forKey: "keepsNeovimRunningWhenWindowCloses") as? Bool ?? true

@@ -39,6 +39,12 @@ final class SettingsModel {
     }
   }
 
+  var scrollSpeed = UserDefaults.standard.scrollSpeed {
+    didSet {
+      UserDefaults.standard.scrollSpeed = scrollSpeed
+    }
+  }
+
   var keepsNeovimRunningWhenWindowCloses = UserDefaults.standard.keepsNeovimRunningWhenWindowCloses {
     didSet {
       UserDefaults.standard.keepsNeovimRunningWhenWindowCloses = keepsNeovimRunningWhenWindowCloses

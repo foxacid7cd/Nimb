@@ -36,12 +36,6 @@ public class GridView: NSView, CALayerDelegate, Rendering {
   /// genuinely diagonal one stays unpinned.
   private static let scrollAxisLockRatio = 2.0
 
-  /// Lines of content per cell of finger travel. Tuned by feel.
-  private static let scrollLinesPerCell = 2.0
-
-  /// Columns of content per cell of finger travel. One to one, as before.
-  private static let scrollColumnsPerCell = 1.0
-
   /// Set by a key press or click, so the momentum of the gesture before it
   /// stops instead of scrolling on, as in native scroll views.
   private static var isMomentumCancelled = false
@@ -232,8 +226,10 @@ public class GridView: NSView, CALayerDelegate, Rendering {
 
     // One wheel event per gesture step, distance carried by `mousescroll`: a
     // redraw costs Neovim the same whatever the distance.
-    let linePoints = state.font.cellHeight / Self.scrollLinesPerCell
-    let columnPoints = state.font.cellWidth / Self.scrollColumnsPerCell
+    // At 1, text follows the finger, as native scrolling does.
+    let speed = UserDefaults.standard.scrollSpeed
+    let linePoints = state.font.cellHeight / speed
+    let columnPoints = state.font.cellWidth / speed
 
     if event.phase == .began || event.phase == .mayBegin {
       Self.isMomentumCancelled = false
