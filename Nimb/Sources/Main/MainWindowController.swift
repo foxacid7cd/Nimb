@@ -18,6 +18,9 @@ public class MainWindowController: NSWindowController, Rendering {
 
   public var renderContext: RenderContext! = nil
 
+  var onBecameKey: (() -> Void)? = nil
+  var onCloseRequested: (() -> Void)? = nil
+
   private let store: Store
   private let customWindow = CustomWindow(
     contentRect: .init(),
@@ -40,11 +43,14 @@ public class MainWindowController: NSWindowController, Rendering {
     )
     customWindow.contentViewController = viewController
     customWindow.titlebarAppearsTransparent = true
+    // Named for the Window menu and Mission Control, not drawn over the grid.
+    customWindow.titleVisibility = .hidden
     customWindow.title = ""
     customWindow.isMovable = false
     customWindow.isOpaque = true
     customWindow.backgroundColor = .windowBackgroundColor
     customWindow.allowsConcurrentViewDrawing = true
+    customWindow.isReleasedWhenClosed = false
     super.init(window: customWindow)
 
     customWindow.delegate = self
@@ -75,6 +81,10 @@ public class MainWindowController: NSWindowController, Rendering {
       }
     }
 
+    if updates.isTitleUpdated {
+      customWindow.title = state.title ?? ""
+    }
+
     if updates.isDocumentUpdated, let url = state.documentURL {
       NSDocumentController.shared.noteNewRecentDocumentURL(url)
     }
@@ -87,7 +97,7 @@ public class MainWindowController: NSWindowController, Rendering {
     }
   }
 
-  public func showInitialWindow(outerGridSize: IntegerSize, font: Font) {
+  public func showInitialWindow(outerGridSize: IntegerSize, font: Font, cascadingFrom previousWindow: NSWindow?) {
     guard !isWindowInitiallyShown else {
       return
     }
@@ -108,6 +118,10 @@ public class MainWindowController: NSWindowController, Rendering {
     }
 
     customWindow.setContentSize(contentSize)
+    if let previousWindow {
+      let previousTopLeft = NSPoint(x: previousWindow.frame.minX, y: previousWindow.frame.maxY)
+      customWindow.setFrameTopLeftPoint(customWindow.cascadeTopLeft(from: previousTopLeft))
+    }
     isWindowInitiallyShown = true
     customWindow.makeMain()
     customWindow.makeKeyAndOrderFront(nil)
@@ -149,20 +163,16 @@ public class MainWindowController: NSWindowController, Rendering {
 }
 
 extension MainWindowController: NSWindowDelegate {
-  /// The only window: closing it either hides it with Neovim still running, or
-  /// quits, which asks Neovim first.
+  /// Closed by the session once its Neovim exits, never directly.
   public func windowShouldClose(_: NSWindow) -> Bool {
-    if UserDefaults.standard.keepsNeovimRunningWhenWindowCloses {
-      customWindow.orderOut(nil)
-    } else {
-      NSApplication.shared.terminate(nil)
-    }
+    onCloseRequested?()
     return false
   }
 
   public func windowDidBecomeKey(_: Notification) {
     customWindow.makeFirstResponder(viewController.gridsView)
     store.dispatch(Actions.SetWindowKey(value: true))
+    onBecameKey?()
   }
 
   public func windowDidResignKey(_: Notification) {
@@ -175,7 +185,7 @@ extension MainWindowController: NSWindowDelegate {
     guard !UserDefaults.standard.rendersWhileHidden else {
       return
     }
-    GridSceneBuildQueue.shared.setPaused(!customWindow.occlusionState.contains(.visible))
+    viewController.gridsView.sceneBuildQueue.setPaused(!customWindow.occlusionState.contains(.visible))
   }
 
   public func windowDidResize(_: Notification) {

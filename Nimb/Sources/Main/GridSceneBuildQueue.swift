@@ -8,8 +8,8 @@ import NimbCore
 import NimbState
 import Synchronization
 
-/// Turns grid snapshots into Metal frames away from the main actor. One drain
-/// task for all grids, so delivery stays ordered and the atlas sees one thread.
+/// Turns a window's grid snapshots into Metal frames away from the main actor.
+/// One drain task for its grids, so delivery stays ordered.
 final nonisolated class GridSceneBuildQueue: Sendable {
   /// Unchecked because it carries a CALayer and a builder, both reached only
   /// from the drain task. `bounds`/`scale` are captured at submit time.
@@ -39,13 +39,10 @@ final nonisolated class GridSceneBuildQueue: Sendable {
     var nextSequence = 1
   }
 
-  static let shared = GridSceneBuildQueue()
+  /// Every window's builds share the glyph atlas, so they all take turns.
+  private static let buildLock = Mutex(())
 
   private let storage = Mutex(Storage())
-  /// Builds share the glyph atlas, so the drain and buildNow take turns.
-  private let buildLock = Mutex(())
-
-  private init() { }
 
   @MainActor
   func submit(
@@ -135,7 +132,7 @@ final nonisolated class GridSceneBuildQueue: Sendable {
       defer { state.nextSequence += 1 }
       return state.nextSequence
     }
-    let metalFrame = buildLock.withLock { _ in
+    let metalFrame = Self.buildLock.withLock { _ in
       builder.makeFrame(gridID: gridID, snapshot: snapshot, updates: updates, bounds: bounds, scale: scale)
     }
     return .init(
@@ -161,7 +158,7 @@ final nonisolated class GridSceneBuildQueue: Sendable {
         guard let request = storage.withLock({ $0.requests.removeValue(forKey: gridID) }) else {
           return nil
         }
-        let frame = buildLock.withLock { _ in
+        let frame = Self.buildLock.withLock { _ in
           request.builder.makeFrame(
             gridID: request.gridID,
             snapshot: request.snapshot,

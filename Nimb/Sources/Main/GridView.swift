@@ -6,6 +6,13 @@ import NimbNeovim
 import NimbState
 
 public class GridView: NSView, CALayerDelegate, Rendering {
+  /// Mirrors what `mousescroll` was last set to, so it is pushed only on
+  /// change. Shared by the window's grids, since the option is global.
+  final class MouseScrollOption {
+    /// nil until Nimb has set it, and again for a new server.
+    var applied: (lines: Int, columns: Int)? = nil
+  }
+
   /// Which way the current gesture has committed to, if it has. Pinning to one
   /// axis keeps a crooked swipe from drifting sideways as it accumulates.
   private enum ScrollAxis {
@@ -35,10 +42,6 @@ public class GridView: NSView, CALayerDelegate, Rendering {
   /// Columns of content per cell of finger travel. One to one, as before.
   private static let scrollColumnsPerCell = 1.0
 
-  /// Mirrors what `mousescroll` was last set to, so it is pushed only on
-  /// change. Shared, since the option is global; nil until Nimb has set it.
-  private static var appliedMouseScroll: (lines: Int, columns: Int)? = nil
-
   /// Set by a key press or click, so the momentum of the gesture before it
   /// stops instead of scrolling on, as in native scroll views.
   private static var isMomentumCancelled = false
@@ -57,6 +60,8 @@ public class GridView: NSView, CALayerDelegate, Rendering {
 
   private let store: Store
   private let surface: GridsSurfaceLayer
+  private let sceneBuildQueue: GridSceneBuildQueue
+  private let mouseScrollOption: MouseScrollOption
   private var backingScale: CGFloat = 1
   private let coreGraphicsLayer: GridCoreGraphicsLayer
   private let scrollbar: GridScrollbar
@@ -149,10 +154,19 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     fatalError("init(coder:) has not been implemented")
   }
 
-  init(frame frameRect: NSRect, store: Store, gridID: Grid.ID, surface: GridsSurfaceLayer) {
+  init(
+    frame frameRect: NSRect,
+    store: Store,
+    gridID: Grid.ID,
+    surface: GridsSurfaceLayer,
+    sceneBuildQueue: GridSceneBuildQueue,
+    mouseScrollOption: MouseScrollOption,
+  ) {
     self.store = store
     self.gridID = gridID
     self.surface = surface
+    self.sceneBuildQueue = sceneBuildQueue
+    self.mouseScrollOption = mouseScrollOption
     metalSceneBuilder = GridMetalRenderer.shared.map(GridMetalSceneBuilder.init(renderer:))
     coreGraphicsLayer = .init(gridID: gridID)
     scrollbar = .init { windowID, topLine in
@@ -301,8 +315,8 @@ public class GridView: NSView, CALayerDelegate, Rendering {
 
     let verticalDistance = max(abs(linesToScroll), 1)
     let horizontalDistance = max(abs(columnsToScroll), 1)
-    if Self.appliedMouseScroll.map({ $0 != (verticalDistance, horizontalDistance) }) ?? true {
-      Self.appliedMouseScroll = (verticalDistance, horizontalDistance)
+    if mouseScrollOption.applied.map({ $0 != (verticalDistance, horizontalDistance) }) ?? true {
+      mouseScrollOption.applied = (verticalDistance, horizontalDistance)
       calls.append(APIFunctions.NvimSetOptionValue(
         name: "mousescroll",
         value: .string("ver:\(verticalDistance),hor:\(horizontalDistance)"),
@@ -336,11 +350,6 @@ public class GridView: NSView, CALayerDelegate, Rendering {
 
   static func cancelMomentumScroll() {
     isMomentumCancelled = true
-  }
-
-  /// A new server starts from its own `mousescroll`.
-  static func resetAppliedMouseScroll() {
-    appliedMouseScroll = nil
   }
 
   /// Set by GridsView from the state. The view stays hidden until it has also
@@ -422,7 +431,7 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     }
 
     if isLayoutChange {
-      surface.update(gridID: gridID, renderInput: GridSceneBuildQueue.shared.buildNow(
+      surface.update(gridID: gridID, renderInput: sceneBuildQueue.buildNow(
         gridID: gridID,
         builder: metalSceneBuilder,
         snapshot: renderInput.snapshot,
@@ -435,7 +444,7 @@ public class GridView: NSView, CALayerDelegate, Rendering {
       return
     }
 
-    GridSceneBuildQueue.shared.submit(
+    sceneBuildQueue.submit(
       gridID: gridID,
       target: surface,
       builder: metalSceneBuilder,

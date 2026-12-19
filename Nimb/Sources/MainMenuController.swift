@@ -12,7 +12,9 @@ final class MainMenuController: NSObject, Rendering {
 
   var settingsClicked: (@MainActor () -> Void)? = nil
 
-  private let store: Store
+  /// The active window's, set by the app delegate as windows take turns.
+  var store: Store! = nil
+
   private let settingsMenuItem = NSMenuItem(
     title: "Settings...",
     action: #selector(handleSettings),
@@ -88,8 +90,7 @@ final class MainMenuController: NSObject, Rendering {
     state.workingDirectory.map { URL(filePath: $0, directoryHint: .isDirectory) }
   }
 
-  init(store: Store) {
-    self.store = store
+  override init() {
     super.init()
 
     let appMenu = NSMenu()
@@ -124,6 +125,13 @@ final class MainMenuController: NSObject, Rendering {
     appMenu.addItem(quitMenuItem)
 
     let fileMenu = NSMenu(title: "File")
+    // Command-Shift-N, so Command-N still reaches Neovim as <D-n>.
+    fileMenu.addItem(
+      withTitle: "New Window",
+      action: #selector(AppDelegate.newWindow(_:)),
+      keyEquivalent: "n",
+    ).keyEquivalentModifierMask = [.shift, .command]
+    fileMenu.addItem(.separator())
     openMenuItem.target = self
     fileMenu.addItem(openMenuItem)
     openFolderMenuItem.target = self
@@ -321,7 +329,7 @@ final class MainMenuController: NSObject, Rendering {
   }
 
   @objc private func handleQuit() {
-    store.api.nimbFast(method: "quit_all")
+    NSApplication.shared.terminate(nil)
   }
 
   @objc private func handleIncreaseFontSize() {

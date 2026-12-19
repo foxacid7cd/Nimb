@@ -91,9 +91,12 @@ public class GridsView: NSView, Rendering {
 
   var onOuterGridFirstFramePresented: (() -> Void)? = nil
 
+  let sceneBuildQueue = GridSceneBuildQueue()
+
   private var store: Store
   private var arrangedGridViews = [Grid.ID: GridView]()
   private let surfaceView = GridsSurfaceView()
+  private let mouseScrollOption = GridView.MouseScrollOption()
   private let messageSeparatorView = MessageSeparatorView()
   private var leftMouseInteraction: LeftMouseInteraction? = nil
   private var scrollbarHoverTarget: GridView? = nil
@@ -401,7 +404,8 @@ public class GridsView: NSView, Rendering {
 
   public func render() {
     if updates.destroyedGridIDs.contains(Grid.OuterID) {
-      GridView.resetAppliedMouseScroll()
+      // A new server starts from its own `mousescroll`.
+      mouseScrollOption.applied = nil
     }
     for gridID in updates.destroyedGridIDs {
       let view = arrangedGridView(forGridWithID: gridID)
@@ -535,6 +539,8 @@ public class GridsView: NSView, Rendering {
         store: store,
         gridID: id,
         surface: surfaceView.surfaceLayer,
+        sceneBuildQueue: sceneBuildQueue,
+        mouseScrollOption: mouseScrollOption,
       )
       if id == Grid.OuterID {
         view.onFirstFramePresented = { [weak self] in
