@@ -148,8 +148,10 @@ enum KeyboardLayout {
       return nil
     }
     let string = String(utf16CodeUnits: characters, count: length)
+    // One code point: 'langmap' pairs single characters, so a letter with a
+    // combining mark would shift every pair after it.
     guard
-      string.count == 1,
+      string.unicodeScalars.count == 1,
       let scalar = string.unicodeScalars.first,
       scalar.value > 0x20, scalar.value != 0x7F,
       !(0xF700 ... 0xF8FF).contains(scalar.value)
