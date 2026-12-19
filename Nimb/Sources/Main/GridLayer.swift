@@ -118,6 +118,25 @@ public nonisolated class GridLayer: CAMetalLayer {
     }
   }
 
+  /// When this layer's last frame reached the screen.
+  private final class PresentClock: Sendable {
+    /// Longer gaps mean the grid stopped changing, not that a frame was late.
+    private static let continuityLimit: CFTimeInterval = 0.25
+
+    private let lastPresentedTime = Mutex<CFTimeInterval>(0)
+
+    func record(presentedTime: CFTimeInterval) {
+      let previous = lastPresentedTime.withLock { value in
+        defer { value = presentedTime }
+        return value
+      }
+      let interval = presentedTime - previous
+      if previous > 0, interval > 0, interval < Self.continuityLimit {
+        renderStats.recordPresentInterval(seconds: interval)
+      }
+    }
+  }
+
   private final class FirstFrameState: Sendable {
     private let value = Mutex((generation: 0, hasSignalled: false))
 
@@ -165,6 +184,7 @@ public nonisolated class GridLayer: CAMetalLayer {
   private nonisolated let isolatedRenderInput = Mutex<GridRenderInput?>(nil)
   private var metalBufferCache: MetalBufferCache? = nil
   private let firstFrameState = FirstFrameState()
+  private let presentClock = PresentClock()
   private let presentation = Mutex(Presentation())
   /// nextDrawable() blocks until the compositor frees a drawable, which paces
   /// presentation without holding up the main thread.
@@ -533,11 +553,21 @@ public nonisolated class GridLayer: CAMetalLayer {
         onFirstFrameReady()
       }
     }
-    if let redrawReceivedAt, renderStats.isEnabled {
+    if renderStats.isEnabled {
+      let presentClock = presentClock
+      let submittedAt = CACurrentMediaTime()
       drawable.addPresentedHandler { drawable in
-        let latency = drawable.presentedTime - redrawReceivedAt
-        if latency > 0 {
-          renderStats.recordPresentationLatency(seconds: latency)
+        let presentedTime = drawable.presentedTime
+        guard presentedTime > 0 else {
+          renderStats.count(.droppedMetalFrames)
+          return
+        }
+        presentClock.record(presentedTime: presentedTime)
+        if let redrawReceivedAt, presentedTime > redrawReceivedAt {
+          renderStats.recordPresentationLatency(
+            seconds: presentedTime - redrawReceivedAt,
+            submittedAfter: submittedAt - redrawReceivedAt,
+          )
         }
       }
     }

@@ -83,6 +83,8 @@ public enum RenderCounter: Int, CaseIterable, Sendable {
   case atlasStagingBuffersReused
   case presentedMetalFrames
   case coalescedMetalFrames
+  /// Drawables the compositor never showed, since a newer one replaced them.
+  case droppedMetalFrames
   /// Frames carrying isAppearanceUpdated, which forces every grid to rebuild.
   /// Approaching one per frame means no per-grid skipping can fire.
   case appearanceUpdatedFrames
@@ -110,6 +112,7 @@ public enum RenderCounter: Int, CaseIterable, Sendable {
     case .atlasStagingBuffersReused: "atlas-buffers-reused"
     case .presentedMetalFrames: "metal-presented"
     case .coalescedMetalFrames: "metal-coalesced"
+    case .droppedMetalFrames: "metal-dropped"
     case .appearanceUpdatedFrames: "appearance"
     }
   }
@@ -128,6 +131,8 @@ public final class RenderStats: Sendable {
     var isEnabled = false
     var frameCount = 0
     var presentationLatencies = [Double]()
+    var presentIntervals = [Double]()
+    var submitLatencies = [Double]()
     var buckets = [Bucket](repeating: .init(), count: RenderStage.allCases.count)
     var counters = [Int](repeating: 0, count: RenderCounter.allCases.count)
   }
@@ -153,6 +158,10 @@ public final class RenderStats: Sendable {
   }
 
   public init() { }
+
+  private static func percentile(_ percent: Int, of sorted: [Double]) -> Double {
+    sorted[max(0, (percent * sorted.count + 99) / 100 - 1)]
+  }
 
   public func record(_ stage: RenderStage, _ duration: Duration) {
     let components = duration.components
@@ -181,10 +190,23 @@ public final class RenderStats: Sendable {
     }
   }
 
-  public func recordPresentationLatency(seconds: Double) {
+  /// From a redraw arriving to its frame on screen, and to the app handing that
+  /// frame to the compositor, which splits the app's share from the display's.
+  public func recordPresentationLatency(seconds: Double, submittedAfter submitSeconds: Double) {
     storage.withLock { state in
       if state.isEnabled {
         state.presentationLatencies.append(seconds)
+        state.submitLatencies.append(submitSeconds)
+      }
+    }
+  }
+
+  /// Time between two frames of one grid reaching the screen while it keeps
+  /// changing, which shows uneven pacing that latency alone hides.
+  public func recordPresentInterval(seconds: Double) {
+    storage.withLock { state in
+      if state.isEnabled {
+        state.presentIntervals.append(seconds)
       }
     }
   }
@@ -232,25 +254,45 @@ public final class RenderStats: Sendable {
         .joined(separator: "/")
 
       let latencies = state.presentationLatencies.sorted()
-      let latencySummary: String
-      if latencies.isEmpty {
-        latencySummary = "flush-to-present -"
-      } else {
-        let index = (95 * latencies.count + 99) / 100 - 1
-        latencySummary = String(
-          format: "flush-to-present p50 %.2fms p95 %.2fms (n=%d)",
-          latencies[latencies.count / 2] * 1000, latencies[index] * 1000, latencies.count,
-        )
-      }
+      let submits = state.submitLatencies.sorted()
+      let latencySummary: String =
+        if latencies.isEmpty {
+          "flush-to-present -"
+        } else {
+          String(
+            format: "flush-to-present p5 %.2fms p50 %.2fms p95 %.2fms, submitted p50 %.2fms p95 %.2fms (n=%d)",
+            Self.percentile(5, of: latencies) * 1000,
+            Self.percentile(50, of: latencies) * 1000,
+            Self.percentile(95, of: latencies) * 1000,
+            Self.percentile(50, of: submits) * 1000,
+            Self.percentile(95, of: submits) * 1000,
+            latencies.count,
+          )
+        }
+      let intervals = state.presentIntervals.sorted()
+      let intervalSummary: String =
+        if intervals.isEmpty {
+          "present-interval -"
+        } else {
+          String(
+            format: "present-interval p50 %.2fms p95 %.2fms max %.2fms (n=%d)",
+            Self.percentile(50, of: intervals) * 1000,
+            Self.percentile(95, of: intervals) * 1000,
+            intervals[intervals.count - 1] * 1000,
+            intervals.count,
+          )
+        }
 
       state.frameCount = 0
       state.presentationLatencies.removeAll(keepingCapacity: true)
+      state.presentIntervals.removeAll(keepingCapacity: true)
+      state.submitLatencies.removeAll(keepingCapacity: true)
       state.buckets = .init(
         repeating: .init(),
         count: RenderStage.allCases.count,
       )
       state.counters = .init(repeating: 0, count: RenderCounter.allCases.count)
-      return "frame stats over \(frameCount) frames (mean/peak per call, calls per frame): \(description)  |  \(latencySummary)  |  counts/frame \(counters)"
+      return "frame stats over \(frameCount) frames (mean/peak per call, calls per frame): \(description)  |  \(latencySummary)  |  \(intervalSummary)  |  counts/frame \(counters)"
     }
 
     if let summary {
