@@ -174,6 +174,12 @@ let project = Project(
           basedOnDependencyAnalysis: false,
           shellPath: "/bin/zsh",
         ),
+        .post(
+          path: "Scripts/reseal-app-signature.sh",
+          name: "Reseal App Signature",
+          basedOnDependencyAnalysis: false,
+          shellPath: "/bin/zsh",
+        ),
       ],
       dependencies: [
         .target(name: "NimbState"),
