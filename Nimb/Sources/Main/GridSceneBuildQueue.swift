@@ -15,7 +15,7 @@ final nonisolated class GridSceneBuildQueue: Sendable {
   /// from the drain task. `bounds`/`scale` are captured at submit time.
   private struct Request: @unchecked Sendable {
     let gridID: Grid.ID
-    let target: GridLayer
+    let target: GridsSurfaceLayer
     let builder: GridMetalSceneBuilder
     let snapshot: GridDrawSnapshot
     var updates: State.Updates
@@ -50,7 +50,7 @@ final nonisolated class GridSceneBuildQueue: Sendable {
   @MainActor
   func submit(
     gridID: Grid.ID,
-    target: GridLayer,
+    target: GridsSurfaceLayer,
     builder: GridMetalSceneBuilder,
     snapshot: GridDrawSnapshot,
     updates: State.Updates,
@@ -176,6 +176,7 @@ final nonisolated class GridSceneBuildQueue: Sendable {
       await MainActor.run {
         for (request, metalFrame) in frames {
           request.target.update(
+            gridID: request.gridID,
             renderInput: .init(
               snapshot: request.snapshot,
               updates: request.updates,
@@ -184,8 +185,9 @@ final nonisolated class GridSceneBuildQueue: Sendable {
               sequence: request.sequence,
             ),
           )
-          request.target.render()
         }
+        // Every grid draws into the one surface, so one present covers the batch.
+        frames.first?.0.target.render()
       }
     }
   }

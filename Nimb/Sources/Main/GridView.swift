@@ -42,8 +42,7 @@ public class GridView: NSView, CALayerDelegate, Rendering {
 
   override public var frame: NSRect {
     didSet {
-      gridLayer.frame = bounds
-      gridLayer.updateDrawableSize(presenting: false)
+      surface.setGrid(gridID, frame: frame)
       coreGraphicsLayer.frame = bounds
     }
   }
@@ -54,7 +53,8 @@ public class GridView: NSView, CALayerDelegate, Rendering {
   var onFirstFramePresented: (() -> Void)? = nil
 
   private let store: Store
-  private let gridLayer: GridLayer
+  private let surface: GridsSurfaceLayer
+  private var backingScale: CGFloat = 1
   private let coreGraphicsLayer: GridCoreGraphicsLayer
   private let scrollbar: GridScrollbar
   /// nil until the first render, so the first pass always applies visibility.
@@ -66,8 +66,8 @@ public class GridView: NSView, CALayerDelegate, Rendering {
   /// What the state says about this grid's visibility, kept apart from
   /// whether the view has anything to show yet.
   private var isHiddenByState = false
-  /// Whether the Metal layer has a frame to draw yet. A new grid is composited
-  /// before its first drawable exists, which shows as a hole.
+  /// Whether the surface has drawn this grid yet. Until then the view stays
+  /// hidden, so its scrollbar and hit testing wait for its first frame.
   private var hasPresentedFrame = false
 
   private var scrollAxis: ScrollAxis = .undecided
@@ -141,11 +141,16 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     )
   }
 
-  public init(frame frameRect: NSRect, store: Store, gridID: Grid.ID) {
+  @available(*, unavailable)
+  public required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  init(frame frameRect: NSRect, store: Store, gridID: Grid.ID, surface: GridsSurfaceLayer) {
     self.store = store
     self.gridID = gridID
+    self.surface = surface
     metalSceneBuilder = GridMetalRenderer.shared.map(GridMetalSceneBuilder.init(renderer:))
-    gridLayer = .init(store: store, gridID: gridID)
     coreGraphicsLayer = .init(gridID: gridID)
     scrollbar = .init { windowID, topLine in
       store.api.scrollWindow(windowID, toTopLine: topLine)
@@ -159,16 +164,9 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     layer!.delegate = self
     layer!.masksToBounds = true
 
-    gridLayer.frame = bounds
-    gridLayer.updateDrawableSize()
-    gridLayer.delegate = self
-    gridLayer.onFirstFrameReady = { [weak self] in
-      self?.markPresented()
-    }
-    layer!.addSublayer(gridLayer)
+    surface.setGrid(gridID, frame: frameRect)
 
-    // Hidden until the first frame lands. Without this a new grid is on screen
-    // for at least one compositor pass with no drawable behind it.
+    // Hidden until the surface first draws the grid.
     isHidden = true
 
     coreGraphicsLayer.frame = bounds
@@ -177,11 +175,6 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     layer!.addSublayer(coreGraphicsLayer)
 
     layer!.addSublayer(scrollbar.layer)
-  }
-
-  @available(*, unavailable)
-  public required init?(coder: NSCoder) {
-    fatalError("init(coder:) has not been implemented")
   }
 
   override public func viewWillMove(toWindow newWindow: NSWindow?) {
@@ -205,7 +198,7 @@ public class GridView: NSView, CALayerDelegate, Rendering {
   }
 
   /// Backing scale can change without the view changing window. The Metal path
-  /// takes contentsScale as gospel for glyph rasterisation and drawable size.
+  /// takes contentsScale as gospel for glyph rasterisation.
   override public func viewDidChangeBackingProperties() {
     super.viewDidChangeBackingProperties()
 
@@ -346,7 +339,7 @@ public class GridView: NSView, CALayerDelegate, Rendering {
 
   public func resetPresentedFrame() {
     hasPresentedFrame = false
-    gridLayer.resetFirstFrame()
+    surface.resetFirstFrame(gridID: gridID)
     updateVisibility()
   }
 
@@ -356,18 +349,12 @@ public class GridView: NSView, CALayerDelegate, Rendering {
 
   public func render() {
     renderStats.count(.gridsVisited)
-    let isCoreGraphics = state.debug.isCoreGraphicsRenderingEnabled
-
-    // Kept in step with the editor background, so any moment the drawable does
-    // not cover shows the right colour instead of nothing.
-    if updates.isAppearanceUpdated || !hasPresentedFrame {
-      gridLayer.setBackground(state.appearance.defaultBackgroundColor)
-    }
+    let isCoreGraphics = state.debug.isCoreGraphicsRenderingEnabled || metalSceneBuilder == nil
     renderScrollbar()
 
-    // Only the Metal layer has nothing to show until it presents. The
-    // CoreGraphics layer would wait for a frame that never comes.
-    if isCoreGraphics || metalSceneBuilder == nil {
+    // Only the surface has nothing to show until it presents. The CoreGraphics
+    // layer would wait for a frame that never comes.
+    if isCoreGraphics {
       markPresented()
     }
 
@@ -376,16 +363,15 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     let didSwitchRenderingMode = renderingMode != isCoreGraphics
     if didSwitchRenderingMode {
       renderingMode = isCoreGraphics
-      // Each layer keeps what it last drew, so hide the outgoing one and make
-      // the incoming one repaint from scratch.
-      gridLayer.isHidden = isCoreGraphics
+      // Each keeps what it last drew, so drop the outgoing one and make the
+      // incoming one repaint from scratch.
       coreGraphicsLayer.isHidden = !isCoreGraphics
       updateMetalPresentation()
     }
 
     guard let renderInput = makeRenderInput() else {
       builtBounds = nil
-      gridLayer.update(renderInput: nil)
+      surface.update(gridID: gridID, renderInput: nil)
       coreGraphicsLayer.update(renderInput: nil)
       return
     }
@@ -418,33 +404,31 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     }
 
     guard let metalSceneBuilder else {
-      gridLayer.update(renderInput: renderInput)
-      gridLayer.render()
       return
     }
 
     if isLayoutChange {
-      gridLayer.update(renderInput: GridSceneBuildQueue.shared.buildNow(
+      surface.update(gridID: gridID, renderInput: GridSceneBuildQueue.shared.buildNow(
         gridID: gridID,
         builder: metalSceneBuilder,
         snapshot: renderInput.snapshot,
         updates: renderInput.updates,
         bounds: bounds,
-        scale: max(gridLayer.contentsScale, 1),
+        scale: backingScale,
         redrawReceivedAt: renderContext.redrawReceivedAt,
       ))
-      gridLayer.presentSynchronously()
+      surface.requestSynchronousPresent()
       return
     }
 
     GridSceneBuildQueue.shared.submit(
       gridID: gridID,
-      target: gridLayer,
+      target: surface,
       builder: metalSceneBuilder,
       snapshot: renderInput.snapshot,
       updates: renderInput.updates,
       bounds: bounds,
-      scale: max(gridLayer.contentsScale, 1),
+      scale: backingScale,
       redrawReceivedAt: renderContext.redrawReceivedAt,
     )
   }
@@ -541,6 +525,15 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     scrollbar.endInteraction()
   }
 
+  func markPresented() {
+    guard !hasPresentedFrame else {
+      return
+    }
+    hasPresentedFrame = true
+    updateVisibility()
+    onFirstFramePresented?()
+  }
+
   private func renderScrollbar() {
     scrollbar.render(
       geometry: scrollbarGeometry,
@@ -553,26 +546,16 @@ public class GridView: NSView, CALayerDelegate, Rendering {
   }
 
   private func updateMetalPresentation() {
-    gridLayer.setPresentationActive(window != nil && !isHiddenByState && renderingMode == false)
-  }
-
-  private func markPresented() {
-    guard !hasPresentedFrame else {
-      return
-    }
-    hasPresentedFrame = true
-    updateVisibility()
-    onFirstFramePresented?()
+    surface.setGrid(gridID, isActive: window != nil && !isHiddenByState && renderingMode == false)
   }
 
   private func apply(backingScale scale: CGFloat) {
-    guard gridLayer.contentsScale != scale else {
+    guard backingScale != scale else {
       return
     }
 
+    backingScale = scale
     layer!.contentsScale = scale
-    gridLayer.contentsScale = scale
-    gridLayer.updateDrawableSize()
     coreGraphicsLayer.contentsScale = scale
 
     // The atlas is keyed by scale, and a scale change produces no grid update

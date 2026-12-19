@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 // Explicitly nonisolated, so the app target's MainActor default does not reach
-// types driven from GridLayer's nonisolated CALayer overrides.
+// types driven from GridsSurfaceLayer's nonisolated CALayer overrides.
 
 import AppKit
 import CoreText

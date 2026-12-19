@@ -94,6 +94,7 @@ public class GridsView: NSView, Rendering {
 
   private var store: Store
   private var arrangedGridViews = [Grid.ID: GridView]()
+  private let surfaceView = GridsSurfaceView()
   private let messageSeparatorView = MessageSeparatorView()
   private var leftMouseInteraction: LeftMouseInteraction? = nil
   private var scrollbarHoverTarget: GridView? = nil
@@ -132,6 +133,10 @@ public class GridsView: NSView, Rendering {
     super.init(frame: .init())
 
     canDrawConcurrently = true
+    surfaceView.surfaceLayer.onFirstFrameReady = { [weak self] gridID in
+      self?.arrangedGridViews[gridID]?.markPresented()
+    }
+    addSubview(surfaceView)
     messageSeparatorView.isHidden = true
     messageSeparatorView.clipsToBounds = true
     addSubview(messageSeparatorView)
@@ -388,6 +393,11 @@ public class GridsView: NSView, Rendering {
     }
   }
 
+  override public func setFrameSize(_ newSize: NSSize) {
+    super.setFrameSize(newSize)
+    surfaceView.frame = bounds
+  }
+
   public func render() {
     if updates.destroyedGridIDs.contains(Grid.OuterID) {
       GridView.resetAppliedMouseScroll()
@@ -441,6 +451,7 @@ public class GridsView: NSView, Rendering {
 
       // walkingGridFrames yields back to front, so this is the stacking order.
       var orderedGridViews = [NSView]()
+      var orderedGridIDs = [Grid.ID]()
       messageSeparatorView.isHidden = true
 
       state.walkingGridFrames { id, frame, _ in
@@ -471,7 +482,9 @@ public class GridsView: NSView, Rendering {
           orderedGridViews.append(messageSeparatorView)
         }
         orderedGridViews.append(gridView)
+        orderedGridIDs.append(id)
       }
+      surfaceView.surfaceLayer.setOrder(orderedGridIDs)
 
       // Apply it. subviews[0] is the backmost view in AppKit, which matches
       // the order above. Anything walkingGridFrames did not visit — hidden or
@@ -479,9 +492,9 @@ public class GridsView: NSView, Rendering {
       let ordered = Set(orderedGridViews.map(ObjectIdentifier.init))
       let overlays: [NSView] = [linkUnderlineView, markedTextView]
       let unvisited = subviews.filter { view in
-        !overlays.contains(view) && !ordered.contains(ObjectIdentifier(view))
+        view !== surfaceView && !overlays.contains(view) && !ordered.contains(ObjectIdentifier(view))
       }
-      let newSubviews = unvisited + orderedGridViews + overlays
+      let newSubviews = [surfaceView] + unvisited + orderedGridViews + overlays
       if subviews != newSubviews {
         subviews = newSubviews
       }
@@ -491,8 +504,11 @@ public class GridsView: NSView, Rendering {
       updateMarkedTextView()
     }
 
+    if updates.isAppearanceUpdated {
+      surfaceView.surfaceLayer.setBackground(state.appearance.defaultBackgroundColor)
+    }
     renderChildren(arrangedGridViews.values.lazy.map(\.self))
-    GridLayer.commitSynchronousPresents()
+    surfaceView.surfaceLayer.flush()
 
     if updates.isMouseOnUpdated || updates.isBusyUpdated || !updatedLayoutGridIDs.isEmpty || hoveredLink != nil {
       updateMouseCursorUnderPointer()
@@ -517,6 +533,7 @@ public class GridsView: NSView, Rendering {
         frame: .init(x: 0, y: 0, width: 200, height: 200),
         store: store,
         gridID: id,
+        surface: surfaceView.surfaceLayer,
       )
       if id == Grid.OuterID {
         view.onFirstFramePresented = { [weak self] in

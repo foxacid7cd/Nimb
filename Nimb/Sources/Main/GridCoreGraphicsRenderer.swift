@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-// Nonisolated for the same reason GridLayer is: CALayer's drawing entry points
+// Nonisolated for the same reason GridsSurfaceLayer is: CALayer's drawing entry points
 // are nonisolated in the SDK.
 
 import AppKit

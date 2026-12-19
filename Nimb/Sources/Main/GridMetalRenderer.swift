@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 // Explicitly nonisolated, so the app target's MainActor default does not reach
-// types driven from GridLayer's nonisolated CALayer overrides.
+// types driven from GridsSurfaceLayer's nonisolated CALayer overrides.
 
 import AppKit
 import CoreText
@@ -35,6 +35,7 @@ final nonisolated class GridMetalRenderer: @unchecked Sendable {
 
   struct Uniforms {
     float2 viewportSize;
+    float2 origin;
   };
 
   struct QuadOut {
@@ -71,7 +72,7 @@ final nonisolated class GridMetalRenderer: @unchecked Sendable {
       instance.origin.x,
       instance.origin.y + rowOffsets[uint(instance.rowSlot)]
     );
-    float2 point = origin + corner * instance.size;
+    float2 point = uniforms.origin + origin + corner * instance.size;
     float2 ndc = float2(
       (point.x / uniforms.viewportSize.x) * 2.0 - 1.0,
       (point.y / uniforms.viewportSize.y) * 2.0 - 1.0
@@ -100,7 +101,7 @@ final nonisolated class GridMetalRenderer: @unchecked Sendable {
       instance.origin.x,
       instance.origin.y + rowOffsets[uint(instance.rowSlot)]
     );
-    float2 point = origin + corner * instance.size;
+    float2 point = uniforms.origin + origin + corner * instance.size;
     float2 ndc = float2(
       (point.x / uniforms.viewportSize.x) * 2.0 - 1.0,
       (point.y / uniforms.viewportSize.y) * 2.0 - 1.0
@@ -140,6 +141,8 @@ final nonisolated class GridMetalRenderer: @unchecked Sendable {
   let device: MTLDevice
   let commandQueue: MTLCommandQueue
   let quadPipelineState: MTLRenderPipelineState
+  /// Quads that replace what is below instead of blending over it.
+  let fillPipelineState: MTLRenderPipelineState
   let glyphPipelineState: MTLRenderPipelineState
   let glyphSamplerState: MTLSamplerState
 
@@ -183,6 +186,19 @@ final nonisolated class GridMetalRenderer: @unchecked Sendable {
       return nil
     }
 
+    let fillPipelineState: MTLRenderPipelineState
+    do {
+      fillPipelineState = try Self.makePipelineState(
+        device: device,
+        vertexFunction: quadVertex,
+        fragmentFunction: quadFragment,
+        isBlendingEnabled: false,
+      )
+    } catch {
+      logger.error("Metal fill pipeline creation failed: \(error.localizedDescription)")
+      return nil
+    }
+
     let glyphPipelineState: MTLRenderPipelineState
     do {
       glyphPipelineState = try Self.makePipelineState(
@@ -212,6 +228,7 @@ final nonisolated class GridMetalRenderer: @unchecked Sendable {
     self.device = device
     self.commandQueue = commandQueue
     self.quadPipelineState = quadPipelineState
+    self.fillPipelineState = fillPipelineState
     self.glyphPipelineState = glyphPipelineState
     self.glyphSamplerState = glyphSamplerState
   }
@@ -221,13 +238,14 @@ final nonisolated class GridMetalRenderer: @unchecked Sendable {
     vertexFunction: MTLFunction,
     fragmentFunction: MTLFunction,
     premultiplied: Bool = false,
+    isBlendingEnabled: Bool = true,
   ) throws
   -> MTLRenderPipelineState {
     let descriptor = MTLRenderPipelineDescriptor()
     descriptor.vertexFunction = vertexFunction
     descriptor.fragmentFunction = fragmentFunction
     descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
-    descriptor.colorAttachments[0].isBlendingEnabled = true
+    descriptor.colorAttachments[0].isBlendingEnabled = isBlendingEnabled
     descriptor.colorAttachments[0].rgbBlendOperation = .add
     descriptor.colorAttachments[0].alphaBlendOperation = .add
     descriptor.colorAttachments[0].sourceRGBBlendFactor = premultiplied ? .one : .sourceAlpha

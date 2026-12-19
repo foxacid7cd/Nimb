@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-import Algorithms
 import AppKit
-import Collections
-import CustomDump
 import Metal
 import NimbCore
 import NimbState
@@ -31,11 +28,68 @@ struct GridRenderInput: Sendable {
   var sequence = 0
 }
 
-/// Stays off the main actor: CALayer's initialisers and draw(in:) are
-/// nonisolated in the SDK, so an isolated subclass cannot override them.
-public nonisolated class GridLayer: CAMetalLayer {
+/// Hosts the one Metal layer every grid is drawn into, behind the grid views.
+final class GridsSurfaceView: NSView {
+  let surfaceLayer = GridsSurfaceLayer()
+
+  private var backingScale: CGFloat = 0
+
+  override init(frame frameRect: NSRect) {
+    super.init(frame: frameRect)
+    wantsLayer = true
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override func makeBackingLayer() -> CALayer {
+    surfaceLayer
+  }
+
+  override func hitTest(_: NSPoint) -> NSView? {
+    nil
+  }
+
+  override func setFrameSize(_ newSize: NSSize) {
+    super.setFrameSize(newSize)
+    surfaceLayer.updateDrawableSize(pointSize: newSize, scale: backingScale, presenting: false)
+  }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if let scale = window?.backingScaleFactor {
+      apply(backingScale: scale)
+    }
+    surfaceLayer.setActive(window != nil)
+  }
+
+  override func viewDidChangeBackingProperties() {
+    super.viewDidChangeBackingProperties()
+    if let scale = window?.backingScaleFactor {
+      apply(backingScale: scale)
+    }
+  }
+
+  private func apply(backingScale scale: CGFloat) {
+    guard backingScale != scale else {
+      return
+    }
+    backingScale = scale
+    surfaceLayer.contentsScale = scale
+    surfaceLayer.updateDrawableSize(pointSize: bounds.size, scale: scale)
+  }
+}
+
+/// Draws every visible grid into one drawable per frame, back to front, each
+/// clipped to its frame, so the window composites one surface however many
+/// grids changed. Stays off the main actor: CALayer's initialisers are
+/// nonisolated in the SDK.
+public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   private struct MetalUniforms {
     var viewportSize: SIMD2<Float>
+    var origin: SIMD2<Float>
   }
 
   /// One buffer per (kind, in-flight frame), so a frame cannot rewrite instance
@@ -118,9 +172,9 @@ public nonisolated class GridLayer: CAMetalLayer {
     }
   }
 
-  /// When this layer's last frame reached the screen.
+  /// When the surface's last frame reached the screen.
   private final class PresentClock: Sendable {
-    /// Longer gaps mean the grid stopped changing, not that a frame was late.
+    /// Longer gaps mean the grids stopped changing, not that a frame was late.
     private static let continuityLimit: CFTimeInterval = 0.25
 
     private let lastPresentedTime = Mutex<CFTimeInterval>(0)
@@ -137,35 +191,30 @@ public nonisolated class GridLayer: CAMetalLayer {
     }
   }
 
-  private final class FirstFrameState: Sendable {
-    private let value = Mutex((generation: 0, hasSignalled: false))
-
-    var generation: Int {
-      value.withLock(\.generation)
-    }
-
-    func reset() {
-      value.withLock { state in
-        state.generation += 1
-        state.hasSignalled = false
-      }
-    }
-
-    func shouldSignal(generation: Int) -> Bool {
-      value.withLock { state in
-        guard state.generation == generation, !state.hasSignalled else {
-          return false
-        }
-        state.hasSignalled = true
-        return true
-      }
-    }
+  private struct GridEntry {
+    var input: GridRenderInput? = nil
+    /// In the surface's points, origin at the bottom left.
+    var frame = CGRect.zero
+    var isActive = false
+    var firstFrameGeneration = 0
+    var hasSignalledFirstFrame = false
   }
 
-  private struct Presentation {
+  private struct State {
+    var grids = [Grid.ID: GridEntry]()
+    /// Back to front.
+    var order = [Grid.ID]()
     var isActive = false
     var hasPendingFrame = false
     var isPresenting = false
+    var redrawReceivedAt: CFTimeInterval? = nil
+  }
+
+  private struct DrawnGrid {
+    let id: Grid.ID
+    let metalFrame: GridPreparedMetalFrame
+    let frame: CGRect
+    let firstFrameGeneration: Int?
   }
 
   private static let metalRenderer = GridMetalRenderer.shared
@@ -174,40 +223,25 @@ public nonisolated class GridLayer: CAMetalLayer {
   /// and a frame of latency. Also the depth of the instance buffer ring.
   private static let maximumFramesInFlight = 2
 
-  @MainActor private static var hasUncommittedPresent = Set<ObjectIdentifier>()
+  /// Called once a grid's first frame has finished rendering.
+  nonisolated(unsafe) var onFirstFrameReady: (@MainActor @Sendable (Grid.ID) -> Void)? = nil
 
-  /// Called after this layer's first frame finishes rendering.
-  nonisolated(unsafe) var onFirstFrameReady: (@MainActor @Sendable () -> Void)? = nil
-
-  private let gridID: Grid.ID
-  private let store: Store
-  private nonisolated let isolatedRenderInput = Mutex<GridRenderInput?>(nil)
-  private var metalBufferCache: MetalBufferCache? = nil
-  private let firstFrameState = FirstFrameState()
+  private let state = Mutex(State())
+  /// Only touched while presenting, which the presentation queue serialises.
+  private nonisolated(unsafe) var bufferCaches = [Grid.ID: MetalBufferCache]()
   private let presentClock = PresentClock()
-  private let presentation = Mutex(Presentation())
+  @MainActor private var isSynchronousPresentRequested = false
   /// nextDrawable() blocks until the compositor frees a drawable, which paces
   /// presentation without holding up the main thread.
-  private let presentationQueue = DispatchQueue(label: "foxacid7cd.Nimb.GridLayer.presentation", qos: .userInteractive)
+  private let presentationQueue = DispatchQueue(label: "foxacid7cd.Nimb.GridsSurfaceLayer.presentation", qos: .userInteractive)
 
   override public init(layer: Any) {
-    let gridLayer = layer as! GridLayer
-    gridID = gridLayer.gridID
-    store = gridLayer.store
     super.init(layer: layer)
-
     configureMetalLayer()
   }
 
-  @MainActor
-  init(
-    store: Store,
-    gridID: Grid.ID,
-  ) {
-    self.store = store
-    self.gridID = gridID
+  override init() {
     super.init()
-
     configureMetalLayer()
 
     masksToBounds = true
@@ -215,7 +249,6 @@ public nonisolated class GridLayer: CAMetalLayer {
     // the top-left, where row 0 is, rather than being stretched to fit.
     contentsGravity = .topLeft
     drawsAsynchronously = true
-    needsDisplayOnBoundsChange = Self.metalRenderer == nil
   }
 
   @available(*, unavailable)
@@ -223,47 +256,72 @@ public nonisolated class GridLayer: CAMetalLayer {
     fatalError("init(coder:) has not been implemented")
   }
 
-  override public func draw(in ctx: CGContext) {
-    guard let snapshot = makeDrawSnapshot() else {
-      return
-    }
-
-    GridCoreGraphicsRenderer.draw(
-      snapshot: snapshot,
-      in: ctx,
-      clipRect: ctx.boundingBoxOfClipPath,
-    )
-  }
-
-  /// Commits what this pass presented together with the frame changes, so the
-  /// next pass starts a transaction of its own.
   @MainActor
-  static func commitSynchronousPresents() {
-    guard !hasUncommittedPresent.isEmpty else {
-      return
-    }
-    CATransaction.flush()
-    hasUncommittedPresent.removeAll()
-  }
-
-  @MainActor
-  func setPresentationActive(_ active: Bool) {
-    presentation.withLock { $0.isActive = active }
+  func setActive(_ active: Bool) {
+    state.withLock { $0.isActive = active }
     schedulePresentation()
   }
 
+  /// The setters below leave presenting to flush(), so a layout change shows
+  /// its new frames together with the scenes built for them.
+  @MainActor
+  func setGrid(_ gridID: Grid.ID, frame: CGRect) {
+    state.withLock { state in
+      guard state.grids[gridID, default: .init()].frame != frame else {
+        return
+      }
+      state.grids[gridID, default: .init()].frame = frame
+      state.hasPendingFrame = true
+    }
+  }
+
+  @MainActor
+  func setGrid(_ gridID: Grid.ID, isActive: Bool) {
+    state.withLock { state in
+      guard state.grids[gridID, default: .init()].isActive != isActive else {
+        return
+      }
+      state.grids[gridID, default: .init()].isActive = isActive
+      state.hasPendingFrame = true
+    }
+  }
+
+  @MainActor
+  func setOrder(_ order: [Grid.ID]) {
+    state.withLock { state in
+      guard state.order != order else {
+        return
+      }
+      state.order = order
+      state.hasPendingFrame = true
+    }
+  }
+
+  func resetFirstFrame(gridID: Grid.ID) {
+    state.withLock { state in
+      state.grids[gridID, default: .init()].firstFrameGeneration += 1
+      state.grids[gridID, default: .init()].hasSignalledFirstFrame = false
+    }
+  }
+
+  nonisolated func update(gridID: Grid.ID, renderInput: GridRenderInput?) {
+    state.withLock { state in
+      var entry = state.grids[gridID, default: .init()]
+      if let renderInput, let current = entry.input, renderInput.sequence != 0, renderInput.sequence < current.sequence {
+        return
+      }
+      entry.input = renderInput
+      state.grids[gridID] = entry
+      if let redrawReceivedAt = renderInput?.redrawReceivedAt {
+        state.redrawReceivedAt = min(state.redrawReceivedAt ?? redrawReceivedAt, redrawReceivedAt)
+      }
+    }
+  }
+
+  /// Presents the latest frames on the presentation queue.
   @MainActor
   func render() {
-    guard let input = currentRenderInput() else {
-      return
-    }
-    guard input.metalFrame != nil else {
-      presentation.withLock { $0.hasPendingFrame = false }
-      setNeedsDisplay()
-      return
-    }
-
-    let isCoalesced = presentation.withLock { state in
+    let isCoalesced = state.withLock { state in
       defer { state.hasPendingFrame = true }
       return state.hasPendingFrame
     }
@@ -273,54 +331,31 @@ public nonisolated class GridLayer: CAMetalLayer {
     schedulePresentation()
   }
 
-  func resetFirstFrame() {
-    firstFrameState.reset()
-  }
-
-  nonisolated func update(renderInput: GridRenderInput?) {
-    isolatedRenderInput.withLock { current in
-      if let renderInput, let current, renderInput.sequence != 0, renderInput.sequence < current.sequence {
-        return
-      }
-      current = renderInput
-    }
-  }
-
-  /// A frame change leaves presenting to the render that follows it, which
-  /// does so in step with the change.
+  /// For frames that change the layout: the next flush() presents in the
+  /// transaction that moves and resizes the grid views.
   @MainActor
-  func updateDrawableSize(presenting: Bool = true) {
-    let scale = max(contentsScale, 1)
-    drawableSize = .init(
-      width: ceil(bounds.width * scale),
-      height: ceil(bounds.height * scale),
-    )
-    if presenting {
+  func requestSynchronousPresent() {
+    isSynchronousPresentRequested = true
+  }
+
+  /// Presents what this render pass changed: synchronously, in the Core
+  /// Animation transaction that moves and resizes the grid views, when a layout
+  /// change asked for it, so nothing stale shows between the two. Otherwise, or
+  /// when it cannot, on the queue.
+  @MainActor
+  func flush() {
+    guard isSynchronousPresentRequested else {
       schedulePresentation()
-    }
-  }
-
-  /// For frames that change the layout: presented in the Core Animation
-  /// transaction that moves and resizes the grids, so nothing stale shows
-  /// between the two. Falls back to the queue when it cannot.
-  @MainActor
-  func presentSynchronously() {
-    // A drawable presented this way stays unavailable until its transaction
-    // commits, so a second one before then would wait out nextDrawable()'s
-    // one-second timeout on this thread.
-    guard !Self.hasUncommittedPresent.contains(ObjectIdentifier(self)) else {
-      render()
       return
     }
-    presentation.withLock { $0.hasPendingFrame = false }
+    isSynchronousPresentRequested = false
+    state.withLock { $0.hasPendingFrame = false }
     presentationQueue.sync { }
     guard
-      presentation.withLock(\.isActive),
+      state.withLock(\.isActive),
       drawableSize.width > 0,
       drawableSize.height > 0,
       let renderer = Self.metalRenderer,
-      let input = currentRenderInput(),
-      let metalFrame = input.metalFrame,
       let drawable = nextDrawable()
     else {
       render()
@@ -328,20 +363,28 @@ public nonisolated class GridLayer: CAMetalLayer {
     }
 
     presentsWithTransaction = true
-    defer { presentsWithTransaction = false }
     let didRender = measuringRenderStage("display", .display) {
-      renderWithMetal(
-        metalFrame: metalFrame,
-        renderer: renderer,
-        drawable: drawable,
-        redrawReceivedAt: input.redrawReceivedAt,
-        waitsUntilScheduled: true,
-      )
+      renderWithMetal(renderer: renderer, drawable: drawable, waitsUntilScheduled: true)
     }
+    presentsWithTransaction = false
     if didRender {
       renderStats.count(.presentedMetalFrames)
-      Self.hasUncommittedPresent.insert(ObjectIdentifier(self))
+      CATransaction.flush()
     } else {
+      render()
+    }
+  }
+
+  /// A frame change leaves presenting to the render that follows it, which
+  /// does so in step with the change.
+  @MainActor
+  func updateDrawableSize(pointSize: CGSize, scale: CGFloat, presenting: Bool = true) {
+    let scale = max(scale, 1)
+    drawableSize = .init(
+      width: ceil(pointSize.width * scale),
+      height: ceil(pointSize.height * scale),
+    )
+    if presenting {
       render()
     }
   }
@@ -353,7 +396,7 @@ public nonisolated class GridLayer: CAMetalLayer {
   }
 
   private func schedulePresentation() {
-    let shouldStart = presentation.withLock { state in
+    let shouldStart = state.withLock { state in
       guard state.isActive, state.hasPendingFrame, !state.isPresenting else {
         return false
       }
@@ -370,10 +413,10 @@ public nonisolated class GridLayer: CAMetalLayer {
 
   /// Presents as soon as a scene is ready rather than on a display link, which
   /// added several frames of latency. Scenes arriving meanwhile collapse into
-  /// the latest one.
+  /// the latest ones.
   private func presentPendingFrames() {
     while
-      presentation.withLock({ state in
+      state.withLock({ state in
         guard state.isActive, state.hasPendingFrame else {
           state.isPresenting = false
           return false
@@ -385,9 +428,7 @@ public nonisolated class GridLayer: CAMetalLayer {
       guard
         drawableSize.width > 0,
         drawableSize.height > 0,
-        let renderer = Self.metalRenderer,
-        let input = currentRenderInput(),
-        let metalFrame = input.metalFrame
+        let renderer = Self.metalRenderer
       else {
         deferPresentation()
         return
@@ -397,12 +438,7 @@ public nonisolated class GridLayer: CAMetalLayer {
         guard let drawable = nextDrawable() else {
           return false
         }
-        return renderWithMetal(
-          metalFrame: metalFrame,
-          renderer: renderer,
-          drawable: drawable,
-          redrawReceivedAt: input.redrawReceivedAt,
-        )
+        return renderWithMetal(renderer: renderer, drawable: drawable)
       }
       guard didRender else {
         deferPresentation()
@@ -415,7 +451,7 @@ public nonisolated class GridLayer: CAMetalLayer {
   /// Keeps the frame for the next trigger, such as the resize a size mismatch
   /// implies, instead of retrying it in a loop.
   private func deferPresentation() {
-    presentation.withLock { state in
+    state.withLock { state in
       state.hasPendingFrame = true
       state.isPresenting = false
     }
@@ -438,19 +474,33 @@ public nonisolated class GridLayer: CAMetalLayer {
     isOpaque = false
   }
 
-  private func makeDrawSnapshot() -> GridDrawSnapshot? {
-    isolatedRenderInput.withLock { $0?.snapshot }
-  }
-
-  private func currentRenderInput() -> GridRenderInput? {
-    isolatedRenderInput.withLock { $0 }
+  /// The grids to draw, back to front, with the first frames this pass shows.
+  private func takeDrawnGrids() -> (grids: [DrawnGrid], redrawReceivedAt: CFTimeInterval?) {
+    state.withLock { state in
+      defer { state.redrawReceivedAt = nil }
+      let grids = state.order.compactMap { id -> DrawnGrid? in
+        guard
+          let entry = state.grids[id],
+          entry.isActive,
+          let metalFrame = entry.input?.metalFrame,
+          !entry.frame.isEmpty
+        else {
+          return nil
+        }
+        return .init(
+          id: id,
+          metalFrame: metalFrame,
+          frame: entry.frame,
+          firstFrameGeneration: entry.hasSignalledFirstFrame ? nil : entry.firstFrameGeneration,
+        )
+      }
+      return (grids, state.redrawReceivedAt)
+    }
   }
 
   private func renderWithMetal(
-    metalFrame: GridPreparedMetalFrame,
     renderer: GridMetalRenderer,
     drawable: CAMetalDrawable,
-    redrawReceivedAt: CFTimeInterval?,
     waitsUntilScheduled: Bool = false,
   )
   -> Bool {
@@ -462,11 +512,12 @@ public nonisolated class GridLayer: CAMetalLayer {
       return false
     }
 
+    let (grids, redrawReceivedAt) = takeDrawnGrids()
     let renderPassDescriptor = MTLRenderPassDescriptor()
     renderPassDescriptor.colorAttachments[0].texture = drawable.texture
     renderPassDescriptor.colorAttachments[0].loadAction = .clear
     renderPassDescriptor.colorAttachments[0].storeAction = .store
-    renderPassDescriptor.colorAttachments[0].clearColor = metalFrame.clearColor
+    renderPassDescriptor.colorAttachments[0].clearColor = grids.first?.metalFrame.clearColor ?? .init()
 
     guard let renderEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: renderPassDescriptor) else {
       return false
@@ -477,80 +528,29 @@ public nonisolated class GridLayer: CAMetalLayer {
     // the scene by the rounded-up fraction, and every glyph quad the scene
     // builder snapped to the pixel grid lands off it, blurred by the sampler.
     let scale = max(contentsScale, 1)
-    let uniforms = MetalUniforms(
-      viewportSize: .init(
-        Float(CGFloat(drawable.texture.width) / scale),
-        Float(CGFloat(drawable.texture.height) / scale),
-      ),
-    )
-    let bufferCache = prepareBufferCache(renderer: renderer)
-    bufferCache.advance()
-
-    // One float per row slot; the shader adds it to every instance carrying
-    // that slot, so a scrolled row keeps the instances it already had.
-    let rowOffsetsBuffer = bufferCache.buffer(
-      for: metalFrame.scene.rowOffsets,
-      kind: .rowOffsets,
-      revision: metalFrame.staticRevision,
-    )
-
-    encodeQuadInstances(
-      metalFrame.scene.backgroundQuads,
-      kind: .backgroundQuads,
-      uniforms: uniforms,
-      renderer: renderer,
-      bufferCache: bufferCache,
-      revision: metalFrame.staticRevision,
-      rowOffsetsBuffer: rowOffsetsBuffer,
-      encoder: renderEncoder,
-    )
-    encodeQuadInstances(
-      metalFrame.scene.decorationQuads,
-      kind: .decorationQuads,
-      uniforms: uniforms,
-      renderer: renderer,
-      bufferCache: bufferCache,
-      revision: metalFrame.staticRevision,
-      rowOffsetsBuffer: rowOffsetsBuffer,
-      encoder: renderEncoder,
-    )
-    encodeGlyphInstances(
-      metalFrame.scene.glyphs,
-      kind: .glyphs,
-      uniforms: uniforms,
-      renderer: renderer,
-      bufferCache: bufferCache,
-      revision: metalFrame.staticRevision,
-      rowOffsetsBuffer: rowOffsetsBuffer,
-      atlasTextures: metalFrame.atlasTextures,
-      encoder: renderEncoder,
-    )
-    encodeQuadInstances(metalFrame.scene.cursorQuads, kind: .cursorQuads, uniforms: uniforms, renderer: renderer, bufferCache: bufferCache, rowOffsetsBuffer: rowOffsetsBuffer, encoder: renderEncoder)
-    encodeGlyphInstances(
-      metalFrame.scene.cursorGlyphs,
-      kind: .cursorGlyphs,
-      uniforms: uniforms,
-      renderer: renderer,
-      bufferCache: bufferCache,
-      rowOffsetsBuffer: rowOffsetsBuffer,
-      atlasTextures: metalFrame.atlasTextures,
-      encoder: renderEncoder,
-    )
+    let width = drawable.texture.width
+    let height = drawable.texture.height
+    let viewportSize = SIMD2<Float>(Float(CGFloat(width) / scale), Float(CGFloat(height) / scale))
+    for grid in grids {
+      encode(
+        grid,
+        viewportSize: viewportSize,
+        scale: scale,
+        textureSize: (width, height),
+        renderer: renderer,
+        encoder: renderEncoder,
+      )
+    }
     renderEncoder.endEncoding()
 
-    let firstFrameState = firstFrameState
-    let generation = firstFrameState.generation
-    let onFirstFrameReady = onFirstFrameReady
-    commandBuffer.addCompletedHandler { buffer in
-      guard
-        buffer.status == .completed,
-        firstFrameState.shouldSignal(generation: generation),
-        let onFirstFrameReady
-      else {
-        return
-      }
-      Task { @MainActor in
-        onFirstFrameReady()
+    let firstFrames = grids.compactMap { grid in grid.firstFrameGeneration.map { (grid.id, $0) } }
+    if !firstFrames.isEmpty {
+      nonisolated(unsafe) let layer = self
+      commandBuffer.addCompletedHandler { buffer in
+        guard buffer.status == .completed else {
+          return
+        }
+        layer.signalFirstFrames(firstFrames)
       }
     }
     if renderStats.isEnabled {
@@ -581,16 +581,141 @@ public nonisolated class GridLayer: CAMetalLayer {
     return true
   }
 
-  private func prepareBufferCache(renderer: GridMetalRenderer) -> MetalBufferCache {
-    if let metalBufferCache {
-      return metalBufferCache
+  private func signalFirstFrames(_ firstFrames: [(Grid.ID, Int)]) {
+    let signalled = state.withLock { state in
+      firstFrames.compactMap { id, generation -> Grid.ID? in
+        guard
+          let entry = state.grids[id],
+          entry.firstFrameGeneration == generation,
+          !entry.hasSignalledFirstFrame
+        else {
+          return nil
+        }
+        state.grids[id]?.hasSignalledFirstFrame = true
+        return id
+      }
+    }
+    guard !signalled.isEmpty, let onFirstFrameReady else {
+      return
+    }
+    Task { @MainActor in
+      for id in signalled {
+        onFirstFrameReady(id)
+      }
+    }
+  }
+
+  /// Fills the grid's frame with its background, replacing whatever is below,
+  /// then draws its scene on top, clipped to the frame.
+  private func encode(
+    _ grid: DrawnGrid,
+    viewportSize: SIMD2<Float>,
+    scale: CGFloat,
+    textureSize: (width: Int, height: Int),
+    renderer: GridMetalRenderer,
+    encoder: MTLRenderCommandEncoder,
+  ) {
+    let minX = max(0, Int((grid.frame.minX * scale).rounded()))
+    let maxX = min(textureSize.width, Int((grid.frame.maxX * scale).rounded()))
+    let surfaceHeight = CGFloat(textureSize.height) / scale
+    let minY = max(0, Int(((surfaceHeight - grid.frame.maxY) * scale).rounded()))
+    let maxY = min(textureSize.height, Int(((surfaceHeight - grid.frame.minY) * scale).rounded()))
+    guard maxX > minX, maxY > minY else {
+      return
+    }
+    encoder.setScissorRect(.init(x: minX, y: minY, width: maxX - minX, height: maxY - minY))
+
+    let metalFrame = grid.metalFrame
+    let uniforms = MetalUniforms(
+      viewportSize: viewportSize,
+      origin: .init(Float(grid.frame.minX), Float(grid.frame.minY)),
+    )
+    let bufferCache = bufferCache(for: grid.id, renderer: renderer)
+    bufferCache.advance()
+
+    // One float per row slot; the shader adds it to every instance carrying
+    // that slot, so a scrolled row keeps the instances it already had.
+    guard let rowOffsetsBuffer = bufferCache.buffer(
+      for: metalFrame.scene.rowOffsets,
+      kind: .rowOffsets,
+      revision: metalFrame.staticRevision,
+    ) else {
+      return
     }
 
-    let bufferCache = MetalBufferCache(
-      device: renderer.device,
-      depth: Self.maximumFramesInFlight,
+    let clearColor = metalFrame.clearColor
+    var fill = GridMetalQuadInstance(
+      origin: .zero,
+      size: .init(Float(grid.frame.width), Float(grid.frame.height)),
+      color: .init(Float(clearColor.red), Float(clearColor.green), Float(clearColor.blue), Float(clearColor.alpha)),
+      rowSlot: 0,
     )
-    metalBufferCache = bufferCache
+    var fillUniforms = uniforms
+    encoder.setRenderPipelineState(renderer.fillPipelineState)
+    encoder.setVertexBytes(&fill, length: MemoryLayout<GridMetalQuadInstance>.stride, index: 0)
+    encoder.setVertexBytes(&fillUniforms, length: MemoryLayout<MetalUniforms>.stride, index: 1)
+    encoder.setVertexBuffer(rowOffsetsBuffer, offset: 0, index: 2)
+    encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+
+    encodeQuadInstances(
+      metalFrame.scene.backgroundQuads,
+      kind: .backgroundQuads,
+      uniforms: uniforms,
+      renderer: renderer,
+      bufferCache: bufferCache,
+      revision: metalFrame.staticRevision,
+      rowOffsetsBuffer: rowOffsetsBuffer,
+      encoder: encoder,
+    )
+    encodeQuadInstances(
+      metalFrame.scene.decorationQuads,
+      kind: .decorationQuads,
+      uniforms: uniforms,
+      renderer: renderer,
+      bufferCache: bufferCache,
+      revision: metalFrame.staticRevision,
+      rowOffsetsBuffer: rowOffsetsBuffer,
+      encoder: encoder,
+    )
+    encodeGlyphInstances(
+      metalFrame.scene.glyphs,
+      kind: .glyphs,
+      uniforms: uniforms,
+      renderer: renderer,
+      bufferCache: bufferCache,
+      revision: metalFrame.staticRevision,
+      rowOffsetsBuffer: rowOffsetsBuffer,
+      atlasTextures: metalFrame.atlasTextures,
+      encoder: encoder,
+    )
+    encodeQuadInstances(
+      metalFrame.scene.cursorQuads,
+      kind: .cursorQuads,
+      uniforms: uniforms,
+      renderer: renderer,
+      bufferCache: bufferCache,
+      rowOffsetsBuffer: rowOffsetsBuffer,
+      encoder: encoder,
+    )
+    encodeGlyphInstances(
+      metalFrame.scene.cursorGlyphs,
+      kind: .cursorGlyphs,
+      uniforms: uniforms,
+      renderer: renderer,
+      bufferCache: bufferCache,
+      rowOffsetsBuffer: rowOffsetsBuffer,
+      atlasTextures: metalFrame.atlasTextures,
+      encoder: encoder,
+    )
+  }
+
+  /// Per grid, so an unchanged grid's instance buffers stay uploaded.
+  private func bufferCache(for gridID: Grid.ID, renderer: GridMetalRenderer) -> MetalBufferCache {
+    if let bufferCache = bufferCaches[gridID] {
+      return bufferCache
+    }
+    let bufferCache = MetalBufferCache(device: renderer.device, depth: Self.maximumFramesInFlight)
+    bufferCaches[gridID] = bufferCache
     return bufferCache
   }
 
