@@ -161,13 +161,6 @@ public class GridsView: NSView, Rendering {
     fatalError("init(coder:) has not been implemented")
   }
 
-  override public func viewDidMoveToWindow() {
-    super.viewDidMoveToWindow()
-    if window != nil {
-      GridDisplayClock.shared.attach(to: self)
-    }
-  }
-
   /// Mouse events are handled here rather than by the grid views themselves.
   /// Reordering subviews drops AppKit's mouse-down view, so a drag started on
   /// a separator would be re-hit-tested onto whichever grid slid under the
@@ -499,6 +492,7 @@ public class GridsView: NSView, Rendering {
     }
 
     renderChildren(arrangedGridViews.values.lazy.map(\.self))
+    GridLayer.commitSynchronousPresents()
 
     if updates.isMouseOnUpdated || updates.isBusyUpdated || !updatedLayoutGridIDs.isEmpty || hoveredLink != nil {
       updateMouseCursorUnderPointer()

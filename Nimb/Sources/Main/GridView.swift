@@ -43,7 +43,7 @@ public class GridView: NSView, CALayerDelegate, Rendering {
   override public var frame: NSRect {
     didSet {
       gridLayer.frame = bounds
-      gridLayer.updatePixelSize(presenting: false)
+      gridLayer.updateDrawableSize(presenting: false)
       coreGraphicsLayer.frame = bounds
     }
   }
@@ -160,7 +160,7 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     layer!.masksToBounds = true
 
     gridLayer.frame = bounds
-    gridLayer.updatePixelSize()
+    gridLayer.updateDrawableSize()
     gridLayer.delegate = self
     gridLayer.onFirstFrameReady = { [weak self] in
       self?.markPresented()
@@ -168,7 +168,7 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     layer!.addSublayer(gridLayer)
 
     // Hidden until the first frame lands. Without this a new grid is on screen
-    // for at least one compositor pass with no frame behind it.
+    // for at least one compositor pass with no drawable behind it.
     isHidden = true
 
     coreGraphicsLayer.frame = bounds
@@ -358,7 +358,7 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     renderStats.count(.gridsVisited)
     let isCoreGraphics = state.debug.isCoreGraphicsRenderingEnabled
 
-    // Kept in step with the editor background, so any moment the frame does
+    // Kept in step with the editor background, so any moment the drawable does
     // not cover shows the right colour instead of nothing.
     if updates.isAppearanceUpdated || !hasPresentedFrame {
       gridLayer.setBackground(state.appearance.defaultBackgroundColor)
@@ -572,7 +572,7 @@ public class GridView: NSView, CALayerDelegate, Rendering {
 
     layer!.contentsScale = scale
     gridLayer.contentsScale = scale
-    gridLayer.updatePixelSize()
+    gridLayer.updateDrawableSize()
     coreGraphicsLayer.contentsScale = scale
 
     // The atlas is keyed by scale, and a scale change produces no grid update
