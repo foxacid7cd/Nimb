@@ -6,13 +6,6 @@ import NimbNeovim
 import NimbState
 
 public class GridView: NSView, CALayerDelegate, Rendering {
-  /// Mirrors what `mousescroll` was last set to, so it is pushed only on
-  /// change. Shared by the window's grids, since the option is global.
-  final class MouseScrollOption {
-    /// nil until Nimb has set it, and again for a new server.
-    var applied: (lines: Int, columns: Int)? = nil
-  }
-
   /// Which way the current gesture has committed to, if it has. Pinning to one
   /// axis keeps a crooked swipe from drifting sideways as it accumulates.
   private enum ScrollAxis {
@@ -23,10 +16,6 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     /// Deliberately diagonal, so neither axis is suppressed.
     case free
   }
-
-  /// Most lines or columns one wheel event may ask Neovim to scroll. The
-  /// remainder is dropped, so a hard flick cannot commit to a long redraw.
-  static let maxScrollStep = 15
 
   /// How far a gesture must travel before it is pinned to an axis, so the
   /// first event alone does not decide it.
@@ -55,7 +44,7 @@ public class GridView: NSView, CALayerDelegate, Rendering {
   private let store: Store
   private let surface: GridsSurfaceLayer
   private let sceneBuildQueue: GridSceneBuildQueue
-  private let mouseScrollOption: MouseScrollOption
+  private let scrollSender: ScrollSender
   private var backingScale: CGFloat = 1
   private let coreGraphicsLayer: GridCoreGraphicsLayer
   private let scrollbar: GridScrollbar
@@ -73,10 +62,12 @@ public class GridView: NSView, CALayerDelegate, Rendering {
   private var hasPresentedFrame = false
 
   private var scrollAxis: ScrollAxis = .undecided
-  private var xScrollingAccumulator: Double = 0
-  private var xScrollingReported: Double = 0
-  private var yScrollingAccumulator: Double = 0
-  private var yScrollingReported: Double = 0
+  /// Travel since the gesture began, for deciding its axis.
+  private var xScrollTravel: Double = 0
+  private var yScrollTravel: Double = 0
+  /// Travel not yet sent as a whole step, within half a step of zero.
+  private var xScrollRemainder: Double = 0
+  private var yScrollRemainder: Double = 0
 
   public var grid: Grid? {
     guard isRendered else {
@@ -154,13 +145,13 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     gridID: Grid.ID,
     surface: GridsSurfaceLayer,
     sceneBuildQueue: GridSceneBuildQueue,
-    mouseScrollOption: MouseScrollOption,
+    scrollSender: ScrollSender,
   ) {
     self.store = store
     self.gridID = gridID
     self.surface = surface
     self.sceneBuildQueue = sceneBuildQueue
-    self.mouseScrollOption = mouseScrollOption
+    self.scrollSender = scrollSender
     metalSceneBuilder = GridMetalRenderer.shared.map(GridMetalSceneBuilder.init(renderer:))
     coreGraphicsLayer = .init(gridID: gridID)
     scrollbar = .init { windowID, topLine in
@@ -224,9 +215,9 @@ public class GridView: NSView, CALayerDelegate, Rendering {
       return
     }
 
-    // One wheel event per gesture step, distance carried by `mousescroll`: a
-    // redraw costs Neovim the same whatever the distance.
-    // At 1, text follows the finger, as native scrolling does.
+    // One wheel event per step, distance carried by `mousescroll`: a redraw
+    // costs Neovim the same whatever the distance. At speed 1, text follows
+    // the finger, as native scrolling does.
     let speed = UserDefaults.standard.scrollSpeed
     let linePoints = state.font.cellHeight / speed
     let columnPoints = state.font.cellWidth / speed
@@ -240,29 +231,24 @@ public class GridView: NSView, CALayerDelegate, Rendering {
 
     if event.phase == .began {
       scrollAxis = .undecided
-      xScrollingAccumulator = 0
-      xScrollingReported = 0
-      yScrollingAccumulator = 0
-      yScrollingReported = 0
+      xScrollTravel = 0
+      yScrollTravel = 0
+      xScrollRemainder = 0
+      yScrollRemainder = 0
     }
 
-    let momentumPhaseScrollingSpeedMultiplier = event.momentumPhase
-      .rawValue == 0 ? 1 : 0.9
-    xScrollingAccumulator -= event
-      .scrollingDeltaX * momentumPhaseScrollingSpeedMultiplier
-    yScrollingAccumulator -= event
-      .scrollingDeltaY * momentumPhaseScrollingSpeedMultiplier
+    xScrollRemainder -= event.scrollingDeltaX
+    yScrollRemainder -= event.scrollingDeltaY
 
     // Only trackpads get pinned. A mouse wheel reports no gesture phases, so
     // there is nothing to scope a lock to, and its axes are discrete anyway.
     if event.hasPreciseScrollingDeltas, scrollAxis == .undecided {
-      let travelledX = abs(xScrollingAccumulator)
-      let travelledY = abs(yScrollingAccumulator)
-
-      if max(travelledX, travelledY) >= Self.scrollAxisLockThreshold {
-        if travelledY >= travelledX * Self.scrollAxisLockRatio {
+      xScrollTravel += abs(event.scrollingDeltaX)
+      yScrollTravel += abs(event.scrollingDeltaY)
+      if max(xScrollTravel, yScrollTravel) >= Self.scrollAxisLockThreshold {
+        if yScrollTravel >= xScrollTravel * Self.scrollAxisLockRatio {
           scrollAxis = .vertical
-        } else if travelledX >= travelledY * Self.scrollAxisLockRatio {
+        } else if xScrollTravel >= yScrollTravel * Self.scrollAxisLockRatio {
           scrollAxis = .horizontal
         } else {
           scrollAxis = .free
@@ -270,78 +256,45 @@ public class GridView: NSView, CALayerDelegate, Rendering {
       }
     }
 
-    // Whatever the pinned axis discards is marked as reported, so it cannot
-    // accumulate quietly and lurch the moment the next gesture begins.
+    // What the pinned axis discards is not kept, so it cannot lurch the
+    // moment the next gesture begins.
     switch scrollAxis {
     case .vertical:
-      xScrollingReported = xScrollingAccumulator
+      xScrollRemainder = 0
     case .horizontal:
-      yScrollingReported = yScrollingAccumulator
+      yScrollRemainder = 0
     case .free,
          .undecided:
       break
     }
 
-    let xScrollingDelta = xScrollingAccumulator - xScrollingReported
-    let yScrollingDelta = yScrollingAccumulator - yScrollingReported
-
-    // Whole steps only; the remainder stays in the accumulator for the next
-    // event rather than being rounded away.
-    var columnsToScroll = Int(xScrollingDelta / columnPoints)
-    var linesToScroll = Int(yScrollingDelta / linePoints)
-
-    // Capped so one violent flick cannot ask for a scroll that takes Neovim
-    // seconds to draw. The remainder is dropped, not queued.
-    columnsToScroll = max(-Self.maxScrollStep, min(Self.maxScrollStep, columnsToScroll))
-    linesToScroll = max(-Self.maxScrollStep, min(Self.maxScrollStep, linesToScroll))
-
-    guard columnsToScroll != 0 || linesToScroll != 0 else {
+    // Rounding would otherwise let a sideways twitch through before the axis
+    // is known.
+    if event.hasPreciseScrollingDeltas, scrollAxis == .undecided {
       return
     }
 
-    xScrollingReported += Double(columnsToScroll) * columnPoints
-    yScrollingReported += Double(linesToScroll) * linePoints
+    // Rounded rather than truncated, so the text sits where the finger put it
+    // to the nearest step, and turning back moves it back at once. What is
+    // past the cap is dropped with the rest of the step.
+    let columns = Int((xScrollRemainder / columnPoints).rounded())
+    let lines = Int((yScrollRemainder / linePoints).rounded())
+    xScrollRemainder -= Double(columns) * columnPoints
+    yScrollRemainder -= Double(lines) * linePoints
 
-    let modifier = event.modifierFlags.makeModifiers(isSpecialKey: false).joined()
+    guard columns != 0 || lines != 0 else {
+      return
+    }
+
     let point = point(for: event)
-
-    // The option and the events go out in one write, in this order, so Neovim
-    // has the distance before the step it applies to.
-    var calls = [any APIFunction]()
-
-    let verticalDistance = max(abs(linesToScroll), 1)
-    let horizontalDistance = max(abs(columnsToScroll), 1)
-    if mouseScrollOption.applied.map({ $0 != (verticalDistance, horizontalDistance) }) ?? true {
-      mouseScrollOption.applied = (verticalDistance, horizontalDistance)
-      calls.append(APIFunctions.NvimSetOptionValue(
-        name: "mousescroll",
-        value: .string("ver:\(verticalDistance),hor:\(horizontalDistance)"),
-        opts: [:],
-      ))
-    }
-
-    if columnsToScroll != 0 {
-      calls.append(APIFunctions.NvimInputMouse(
-        button: "wheel",
-        action: columnsToScroll < 0 ? "left" : "right",
-        modifier: modifier,
-        grid: gridID,
-        row: point.row,
-        col: point.column,
-      ))
-    }
-    if linesToScroll != 0 {
-      calls.append(APIFunctions.NvimInputMouse(
-        button: "wheel",
-        action: linesToScroll < 0 ? "up" : "down",
-        modifier: modifier,
-        grid: gridID,
-        row: point.row,
-        col: point.column,
-      ))
-    }
-
-    store.api.fastCallsTransaction(with: calls)
+    scrollSender.send(.init(
+      lines: max(-ScrollSender.maxStep, min(ScrollSender.maxStep, lines)),
+      columns: max(-ScrollSender.maxStep, min(ScrollSender.maxStep, columns)),
+      gridID: gridID,
+      row: point.row,
+      column: point.column,
+      modifier: event.modifierFlags.makeModifiers(isSpecialKey: false).joined(),
+    ))
   }
 
   static func cancelMomentumScroll() {
