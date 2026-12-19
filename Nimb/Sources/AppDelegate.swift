@@ -13,6 +13,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
   /// The session whose window was key last, which the menus act on.
   private weak var activeSession: EditorSession? = nil
   private var isQuitRequested = false
+  /// Files to open, collected until launching finishes; nil after.
+  private var launchURLs: [URL]? = []
   private var isTerminatingAfterNeovimExit = false
   private var renderingWhileHiddenActivity: NSObjectProtocol? = nil
 
@@ -77,10 +79,20 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
       )
     }
 
+    if let launchURLs, !launchURLs.isEmpty {
+      activeSession?.open(launchURLs)
+    }
+    launchURLs = nil
+
     logger.debug("Application did finish launching")
   }
 
   public func application(_: NSApplication, open urls: [URL]) {
+    // Launching to open files sends them before the launch finishes.
+    if launchURLs != nil {
+      launchURLs!.append(contentsOf: urls)
+      return
+    }
     let session = activeSession ?? openSession(font: Self.lastGuifont())
     session.open(urls)
   }
