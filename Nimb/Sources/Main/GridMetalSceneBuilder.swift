@@ -633,8 +633,9 @@ final nonisolated class GridMetalSceneBuilder {
 
     let left = Float((intersection.minX - rect.minX) / rect.width)
     let right = Float((rect.maxX - intersection.maxX) / rect.width)
-    let bottom = Float((intersection.minY - rect.minY) / rect.height)
-    let top = Float((rect.maxY - intersection.maxY) / rect.height)
+    // Flipped coordinates, like the atlas: minY is the glyph's top row.
+    let top = Float((intersection.minY - rect.minY) / rect.height)
+    let bottom = Float((rect.maxY - intersection.maxY) / rect.height)
 
     return .init(
       origin: .init(Float(intersection.origin.x), Float(intersection.origin.y)),
