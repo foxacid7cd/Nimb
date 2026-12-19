@@ -4,6 +4,7 @@ import Algorithms
 import AppKit
 import Collections
 import CustomDump
+import IOSurface
 import Metal
 import NimbCore
 import NimbState
@@ -33,13 +34,16 @@ struct GridRenderInput: Sendable {
 
 /// Stays off the main actor: CALayer's initialisers and draw(in:) are
 /// nonisolated in the SDK, so an isolated subclass cannot override them.
-public nonisolated class GridLayer: CAMetalLayer {
+/// Metal renders into IOSurfaces the layer then shows as its contents, rather
+/// than into CAMetalLayer drawables, so presenting never waits on the
+/// compositor and a frame for a layout change lands in the same transaction.
+public nonisolated class GridLayer: CALayer {
   private struct MetalUniforms {
     var viewportSize: SIMD2<Float>
   }
 
   /// One buffer per (kind, in-flight frame), so a frame cannot rewrite instance
-  /// data the GPU is still reading. Depth matches the drawable pool.
+  /// data the GPU is still reading. Depth matches the frames in flight.
   private final class MetalBufferCache {
     enum Kind: Int, CaseIterable {
       case backgroundQuads
@@ -118,25 +122,6 @@ public nonisolated class GridLayer: CAMetalLayer {
     }
   }
 
-  /// When this layer's last frame reached the screen.
-  private final class PresentClock: Sendable {
-    /// Longer gaps mean the grid stopped changing, not that a frame was late.
-    private static let continuityLimit: CFTimeInterval = 0.25
-
-    private let lastPresentedTime = Mutex<CFTimeInterval>(0)
-
-    func record(presentedTime: CFTimeInterval) {
-      let previous = lastPresentedTime.withLock { value in
-        defer { value = presentedTime }
-        return value
-      }
-      let interval = presentedTime - previous
-      if previous > 0, interval > 0, interval < Self.continuityLimit {
-        renderStats.recordPresentInterval(seconds: interval)
-      }
-    }
-  }
-
   private final class FirstFrameState: Sendable {
     private let value = Mutex((generation: 0, hasSignalled: false))
 
@@ -162,19 +147,112 @@ public nonisolated class GridLayer: CAMetalLayer {
     }
   }
 
+  private enum RenderResult {
+    case rendered
+    /// Every target is in flight, waiting to be shown, or still read by the
+    /// compositor; one frees up shortly.
+    case noFreeTarget
+    case failed
+  }
+
   private struct Presentation {
     var isActive = false
     var hasPendingFrame = false
     var isPresenting = false
   }
 
+  private struct ReadyFrame {
+    let target: RenderTarget
+    let frameNumber: UInt64
+    let firstFrameGeneration: Int
+    let redrawReceivedAt: CFTimeInterval?
+    let completedAt: CFTimeInterval
+  }
+
+  /// When this layer last showed a frame.
+  private final class PresentClock: Sendable {
+    /// Longer gaps mean the grid stopped changing, not that a frame was late.
+    private static let continuityLimit: CFTimeInterval = 0.25
+
+    private let lastShownTime = Mutex<CFTimeInterval>(0)
+
+    func record(shownTime: CFTimeInterval) {
+      let previous = lastShownTime.withLock { value in
+        defer { value = shownTime }
+        return value
+      }
+      let interval = shownTime - previous
+      if previous > 0, interval > 0, interval < Self.continuityLimit {
+        renderStats.recordPresentInterval(seconds: interval)
+      }
+    }
+  }
+
+  private final class RenderTarget: @unchecked Sendable {
+    let surface: IOSurfaceRef
+    let texture: MTLTexture
+    let width: Int
+    let height: Int
+
+    init?(device: MTLDevice, width: Int, height: Int, colorSpace: CGColorSpace) {
+      let properties: [CFString: Any] = [
+        kIOSurfaceWidth: width,
+        kIOSurfaceHeight: height,
+        kIOSurfaceBytesPerElement: 4,
+        kIOSurfacePixelFormat: 0x4247_5241, // 'BGRA'
+      ]
+      guard let surface = IOSurfaceCreate(properties as CFDictionary) else {
+        return nil
+      }
+      if let colorSpaceProperties = colorSpace.copyPropertyList() {
+        IOSurfaceSetValue(surface, kIOSurfaceColorSpace, colorSpaceProperties)
+      }
+
+      let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+        pixelFormat: .bgra8Unorm,
+        width: width,
+        height: height,
+        mipmapped: false,
+      )
+      descriptor.usage = .renderTarget
+      descriptor.storageMode = device.hasUnifiedMemory ? .shared : .managed
+      guard let texture = device.makeTexture(descriptor: descriptor, iosurface: surface, plane: 0) else {
+        return nil
+      }
+
+      self.surface = surface
+      self.texture = texture
+      self.width = width
+      self.height = height
+    }
+  }
+
+  /// A target is busy from encoding until it is shown or dropped, and the one
+  /// shown is the layer's contents; neither is drawn into. Frame numbers keep a
+  /// late frame from replacing a newer one.
+  private struct Targets {
+    var pool = [RenderTarget]()
+    var busy = [RenderTarget]()
+    var ready: ReadyFrame? = nil
+    var shown: RenderTarget? = nil
+    var nextFrameNumber: UInt64 = 1
+    var shownFrameNumber: UInt64 = 0
+
+    func isFree(_ target: RenderTarget) -> Bool {
+      target !== shown && !busy.contains { $0 === target }
+    }
+
+    mutating func release(_ target: RenderTarget) {
+      busy.removeAll { $0 === target }
+    }
+  }
+
   private static let metalRenderer = GridMetalRenderer.shared
   private static let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-  /// Two, since frames arriving at display rate otherwise queue a third drawable
-  /// and a frame of latency. Also the depth of the instance buffer ring.
+  /// Also the depth of the instance buffer ring.
   private static let maximumFramesInFlight = 2
-
-  @MainActor private static var hasUncommittedPresent = Set<ObjectIdentifier>()
+  /// In flight, ready for the next refresh, and shown.
+  private static let maximumTargets = maximumFramesInFlight + 2
 
   /// Called after this layer's first frame finishes rendering.
   nonisolated(unsafe) var onFirstFrameReady: (@MainActor @Sendable () -> Void)? = nil
@@ -186,8 +264,10 @@ public nonisolated class GridLayer: CAMetalLayer {
   private let firstFrameState = FirstFrameState()
   private let presentClock = PresentClock()
   private let presentation = Mutex(Presentation())
-  /// nextDrawable() blocks until the compositor frees a drawable, which paces
-  /// presentation without holding up the main thread.
+  private let targets = Mutex(Targets())
+  private let pixelSize = Mutex((width: 0, height: 0))
+  private let framesInFlight = DispatchSemaphore(value: maximumFramesInFlight)
+  /// Encodes off the main thread; waiting for a frame slot happens here too.
   private let presentationQueue = DispatchQueue(label: "foxacid7cd.Nimb.GridLayer.presentation", qos: .userInteractive)
 
   override public init(layer: Any) {
@@ -195,8 +275,6 @@ public nonisolated class GridLayer: CAMetalLayer {
     gridID = gridLayer.gridID
     store = gridLayer.store
     super.init(layer: layer)
-
-    configureMetalLayer()
   }
 
   @MainActor
@@ -208,8 +286,7 @@ public nonisolated class GridLayer: CAMetalLayer {
     self.gridID = gridID
     super.init()
 
-    configureMetalLayer()
-
+    isOpaque = false
     masksToBounds = true
     // Until the frame for a new size arrives, the last one stays at scale in
     // the top-left, where row 0 is, rather than being stretched to fit.
@@ -221,6 +298,14 @@ public nonisolated class GridLayer: CAMetalLayer {
   @available(*, unavailable)
   required init?(coder: NSCoder) {
     fatalError("init(coder:) has not been implemented")
+  }
+
+  /// With Metal, contents are only ever the surfaces presented below.
+  override public func display() {
+    guard Self.metalRenderer == nil else {
+      return
+    }
+    super.display()
   }
 
   override public func draw(in ctx: CGContext) {
@@ -235,20 +320,15 @@ public nonisolated class GridLayer: CAMetalLayer {
     )
   }
 
-  /// Commits what this pass presented together with the frame changes, so the
-  /// next pass starts a transaction of its own.
-  @MainActor
-  static func commitSynchronousPresents() {
-    guard !hasUncommittedPresent.isEmpty else {
-      return
-    }
-    CATransaction.flush()
-    hasUncommittedPresent.removeAll()
-  }
-
   @MainActor
   func setPresentationActive(_ active: Bool) {
     presentation.withLock { $0.isActive = active }
+    if !active {
+      targets.withLock { targets in
+        let free = targets.pool.filter(targets.isFree)
+        targets.pool.removeAll { target in free.contains { $0 === target } }
+      }
+    }
     schedulePresentation()
   }
 
@@ -289,12 +369,11 @@ public nonisolated class GridLayer: CAMetalLayer {
   /// A frame change leaves presenting to the render that follows it, which
   /// does so in step with the change.
   @MainActor
-  func updateDrawableSize(presenting: Bool = true) {
+  func updatePixelSize(presenting: Bool = true) {
     let scale = max(contentsScale, 1)
-    drawableSize = .init(
-      width: ceil(bounds.width * scale),
-      height: ceil(bounds.height * scale),
-    )
+    pixelSize.withLock { size in
+      size = (Int(ceil(bounds.width * scale)), Int(ceil(bounds.height * scale)))
+    }
     if presenting {
       schedulePresentation()
     }
@@ -305,51 +384,80 @@ public nonisolated class GridLayer: CAMetalLayer {
   /// between the two. Falls back to the queue when it cannot.
   @MainActor
   func presentSynchronously() {
-    // A drawable presented this way stays unavailable until its transaction
-    // commits, so a second one before then would wait out nextDrawable()'s
-    // one-second timeout on this thread.
-    guard !Self.hasUncommittedPresent.contains(ObjectIdentifier(self)) else {
-      render()
-      return
-    }
     presentation.withLock { $0.hasPendingFrame = false }
     presentationQueue.sync { }
     guard
       presentation.withLock(\.isActive),
-      drawableSize.width > 0,
-      drawableSize.height > 0,
       let renderer = Self.metalRenderer,
       let input = currentRenderInput(),
-      let metalFrame = input.metalFrame,
-      let drawable = nextDrawable()
+      let metalFrame = input.metalFrame
     else {
       render()
       return
     }
 
-    presentsWithTransaction = true
-    defer { presentsWithTransaction = false }
-    let didRender = measuringRenderStage("display", .display) {
+    let result = measuringRenderStage("display", .display) {
       renderWithMetal(
         metalFrame: metalFrame,
         renderer: renderer,
-        drawable: drawable,
         redrawReceivedAt: input.redrawReceivedAt,
-        waitsUntilScheduled: true,
+        isSynchronous: true,
       )
     }
-    if didRender {
+    if result == .rendered {
       renderStats.count(.presentedMetalFrames)
-      Self.hasUncommittedPresent.insert(ObjectIdentifier(self))
     } else {
       render()
     }
   }
 
-  /// Painted behind the drawable, so the only moments it shows -- before the
+  /// Painted behind the contents, so the only moments it shows -- before the
   /// first frame, and gaps during a resize -- are not transparent.
   func setBackground(_ color: Color) {
     backgroundColor = color.appKit.cgColor
+  }
+
+  /// Called by the display clock inside its transaction.
+  func showReadyFrame() {
+    let (width, height) = pixelSize.withLock { $0 }
+    let ready: ReadyFrame? = targets.withLock { targets in
+      guard let ready = targets.ready else {
+        return nil
+      }
+      targets.ready = nil
+      targets.release(ready.target)
+      guard
+        ready.frameNumber > targets.shownFrameNumber,
+        ready.target.width == width,
+        ready.target.height == height
+      else {
+        return nil
+      }
+      targets.shownFrameNumber = ready.frameNumber
+      targets.shown = ready.target
+      return ready
+    }
+    schedulePresentation()
+    guard let ready else {
+      return
+    }
+
+    contents = ready.target.surface
+    if renderStats.isEnabled {
+      let shownAt = CACurrentMediaTime()
+      presentClock.record(shownTime: shownAt)
+      if let redrawReceivedAt = ready.redrawReceivedAt, shownAt > redrawReceivedAt {
+        renderStats.recordPresentationLatency(
+          seconds: shownAt - redrawReceivedAt,
+          submittedAfter: ready.completedAt - redrawReceivedAt,
+        )
+      }
+    }
+    if firstFrameState.shouldSignal(generation: ready.firstFrameGeneration), let onFirstFrameReady {
+      Task { @MainActor in
+        onFirstFrameReady()
+      }
+    }
   }
 
   private func schedulePresentation() {
@@ -368,8 +476,8 @@ public nonisolated class GridLayer: CAMetalLayer {
     }
   }
 
-  /// Presents as soon as a scene is ready rather than on a display link, which
-  /// added several frames of latency. Scenes arriving meanwhile collapse into
+  /// Renders as soon as a scene is ready; the display clock shows the newest
+  /// finished frame on each refresh. Scenes arriving meanwhile collapse into
   /// the latest one.
   private func presentPendingFrames() {
     while
@@ -383,8 +491,6 @@ public nonisolated class GridLayer: CAMetalLayer {
       })
     {
       guard
-        drawableSize.width > 0,
-        drawableSize.height > 0,
         let renderer = Self.metalRenderer,
         let input = currentRenderInput(),
         let metalFrame = input.metalFrame
@@ -393,18 +499,27 @@ public nonisolated class GridLayer: CAMetalLayer {
         return
       }
 
-      let didRender = measuringRenderStage("display", .display) {
-        guard let drawable = nextDrawable() else {
-          return false
-        }
-        return renderWithMetal(
+      let result = measuringRenderStage("display", .display) {
+        renderWithMetal(
           metalFrame: metalFrame,
           renderer: renderer,
-          drawable: drawable,
           redrawReceivedAt: input.redrawReceivedAt,
         )
       }
-      guard didRender else {
+      switch result {
+      case .rendered:
+        break
+
+      case .noFreeTarget:
+        deferPresentation()
+        // Frees with no notification while the compositor holds it.
+        nonisolated(unsafe) let layer = self
+        presentationQueue.asyncAfter(deadline: .now() + .milliseconds(4)) {
+          layer.schedulePresentation()
+        }
+        return
+
+      case .failed:
         deferPresentation()
         return
       }
@@ -421,21 +536,108 @@ public nonisolated class GridLayer: CAMetalLayer {
     }
   }
 
-  private func configureMetalLayer() {
-    guard let metalRenderer = Self.metalRenderer else {
+  /// A free target of the current size. A synchronous frame may take one
+  /// more, since the frames it would wait for are shown on the thread it blocks.
+  private func takeTarget(
+    device: MTLDevice,
+    width: Int,
+    height: Int,
+    isSynchronous: Bool,
+  )
+  -> (RenderTarget, frameNumber: UInt64)? {
+    targets.withLock { targets in
+      targets.pool.removeAll { $0.width != width || $0.height != height }
+      var target = targets.pool.first { target in
+        targets.isFree(target) && !IOSurfaceIsInUse(target.surface)
+      }
+      if target == nil, targets.pool.count < Self.maximumTargets + (isSynchronous ? 1 : 0) {
+        target = RenderTarget(device: device, width: width, height: height, colorSpace: Self.colorSpace)
+        target.map { targets.pool.append($0) }
+      }
+      guard let target else {
+        return nil
+      }
+      targets.busy.append(target)
+      defer { targets.nextFrameNumber += 1 }
+      return (target, targets.nextFrameNumber)
+    }
+  }
+
+  /// Holds a finished frame for the display clock, replacing one it has not
+  /// shown yet.
+  private func frameCompleted(
+    _ target: RenderTarget,
+    frameNumber: UInt64,
+    didComplete: Bool,
+    firstFrameGeneration: Int,
+    redrawReceivedAt: CFTimeInterval?,
+  ) {
+    let completedAt = CACurrentMediaTime()
+    let (width, height) = pixelSize.withLock { $0 }
+    let isReady = targets.withLock { targets in
+      guard
+        didComplete,
+        frameNumber > targets.shownFrameNumber,
+        frameNumber > targets.ready?.frameNumber ?? 0,
+        target.width == width,
+        target.height == height
+      else {
+        targets.release(target)
+        return false
+      }
+      if let replaced = targets.ready {
+        targets.release(replaced.target)
+        renderStats.count(.droppedMetalFrames)
+      }
+      targets.ready = .init(
+        target: target,
+        frameNumber: frameNumber,
+        firstFrameGeneration: firstFrameGeneration,
+        redrawReceivedAt: redrawReceivedAt,
+        completedAt: completedAt,
+      )
+      return true
+    }
+    schedulePresentation()
+    if isReady {
+      GridDisplayClock.shared.requestShow(self)
+    }
+  }
+
+  /// Shows a synchronous frame in the caller's transaction, unless a newer
+  /// frame or a resize overtook it.
+  @MainActor
+  private func show(
+    _ target: RenderTarget,
+    frameNumber: UInt64,
+    didComplete: Bool,
+    firstFrameGeneration: Int,
+    redrawReceivedAt: CFTimeInterval?,
+  ) {
+    let (width, height) = pixelSize.withLock { $0 }
+    let isShown = targets.withLock { targets in
+      targets.release(target)
+      guard
+        didComplete,
+        frameNumber > targets.shownFrameNumber,
+        target.width == width,
+        target.height == height
+      else {
+        return false
+      }
+      targets.shownFrameNumber = frameNumber
+      targets.shown = target
+      return true
+    }
+    schedulePresentation()
+    guard isShown else {
       return
     }
 
-    device = metalRenderer.device
-    pixelFormat = .bgra8Unorm
-    // Stated rather than left to the default, because the buffer ring below is
-    // sized to match it.
-    maximumDrawableCount = Self.maximumFramesInFlight
-    // The drawable is only ever a render target, so it can stay
-    // framebuffer-only and keep lossless compression.
-    framebufferOnly = true
-    colorspace = Self.colorSpace
-    isOpaque = false
+    contents = target.surface
+    if firstFrameState.shouldSignal(generation: firstFrameGeneration), let onFirstFrameReady {
+      onFirstFrameReady()
+    }
   }
 
   private func makeDrawSnapshot() -> GridDrawSnapshot? {
@@ -446,41 +648,58 @@ public nonisolated class GridLayer: CAMetalLayer {
     isolatedRenderInput.withLock { $0 }
   }
 
+  /// Synchronous: waits for the GPU and shows the frame in the caller's
+  /// transaction. Otherwise the display clock shows it on the next refresh.
   private func renderWithMetal(
     metalFrame: GridPreparedMetalFrame,
     renderer: GridMetalRenderer,
-    drawable: CAMetalDrawable,
     redrawReceivedAt: CFTimeInterval?,
-    waitsUntilScheduled: Bool = false,
+    isSynchronous: Bool = false,
   )
-  -> Bool {
+  -> RenderResult {
+    let (width, height) = pixelSize.withLock { $0 }
+    guard width > 0, height > 0 else {
+      return .failed
+    }
+    framesInFlight.wait()
     guard
-      drawable.texture.width == Int(drawableSize.width),
-      drawable.texture.height == Int(drawableSize.height),
-      let commandBuffer = renderer.commandQueue.makeCommandBuffer()
+      let (target, frameNumber) = takeTarget(
+        device: renderer.device,
+        width: width,
+        height: height,
+        isSynchronous: isSynchronous,
+      )
     else {
-      return false
+      framesInFlight.signal()
+      return .noFreeTarget
+    }
+    guard let commandBuffer = renderer.commandQueue.makeCommandBuffer() else {
+      targets.withLock { $0.release(target) }
+      framesInFlight.signal()
+      return .failed
     }
 
     let renderPassDescriptor = MTLRenderPassDescriptor()
-    renderPassDescriptor.colorAttachments[0].texture = drawable.texture
+    renderPassDescriptor.colorAttachments[0].texture = target.texture
     renderPassDescriptor.colorAttachments[0].loadAction = .clear
     renderPassDescriptor.colorAttachments[0].storeAction = .store
     renderPassDescriptor.colorAttachments[0].clearColor = metalFrame.clearColor
 
     guard let renderEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: renderPassDescriptor) else {
-      return false
+      targets.withLock { $0.release(target) }
+      framesInFlight.signal()
+      return .failed
     }
 
-    // The drawable rounds up to whole pixels, so its size in points is what
+    // The target rounds up to whole pixels, so its size in points is what
     // maps one point to exactly `scale` pixels. Taking bounds instead stretches
     // the scene by the rounded-up fraction, and every glyph quad the scene
     // builder snapped to the pixel grid lands off it, blurred by the sampler.
     let scale = max(contentsScale, 1)
     let uniforms = MetalUniforms(
       viewportSize: .init(
-        Float(CGFloat(drawable.texture.width) / scale),
-        Float(CGFloat(drawable.texture.height) / scale),
+        Float(CGFloat(target.width) / scale),
+        Float(CGFloat(target.height) / scale),
       ),
     )
     let bufferCache = prepareBufferCache(renderer: renderer)
@@ -538,47 +757,39 @@ public nonisolated class GridLayer: CAMetalLayer {
     )
     renderEncoder.endEncoding()
 
-    let firstFrameState = firstFrameState
     let generation = firstFrameState.generation
-    let onFirstFrameReady = onFirstFrameReady
+    let framesInFlight = framesInFlight
+    nonisolated(unsafe) let layer = self
     commandBuffer.addCompletedHandler { buffer in
-      guard
-        buffer.status == .completed,
-        firstFrameState.shouldSignal(generation: generation),
-        let onFirstFrameReady
-      else {
+      framesInFlight.signal()
+      guard !isSynchronous else {
         return
       }
-      Task { @MainActor in
-        onFirstFrameReady()
-      }
-    }
-    if renderStats.isEnabled {
-      let presentClock = presentClock
-      let submittedAt = CACurrentMediaTime()
-      drawable.addPresentedHandler { drawable in
-        let presentedTime = drawable.presentedTime
-        guard presentedTime > 0 else {
-          renderStats.count(.droppedMetalFrames)
-          return
-        }
-        presentClock.record(presentedTime: presentedTime)
-        if let redrawReceivedAt, presentedTime > redrawReceivedAt {
-          renderStats.recordPresentationLatency(
-            seconds: presentedTime - redrawReceivedAt,
-            submittedAfter: submittedAt - redrawReceivedAt,
-          )
-        }
-      }
+      layer.frameCompleted(
+        target,
+        frameNumber: frameNumber,
+        didComplete: buffer.status == .completed,
+        firstFrameGeneration: generation,
+        redrawReceivedAt: redrawReceivedAt,
+      )
     }
     commandBuffer.commit()
-    // presentsWithTransaction requires the work to be scheduled first.
-    if waitsUntilScheduled {
-      commandBuffer.waitUntilScheduled()
-    }
-    drawable.present()
 
-    return true
+    if isSynchronous {
+      commandBuffer.waitUntilCompleted()
+      let didComplete = commandBuffer.status == .completed
+      MainActor.assumeIsolated {
+        layer.show(
+          target,
+          frameNumber: frameNumber,
+          didComplete: didComplete,
+          firstFrameGeneration: generation,
+          redrawReceivedAt: redrawReceivedAt,
+        )
+      }
+    }
+
+    return .rendered
   }
 
   private func prepareBufferCache(renderer: GridMetalRenderer) -> MetalBufferCache {
