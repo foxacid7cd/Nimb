@@ -33,6 +33,14 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     return resolved.map(Font.init) ?? .init()
   }
 
+  private static func existingDirectory(_ path: String?) -> URL? {
+    var isDirectory: ObjCBool = false
+    guard let path, FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else {
+      return nil
+    }
+    return URL(filePath: path, directoryHint: .isDirectory)
+  }
+
   public func applicationDidFinishLaunching(_: Notification) {
     // Applied here rather than from isDebugUpdated, which never carries it: the
     // flag is restored into the initial state rather than toggled into it.
@@ -62,10 +70,11 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
       openSession(font: Self.lastGuifont())
     }
     for restorable in restorableWindows {
-      let workingDirectory = restorable.workingDirectory
-        .map { URL(filePath: $0, directoryHint: .isDirectory) }
-        .flatMap { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) ? $0 : nil }
-      openSession(font: Self.lastGuifont(), placement: .restoring(restorable), workingDirectory: workingDirectory)
+      openSession(
+        font: Self.lastGuifont(),
+        placement: .restoring(restorable),
+        workingDirectory: Self.existingDirectory(restorable.workingDirectory),
+      )
     }
 
     logger.debug("Application did finish launching")
@@ -134,7 +143,11 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   @objc func newWindow(_: Any?) {
-    openSession(font: activeSession?.renderContext?.state.font ?? Self.lastGuifont())
+    let state = activeSession?.renderContext?.state
+    openSession(
+      font: state?.font ?? Self.lastGuifont(),
+      workingDirectory: Self.existingDirectory(state?.workingDirectory),
+    )
   }
 
   @discardableResult
