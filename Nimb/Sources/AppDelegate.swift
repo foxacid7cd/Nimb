@@ -212,6 +212,11 @@ extension AppDelegate: EditorSessionDelegate {
     showSettings(session: session, tab: tab)
   }
 
+  func sessionDidRequestNewWindow(_ session: EditorSession) {
+    activate(session)
+    newWindow(nil)
+  }
+
   func sessionDidEnd(_ session: EditorSession) {
     sessions.removeAll { $0 === session }
     if settingsSession === session {

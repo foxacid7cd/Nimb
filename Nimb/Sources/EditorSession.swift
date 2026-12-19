@@ -15,6 +15,7 @@ protocol EditorSessionDelegate: AnyObject {
   func sessionWindowShouldClose(_ session: EditorSession)
   func sessionDidRequestFontPanel(_ session: EditorSession)
   func session(_ session: EditorSession, didRequestSettingsTab tab: String?)
+  func sessionDidRequestNewWindow(_ session: EditorSession)
   func sessionDidEnd(_ session: EditorSession)
 }
 
@@ -36,6 +37,7 @@ final class EditorSession: Rendering {
   private var alertsTask: Task<Void, Never>? = nil
   private var notifiesTask: Task<Void, Never>? = nil
   private var settingsRequestsTask: Task<Void, Never>? = nil
+  private var newWindowRequestsTask: Task<Void, Never>? = nil
   private var updatesTask: Task<Void, Never>? = nil
   private var runTask: Task<Void, Never>? = nil
 
@@ -48,6 +50,9 @@ final class EditorSession: Rendering {
   /// config: the first ones arrive before the process has even been spawned.
   private var pendingOpenURLs = [URL]()
   private var isVimEntered = false
+  /// What Neovim was last told, so a background window does not get FocusLost
+  /// again on every app switch. nil for a server not told anything yet.
+  private var reportedFocus: Bool? = nil
 
   private var cursorBlinkTask: Task<Void, Never>? = nil
 
@@ -163,7 +168,12 @@ final class EditorSession: Rendering {
     guard isNeovimAttached, let state = renderContext?.state else {
       return
     }
-    store.api.fastCall(APIFunctions.NvimUISetFocus(gained: state.isApplicationActive && state.isWindowKey))
+    let isFocused = state.isApplicationActive && state.isWindowKey
+    guard isFocused != reportedFocus else {
+      return
+    }
+    reportedFocus = isFocused
+    store.api.fastCall(APIFunctions.NvimUISetFocus(gained: isFocused))
   }
 
   private func openPendingURLs() {
@@ -303,6 +313,7 @@ final class EditorSession: Rendering {
     let store = store
     let outerGridSize = renderContext?.state.outerGrid?.size
     appliedGuifont = nil
+    reportedFocus = nil
     neovim.prepareForReattach()
     reattachTask = Task {
       do {
@@ -395,6 +406,7 @@ final class EditorSession: Rendering {
       cursorBlinkTask?.cancel()
       cursorBlinkTask = nil
       appliedGuifont = nil
+      reportedFocus = nil
       restartOuterGridSize = renderContext?.state.outerGrid?.size
       await store.dispatchAndWait(Actions.ResetState(initialState: restartState()))
       isRestart = true
@@ -406,7 +418,7 @@ final class EditorSession: Rendering {
       return
     }
     isEnded = true
-    for task in [alertsTask, notifiesTask, settingsRequestsTask, updatesTask, cursorBlinkTask] {
+    for task in [alertsTask, notifiesTask, settingsRequestsTask, newWindowRequestsTask, updatesTask, cursorBlinkTask] {
       task?.cancel()
     }
     windowController.close()
@@ -494,6 +506,14 @@ final class EditorSession: Rendering {
           return
         }
         delegate?.session(self, didRequestSettingsTab: tab)
+      }
+    }
+    newWindowRequestsTask = Task { [weak self] in
+      for await _ in store.newWindowRequests {
+        guard let self else {
+          return
+        }
+        delegate?.sessionDidRequestNewWindow(self)
       }
     }
     updatesTask = Task { [weak self] in

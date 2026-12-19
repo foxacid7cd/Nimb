@@ -10,6 +10,8 @@ public enum NeovimNotification: Sendable, Equatable {
   case vimEntered
   /// :NimbSettings was run, with the tab it names if any.
   case settings(String?)
+  /// :NimbNewWindow was run.
+  case newWindow
   /// Not from Neovim: the RPC channel with this number reached end of stream.
   case channelClosed(Int)
 }

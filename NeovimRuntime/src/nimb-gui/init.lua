@@ -441,6 +441,9 @@ function M.attach(channel)
     end,
     desc = "Open the Nimb Settings window, at a tab if one is given",
   })
+  vim.api.nvim_create_user_command("NimbNewWindow", function()
+    pcall(vim.rpcnotify, channel, "nimb_new_window")
+  end, { desc = "Open another Nimb window with its own Neovim" })
   -- Options set during startup are defaults the config may replace, so Nimb
   -- waits for this before applying 'guifont' and 'linespace'.
   if vim.v.vim_did_enter == 1 then

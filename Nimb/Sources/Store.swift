@@ -85,10 +85,14 @@ public final nonisolated class Store: Sendable {
   /// The Settings tab :NimbSettings names, or nil for whichever was last shown.
   public let settingsRequests: AsyncStream<String?>
 
+  /// One per :NimbNewWindow.
+  public let newWindowRequests: AsyncStream<Void>
+
   private let actionsContinuation: AsyncStream<Action>.Continuation
   private let alertsContinuation: AsyncStream<Alert>.Continuation
   private let notifiesContinuation: AsyncStream<NimbNotify>.Continuation
   private let settingsRequestsContinuation: AsyncStream<String?>.Continuation
+  private let newWindowRequestsContinuation: AsyncStream<Void>.Continuation
 
   public init(api: API, initialState: State) {
     self.api = api
@@ -99,6 +103,7 @@ public final nonisolated class Store: Sendable {
     (alerts, alertsContinuation) = AsyncStream.makeStream()
     (notifies, notifiesContinuation) = AsyncStream.makeStream()
     (settingsRequests, settingsRequestsContinuation) = AsyncStream.makeStream()
+    (newWindowRequests, newWindowRequestsContinuation) = AsyncStream.makeStream()
 
     let pendingActionsStream: AsyncStream<PendingActions>
     let pendingActionsContinuation: AsyncStream<PendingActions>.Continuation
@@ -118,7 +123,12 @@ public final nonisolated class Store: Sendable {
       }
     }
 
-    let neovimNotificationsTask = Task { [alertsContinuation, notifiesContinuation, settingsRequestsContinuation] in
+    let neovimNotificationsTask = Task { [
+      alertsContinuation,
+      notifiesContinuation,
+      settingsRequestsContinuation,
+      newWindowRequestsContinuation,
+    ] in
       do {
         for try await neovimNotificationsBatch in api.neovimNotifications {
           guard !Task.isCancelled else {
@@ -147,6 +157,9 @@ public final nonisolated class Store: Sendable {
 
             case let .settings(tab):
               settingsRequestsContinuation.yield(tab)
+
+            case .newWindow:
+              newWindowRequestsContinuation.yield()
 
             case let .document(path):
               // A remote server's paths need not exist here.

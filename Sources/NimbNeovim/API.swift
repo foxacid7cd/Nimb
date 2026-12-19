@@ -75,6 +75,9 @@ public final class API: Sendable {
         let tab = notification.parameters.first?.string
         return .settings(tab?.isEmpty == false ? tab : nil)
 
+      case "nimb_new_window":
+        return .newWindow
+
       default:
         return nil
       }
