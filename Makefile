@@ -2,8 +2,9 @@ NAME            := Nimb
 BUILD_DIR       := $(CURDIR)/.build
 PACKAGE_DIR     := $(BUILD_DIR)/package
 DERIVED_DATA    := $(BUILD_DIR)/DerivedData
-# Apart from the Debug one: a Debug build in shared derived data makes the next
-# Release build recompile every package.
+# Apart from the Debug one: a Debug build in shared build folders makes the next
+# Release build recompile every package. SYMROOT and OBJROOT too, since a custom
+# build location in Xcode's workspace settings overrides -derivedDataPath.
 RELEASE_DERIVED_DATA := $(BUILD_DIR)/DerivedData-Release
 NEOVIM_DIR      := $(CURDIR)/Third-Party/neovim
 GENERATED_DIR   := $(CURDIR)/Sources/NimbNeovim/Generated
@@ -96,6 +97,8 @@ app: project
 	xcodebuild build -workspace "$(NAME).xcworkspace" -scheme "$(NAME)" \
 		-configuration Release -destination "platform=macOS,arch=arm64" \
 		-derivedDataPath "$(RELEASE_DERIVED_DATA)" \
+		SYMROOT="$(RELEASE_DERIVED_DATA)/Build/Products" \
+		OBJROOT="$(RELEASE_DERIVED_DATA)/Build/Intermediates.noindex" \
 		NIMB_CODE_SIGN_IDENTITY="$(SIGN_IDENTITY)" \
 		ONLY_ACTIVE_ARCH=YES ARCHS="$(NATIVE_ARCH)"
 	rm -rf "$(INSTALL_DIR)/$(NAME).app"
