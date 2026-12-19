@@ -2,13 +2,16 @@ NAME            := Nimb
 BUILD_DIR       := $(CURDIR)/.build
 PACKAGE_DIR     := $(BUILD_DIR)/package
 DERIVED_DATA    := $(BUILD_DIR)/DerivedData
+# Apart from the Debug one: a Debug build in shared derived data makes the next
+# Release build recompile every package.
+RELEASE_DERIVED_DATA := $(BUILD_DIR)/DerivedData-Release
 NEOVIM_DIR      := $(CURDIR)/Third-Party/neovim
 GENERATED_DIR   := $(CURDIR)/Sources/NimbNeovim/Generated
 EXPORT_OPTIONS  := $(CURDIR)/ExportOptions.plist
 INSTALL_DIR     := /Applications
 ARCHIVE         := $(BUILD_DIR)/$(NAME).xcarchive
 EXPORT_DIR      := $(BUILD_DIR)/export
-RELEASE_APP     := $(DERIVED_DATA)/Build/Products/Release/$(NAME).app
+RELEASE_APP     := $(RELEASE_DERIVED_DATA)/Build/Products/Release/$(NAME).app
 NVIM_BIN        := $(PACKAGE_DIR)/bin/nvim
 PROJECT_STAMP   := $(BUILD_DIR)/.project.stamp
 GENERATE_STAMP  := $(BUILD_DIR)/.generate.stamp
@@ -92,7 +95,7 @@ format:
 app: project
 	xcodebuild build -workspace "$(NAME).xcworkspace" -scheme "$(NAME)" \
 		-configuration Release -destination "platform=macOS,arch=arm64" \
-		-derivedDataPath "$(DERIVED_DATA)" \
+		-derivedDataPath "$(RELEASE_DERIVED_DATA)" \
 		NIMB_CODE_SIGN_IDENTITY="$(SIGN_IDENTITY)" \
 		ONLY_ACTIVE_ARCH=YES ARCHS="$(NATIVE_ARCH)"
 	rm -rf "$(INSTALL_DIR)/$(NAME).app"
