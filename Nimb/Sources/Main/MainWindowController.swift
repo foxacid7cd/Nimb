@@ -119,6 +119,31 @@ public class MainWindowController: NSWindowController, Rendering {
     }
   }
 
+  /// Brings back the window that closing it hid, with the session it left.
+  public func showWindow() {
+    guard isWindowInitiallyShown else {
+      return
+    }
+    if customWindow.isMiniaturized {
+      customWindow.deminiaturize(nil)
+    }
+    customWindow.makeKeyAndOrderFront(nil)
+  }
+
+  public func saveWindowGeometry(outerGridSize: IntegerSize) {
+    guard
+      isWindowInitiallyShown,
+      !customWindow.inLiveResize,
+      let contentSize = customWindow.contentView?.frame.size
+    else {
+      return
+    }
+    UserDefaults.standard.savedWindowGeometry = .init(
+      contentSize: contentSize,
+      outerGridSize: outerGridSize,
+    )
+  }
+
   func showInitialWindow(outerGridSize: IntegerSize, font: Font, placement: Placement) {
     guard !isWindowInitiallyShown else {
       return
@@ -157,9 +182,21 @@ public class MainWindowController: NSWindowController, Rendering {
       break
 
     case let .restoring(restorable):
-      // A screen since disconnected leaves the window where macOS puts it.
       if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(restorable.frame) }) {
         customWindow.setFrame(restorable.frame, display: false)
+      } else if let screen = NSScreen.main {
+        // Its screen since disconnected: same size, centered on this one.
+        let visibleFrame = screen.visibleFrame
+        let size = CGSize(
+          width: min(restorable.frame.width, visibleFrame.width),
+          height: min(restorable.frame.height, visibleFrame.height),
+        )
+        customWindow.setFrame(.init(
+          x: visibleFrame.midX - size.width / 2,
+          y: visibleFrame.midY - size.height / 2,
+          width: size.width,
+          height: size.height,
+        ), display: false)
       }
       entersFullScreen = restorable.isFullScreen
     }
@@ -171,31 +208,6 @@ public class MainWindowController: NSWindowController, Rendering {
     if entersFullScreen {
       customWindow.toggleFullScreen(nil)
     }
-  }
-
-  /// Brings back the window that closing it hid, with the session it left.
-  public func showWindow() {
-    guard isWindowInitiallyShown else {
-      return
-    }
-    if customWindow.isMiniaturized {
-      customWindow.deminiaturize(nil)
-    }
-    customWindow.makeKeyAndOrderFront(nil)
-  }
-
-  public func saveWindowGeometry(outerGridSize: IntegerSize) {
-    guard
-      isWindowInitiallyShown,
-      !customWindow.inLiveResize,
-      let contentSize = customWindow.contentView?.frame.size
-    else {
-      return
-    }
-    UserDefaults.standard.savedWindowGeometry = .init(
-      contentSize: contentSize,
-      outerGridSize: outerGridSize,
-    )
   }
 
   /// The outer grid the window fits at `font`, for Neovim to attach at.
