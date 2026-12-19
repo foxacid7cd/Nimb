@@ -49,6 +49,15 @@ extension UserDefaults {
       set(newValue.rawValue, forKey: "optionAsMeta")
     }
   }
+
+  var keepsNeovimRunningWhenWindowCloses: Bool {
+    get {
+      object(forKey: "keepsNeovimRunningWhenWindowCloses") as? Bool ?? true
+    }
+    set {
+      set(newValue, forKey: "keepsNeovimRunningWhenWindowCloses")
+    }
+  }
 }
 
 public extension UserDefaults {

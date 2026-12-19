@@ -114,6 +114,17 @@ public class MainWindowController: NSWindowController, Rendering {
     customWindow.makeFirstResponder(viewController.gridsView)
   }
 
+  /// Brings back the window that closing it hid, with the session it left.
+  public func showWindow() {
+    guard isWindowInitiallyShown else {
+      return
+    }
+    if customWindow.isMiniaturized {
+      customWindow.deminiaturize(nil)
+    }
+    customWindow.makeKeyAndOrderFront(nil)
+  }
+
   public func saveWindowGeometry(outerGridSize: IntegerSize) {
     guard
       isWindowInitiallyShown,
@@ -138,9 +149,14 @@ public class MainWindowController: NSWindowController, Rendering {
 }
 
 extension MainWindowController: NSWindowDelegate {
-  /// The only window: closing it quits, which asks Neovim first.
+  /// The only window: closing it either hides it with Neovim still running, or
+  /// quits, which asks Neovim first.
   public func windowShouldClose(_: NSWindow) -> Bool {
-    NSApplication.shared.terminate(nil)
+    if UserDefaults.standard.keepsNeovimRunningWhenWindowCloses {
+      customWindow.orderOut(nil)
+    } else {
+      NSApplication.shared.terminate(nil)
+    }
     return false
   }
 

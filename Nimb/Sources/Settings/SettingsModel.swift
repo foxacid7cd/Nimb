@@ -33,6 +33,12 @@ final class SettingsModel {
     }
   }
 
+  var keepsNeovimRunningWhenWindowCloses = UserDefaults.standard.keepsNeovimRunningWhenWindowCloses {
+    didSet {
+      UserDefaults.standard.keepsNeovimRunningWhenWindowCloses = keepsNeovimRunningWhenWindowCloses
+    }
+  }
+
   var environment = UserDefaults.standard.environmentOverlay
     .sorted { $0.key < $1.key }
     .map { EnvironmentVariable(name: $0.key, value: $0.value) }

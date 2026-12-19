@@ -178,6 +178,7 @@ final class MainMenuController: NSObject, Rendering {
       keyEquivalent: "f",
     ).keyEquivalentModifierMask = [.control, .command]
     windowMenu.addItem(.separator())
+    windowMenu.addItem(withTitle: "Editor", action: #selector(AppDelegate.showMainWindow(_:)), keyEquivalent: "")
     windowMenu.addItem(
       withTitle: "Bring All to Front",
       action: #selector(NSApplication.arrangeInFront(_:)),

@@ -39,6 +39,14 @@ struct SettingsGeneralView: View {
       }
 
       Section {
+        Toggle("Keep Neovim running when the window closes", isOn: $model.keepsNeovimRunningWhenWindowCloses)
+      } header: {
+        Text("Window")
+      } footer: {
+        footnote("Closing the window then hides it with every buffer, terminal and undo history intact; click the Dock icon to bring it back. Quit Nimb to end the session.")
+      }
+
+      Section {
         LabeledContent {
           switch model.commandStatus {
           case .installed:

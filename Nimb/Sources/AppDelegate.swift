@@ -143,6 +143,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
   }
 
   public func application(_: NSApplication, open urls: [URL]) {
+    mainWindowController?.showWindow()
     pendingOpenURLs.append(contentsOf: urls)
     openPendingURLs()
   }
@@ -161,8 +162,15 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
     guard let store, isNeovimAttached else {
       return .terminateNow
     }
+    // Neovim may ask about unsaved changes, which only the window shows.
+    mainWindowController?.showWindow()
     store.api.nimbFast(method: "quit_all")
     return .terminateCancel
+  }
+
+  public func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows _: Bool) -> Bool {
+    mainWindowController?.showWindow()
+    return false
   }
 
   public func applicationWillTerminate(_: Notification) {
@@ -177,6 +185,10 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
   public func applicationWillResignActive(_: Notification) {
     store?.dispatch(Actions.SetApplicationActive(value: false))
     reportFocus(isActive: false)
+  }
+
+  @objc func showMainWindow(_: Any?) {
+    mainWindowController?.showWindow()
   }
 
   /// Drives FocusGained and FocusLost, which Neovim fires only when told.
@@ -630,6 +642,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
     appKitAlert.alertStyle = .warning
     appKitAlert.messageText = alert.message
     appKitAlert.addButton(withTitle: "Close")
+    mainWindowController!.showWindow()
     await appKitAlert.beginSheetModal(for: mainWindowController!.window!)
   }
 
