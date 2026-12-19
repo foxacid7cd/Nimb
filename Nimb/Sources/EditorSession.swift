@@ -54,6 +54,8 @@ final class EditorSession: Rendering {
   /// What Neovim was last told, so a background window does not get FocusLost
   /// again on every app switch. nil for a server not told anything yet.
   private var reportedFocus: Bool? = nil
+  private var appliedLangmap: String? = nil
+  private var keyboardLayoutObserver: NSObjectProtocol? = nil
 
   private var cursorBlinkTask: Task<Void, Never>? = nil
 
@@ -131,6 +133,15 @@ final class EditorSession: Rendering {
 
   func start() {
     setupBindings()
+    keyboardLayoutObserver = NotificationCenter.default.addObserver(
+      forName: KeyboardLayout.didChange,
+      object: nil,
+      queue: .main,
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.applyLangmapIfNeeded()
+      }
+    }
     runTask = Task { @MainActor [weak self] in
       await self?.runNeovim()
     }
@@ -176,6 +187,16 @@ final class EditorSession: Rendering {
     }
     reportedFocus = isFocused
     store.api.fastCall(APIFunctions.NvimUISetFocus(gained: isFocused))
+  }
+
+  /// After VimEnter, so a 'langmap' the user's config set is there to keep.
+  private func applyLangmapIfNeeded() {
+    let langmap = KeyboardLayout.langmap
+    guard isNeovimAttached, isVimEntered, langmap != appliedLangmap else {
+      return
+    }
+    appliedLangmap = langmap
+    store.api.nimbFast(method: "set_langmap", parameters: [.string(langmap)])
   }
 
   private func openPendingURLs() {
@@ -282,6 +303,7 @@ final class EditorSession: Rendering {
       isVimEntered = state.isVimEntered
       openPendingURLs()
     }
+    applyLangmapIfNeeded()
     if updates.isRawOptionsUpdated || updates.isVimEnteredUpdated {
       applyFontOptionsIfNeeded(state: state)
     }
@@ -316,6 +338,7 @@ final class EditorSession: Rendering {
     let outerGridSize = renderContext?.state.outerGrid?.size
     appliedGuifont = nil
     reportedFocus = nil
+    appliedLangmap = nil
     neovim.prepareForReattach()
     reattachTask = Task {
       do {
@@ -411,6 +434,7 @@ final class EditorSession: Rendering {
       cursorBlinkTask = nil
       appliedGuifont = nil
       reportedFocus = nil
+      appliedLangmap = nil
       restartOuterGridSize = renderContext?.state.outerGrid?.size
       await store.dispatchAndWait(Actions.ResetState(initialState: restartState()))
       isRestart = true
@@ -422,6 +446,9 @@ final class EditorSession: Rendering {
       return
     }
     isEnded = true
+    if let keyboardLayoutObserver {
+      NotificationCenter.default.removeObserver(keyboardLayoutObserver)
+    }
     for task in [alertsTask, notifiesTask, settingsRequestsTask, newWindowRequestsTask, updatesTask, cursorBlinkTask] {
       task?.cancel()
     }

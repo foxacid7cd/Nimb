@@ -33,6 +33,12 @@ final class SettingsModel {
     }
   }
 
+  var mapsLayoutToASCII = KeyboardLayout.isMappingEnabled {
+    didSet {
+      KeyboardLayout.isMappingEnabled = mapsLayoutToASCII
+    }
+  }
+
   var keepsNeovimRunningWhenWindowCloses = UserDefaults.standard.keepsNeovimRunningWhenWindowCloses {
     didSet {
       UserDefaults.standard.keepsNeovimRunningWhenWindowCloses = keepsNeovimRunningWhenWindowCloses

@@ -280,6 +280,18 @@ function M.drop_paths(window, paths)
   return M.open_paths(paths)
 end
 
+---Sets 'langmap' to what Nimb derived from the keyboard layout, unless the
+---user set one of their own.
+---@param value string
+function M.set_langmap(value)
+  local current = vim.o.langmap
+  if current ~= "" and current ~= vim.g.nimb_langmap then
+    return
+  end
+  vim.o.langmap = value
+  vim.g.nimb_langmap = value
+end
+
 function M.write()
   return run({ cmd = "write" })
 end

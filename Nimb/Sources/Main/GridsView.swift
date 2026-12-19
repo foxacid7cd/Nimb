@@ -366,7 +366,11 @@ public class GridsView: NSView, Rendering {
     }
     NSCursor.setHiddenUntilMouseMoves(true)
     if event.modifierFlags.contains(.control), !hasMarkedText() {
-      store.api.keyPressed(.init(event: event))
+      var keyPress = KeyPress(event: event)
+      if let character = KeyboardLayout.asciiCharacter(keyCode: event.keyCode, isShifted: false) {
+        keyPress.characters = character
+      }
+      store.api.keyPressed(keyPress)
       return
     }
     if let keys = metaKeys(for: event) {
@@ -621,9 +625,13 @@ public class GridsView: NSView, Rendering {
   }
 
   /// A chord in Neovim's notation, keeping the case Shift gives a character.
+  /// Taken from the ASCII layout, so <C-w> is the same key on any layout.
   private func chordKeys(for event: NSEvent, modifiers: [String]) -> String? {
     guard
-      let characters = event.charactersIgnoringModifiers,
+      let characters = KeyboardLayout.asciiCharacter(
+        keyCode: event.keyCode,
+        isShifted: event.modifierFlags.contains(.shift),
+      ) ?? event.charactersIgnoringModifiers,
       let scalar = characters.unicodeScalars.first
     else {
       return nil
