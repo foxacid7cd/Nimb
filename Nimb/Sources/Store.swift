@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: MIT
 
-import Algorithms
-import Collections
 import Foundation
 import NimbCore
 import NimbNeovim
@@ -137,7 +135,7 @@ public final nonisolated class Store: Sendable {
               redrawBatches.append(uiEvents)
 
             case let .nvimErrorEvent(event):
-              alertsContinuation.yield("nvimErrorEvent received \(cd: event)")
+              alertsContinuation.yield("nvimErrorEvent received \(dumped(event))")
 
             case let .nimbNotify(values):
               for value in values {

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 
-import CustomDump
 import Foundation
 import NimbCore
 import SwiftSyntax
@@ -33,10 +32,10 @@ public actor Generator {
         guard let value = accumulator.first else {
           throw GeneratorError.invalidData(details: "No MessagePack value.")
         }
-        customDump(value)
+        dump(value)
 
         let metadata = try Metadata(value)
-        customDump(metadata)
+        dump(metadata)
 
         return metadata
 

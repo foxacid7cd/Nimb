@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 
-import CustomDump
 import Foundation
 
 public struct Failure: LocalizedError, Sendable {
@@ -26,9 +25,7 @@ public struct Failure: LocalizedError, Sendable {
   ) {
     message = context
       .map { object in
-        var dump = ""
-        customDump(object, to: &dump)
-        return dump
+        dumped(object)
       }
       .joined(separator: "\n")
     self.fileID = fileID

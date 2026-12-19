@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-import Collections
+import DequeModule
 import Foundation
 import NimbCore
 import NimbNeovim

@@ -18,9 +18,9 @@ public nonisolated struct Alert: Sendable, ExpressibleByStringLiteral, Expressib
       if let error = error as? NimbNeovimError {
         error.errorMessages.joined(separator: "\n")
       } else if let error = error as? NeovimError {
-        String(customDumping: error.raw)
+        dumped(error.raw)
       } else {
-        String(customDumping: error)
+        dumped(error)
       }
   }
 }

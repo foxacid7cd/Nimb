@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 
-import Algorithms
 import AppKit
 import NimbCore
 import NimbNeovim

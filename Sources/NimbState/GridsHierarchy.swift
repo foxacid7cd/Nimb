@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-import Collections
 import NimbCore
+import OrderedCollections
 
 @PublicInit
 public struct GridsHierarchy: Sendable {

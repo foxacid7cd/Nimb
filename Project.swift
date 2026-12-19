@@ -16,11 +16,9 @@ let project = Project(
   packages: [
     // Xcode's native SPM integration: Tuist's does not pass -package-name, so
     // packages using the `package` access level fail to build.
-    .remote(url: "https://github.com/apple/swift-collections.git", requirement: .upToNextMajor(from: "1.7.7")),
-    .remote(url: "https://github.com/apple/swift-algorithms.git", requirement: .upToNextMajor(from: "1.2.1")),
+    .remote(url: "https://github.com/apple/swift-collections.git", requirement: .upToNextMajor(from: "1.7.8")),
     .remote(url: "https://github.com/apple/swift-argument-parser.git", requirement: .upToNextMajor(from: "1.8.2")),
     .remote(url: "https://github.com/swiftlang/swift-syntax.git", requirement: .upToNextMajor(from: "604.0.0")),
-    .remote(url: "https://github.com/pointfreeco/swift-custom-dump.git", requirement: .upToNextMajor(from: "1.7.3")),
   ],
   settings: .settings(
     base: ["SDKROOT": "macosx"],
@@ -54,9 +52,6 @@ let project = Project(
       sources: ["Sources/NimbCore/**"],
       dependencies: [
         .macro(name: "NimbMacros"),
-        .package(product: "Algorithms"),
-        .package(product: "Collections"),
-        .package(product: "CustomDump"),
       ],
       settings: Nimb.settings(base: ["ENABLE_MODULE_VERIFIER": "YES"]),
     ),
@@ -97,9 +92,9 @@ let project = Project(
       sources: ["Sources/NimbState/**"],
       dependencies: [
         .target(name: "NimbNeovim"),
-        .package(product: "Algorithms"),
-        .package(product: "Collections"),
-        .package(product: "CustomDump"),
+        .package(product: "DequeModule"),
+        .package(product: "HashTreeCollections"),
+        .package(product: "OrderedCollections"),
       ],
       settings: Nimb.settings(base: ["ENABLE_MODULE_VERIFIER": "YES"]),
     ),
@@ -184,9 +179,6 @@ let project = Project(
         .target(name: "NimbState"),
         .target(name: "NimbNeovim"),
         .target(name: "NimbCore"),
-        .package(product: "Algorithms"),
-        .package(product: "Collections"),
-        .package(product: "CustomDump"),
         // libswiftObjectiveC.tbd. `.swiftLibrary` already prefixes "swift",
         // so the name here must not repeat it.
         .sdk(name: "ObjectiveC", type: .swiftLibrary, status: .required),
@@ -257,10 +249,7 @@ let project = Project(
       sources: ["generate/**"],
       dependencies: [
         .target(name: "NimbCore"),
-        .package(product: "Algorithms"),
         .package(product: "ArgumentParser"),
-        .package(product: "Collections"),
-        .package(product: "CustomDump"),
         .package(product: "SwiftSyntax"),
         .package(product: "SwiftSyntaxBuilder"),
       ],

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 
 import AppKit
-import CustomDump
 import NimbCore
 import NimbNeovim
 import NimbState
@@ -444,8 +443,7 @@ final class MainMenuController: NSObject, Rendering {
 
   @objc private func handleLogState() {
     Task {
-      var dump = ""
-      customDump(self.state, to: &dump, maxDepth: 2)
+      var dump = dumped(self.state, maxDepth: 2)
 
       do {
         let log = try await lastLogEntries()

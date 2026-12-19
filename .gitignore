@@ -72,5 +72,7 @@ Nimb.xcworkspace/xcshareddata/*
 !Nimb.xcworkspace/xcshareddata/swiftpm/
 Nimb.xcworkspace/xcshareddata/swiftpm/*
 !Nimb.xcworkspace/xcshareddata/swiftpm/Package.resolved
+# Tuist's copy of the lockfile above, rewritten by tuist generate.
+.package.resolved
 .tuist/
 Tuist/.build/

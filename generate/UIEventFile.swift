@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 
-import Algorithms
 import Foundation
 import NimbCore
 import SwiftSyntax
@@ -129,12 +128,9 @@ public struct UIEventFile: GeneratableFile {
 
                           let parametersCountCondition =
                             "rawUIEventParameters.count == \(uiEvent.parameters.count)"
-                          let (valueParameters, otherParameters) = uiEvent
-                            .parameters
-                            .enumerated()
-                            .partitioned(by: {
-                              $0.element.type.swift.isValue == false
-                            })
+                          let parameters = Array(uiEvent.parameters.enumerated())
+                          let valueParameters = parameters.filter(\.element.type.swift.isValue)
+                          let otherParameters = parameters.filter { !$0.element.type.swift.isValue }
 
                           let parameterTypeConditions = otherParameters
                             .map { index, parameter -> String in

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 
-import Collections
 import HashTreeCollections
 import NimbCore
 

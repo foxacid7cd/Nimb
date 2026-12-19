@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 
 import AppKit
-import CustomDump
 import NimbCore
 import NimbNeovim
 import NimbState
@@ -419,7 +418,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
       } catch {
         isNeovimAttached = false
         isVimEntered = false
-        logger.error("Could not start Neovim: \(String(customDumping: error))")
+        logger.error("Could not start Neovim: \(dumped(error))")
         guard await recoveryChoice(startupError: error) == .restart else {
           terminateAfterNeovimExit()
           return
@@ -464,7 +463,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
       details = termination.standardError.trimmingCharacters(in: .whitespacesAndNewlines)
     } else if let startupError {
       alert.informativeText = "Nimb could not initialize its embedded Neovim process."
-      details = String(customDumping: startupError)
+      details = dumped(startupError)
     }
 
     if !details.isEmpty {
@@ -629,7 +628,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
             let temporaryFileURL = temporaryDirectoryURL
               .appending(component: logFileName)
 
-            try! String(customDumping: error).data(using: .utf8)!.write(
+            try! dumped(error).data(using: .utf8)!.write(
               to: temporaryFileURL,
               options: [],
             )

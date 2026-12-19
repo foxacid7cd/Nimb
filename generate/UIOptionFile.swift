@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 
-import Algorithms
 import Foundation
 import SwiftSyntax
 import SwiftSyntaxBuilder
