@@ -411,9 +411,6 @@ public class GridsView: NSView, Rendering {
       // A new server starts from its own `mousescroll`.
       scrollSender.reset()
     }
-    if renderContext.redrawReceivedAt != nil {
-      scrollSender.didRedraw()
-    }
     for gridID in updates.destroyedGridIDs {
       let view = arrangedGridView(forGridWithID: gridID)
       view.resetPresentedFrame()
