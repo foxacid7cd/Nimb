@@ -6,6 +6,12 @@ import NimbNeovim
 import NimbState
 
 public class MainWindowController: NSWindowController, Rendering {
+  enum Placement {
+    /// After the window it opens from, or by itself when nil.
+    case following(MainWindowController?)
+    case restoring(RestorableWindow)
+  }
+
   private class CustomWindow: NSWindow {
     override var canBecomeMain: Bool {
       true
@@ -31,6 +37,22 @@ public class MainWindowController: NSWindowController, Rendering {
   private let viewController: MainViewController
   private var isWindowInitiallyShown = false
   private var canReportOuterGridSize = false
+
+  /// Outside full screen, so a snapshot taken in it restores to this frame.
+  private var frameBeforeFullScreen: CGRect? = nil
+
+  var isFullScreen: Bool {
+    customWindow.styleMask.contains(.fullScreen)
+  }
+
+  /// What reopening this window at the next launch needs.
+  var restorableWindow: RestorableWindow {
+    .init(
+      frame: isFullScreen ? frameBeforeFullScreen ?? customWindow.frame : customWindow.frame,
+      isFullScreen: isFullScreen,
+      workingDirectory: renderContext?.state.workingDirectory,
+    )
+  }
 
   public init(
     store: Store,
@@ -97,7 +119,7 @@ public class MainWindowController: NSWindowController, Rendering {
     }
   }
 
-  public func showInitialWindow(outerGridSize: IntegerSize, font: Font, cascadingFrom previousWindow: NSWindow?) {
+  func showInitialWindow(outerGridSize: IntegerSize, font: Font, placement: Placement) {
     guard !isWindowInitiallyShown else {
       return
     }
@@ -118,14 +140,37 @@ public class MainWindowController: NSWindowController, Rendering {
     }
 
     customWindow.setContentSize(contentSize)
-    if let previousWindow {
-      let previousTopLeft = NSPoint(x: previousWindow.frame.minX, y: previousWindow.frame.maxY)
-      customWindow.setFrameTopLeftPoint(customWindow.cascadeTopLeft(from: previousTopLeft))
+    var entersFullScreen = false
+    switch placement {
+    case let .following(previous?):
+      entersFullScreen = previous.isFullScreen
+      let previousFrame = previous.restorableWindow.frame
+      customWindow.setFrame(previousFrame, display: false)
+      // One filling the screen, in full screen or zoomed, is matched rather
+      // than cascaded from, which would cover it a step down and cut off.
+      if !entersFullScreen, previousFrame != previous.customWindow.screen?.visibleFrame {
+        let previousTopLeft = NSPoint(x: previousFrame.minX, y: previousFrame.maxY)
+        customWindow.setFrameTopLeftPoint(customWindow.cascadeTopLeft(from: previousTopLeft))
+      }
+
+    case .following(nil):
+      break
+
+    case let .restoring(restorable):
+      // A screen since disconnected leaves the window where macOS puts it.
+      if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(restorable.frame) }) {
+        customWindow.setFrame(restorable.frame, display: false)
+      }
+      entersFullScreen = restorable.isFullScreen
     }
+    customWindow.contentView?.layoutSubtreeIfNeeded()
     isWindowInitiallyShown = true
     customWindow.makeMain()
     customWindow.makeKeyAndOrderFront(nil)
     customWindow.makeFirstResponder(viewController.gridsView)
+    if entersFullScreen {
+      customWindow.toggleFullScreen(nil)
+    }
   }
 
   /// Brings back the window that closing it hid, with the session it left.
@@ -151,6 +196,11 @@ public class MainWindowController: NSWindowController, Rendering {
       contentSize: contentSize,
       outerGridSize: outerGridSize,
     )
+  }
+
+  /// The outer grid the window fits at `font`, for Neovim to attach at.
+  func fittingOuterGridSize(font: Font) -> IntegerSize? {
+    viewController.fittingOuterGridSize(font: font)
   }
 
   private func renderIsMouseUserInteractionEnabled() {
@@ -186,6 +236,14 @@ extension MainWindowController: NSWindowDelegate {
       return
     }
     viewController.gridsView.sceneBuildQueue.setPaused(!customWindow.occlusionState.contains(.visible))
+  }
+
+  public func windowWillEnterFullScreen(_: Notification) {
+    frameBeforeFullScreen = customWindow.frame
+  }
+
+  public func windowDidExitFullScreen(_: Notification) {
+    frameBeforeFullScreen = nil
   }
 
   public func windowDidResize(_: Notification) {

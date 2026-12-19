@@ -52,7 +52,21 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     }
     NSApplication.shared.mainMenu = mainMenuController!.menu
 
-    openSession(font: Self.lastGuifont())
+    var restorableWindows = UserDefaults.standard.restorableWindows
+    // Not reopening still keeps the frame of the window that was in front.
+    if !UserDefaults.standard.reopensWindowsAfterQuit, var front = restorableWindows.last {
+      front.workingDirectory = nil
+      restorableWindows = [front]
+    }
+    if restorableWindows.isEmpty {
+      openSession(font: Self.lastGuifont())
+    }
+    for restorable in restorableWindows {
+      let workingDirectory = restorable.workingDirectory
+        .map { URL(filePath: $0, directoryHint: .isDirectory) }
+        .flatMap { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) ? $0 : nil }
+      openSession(font: Self.lastGuifont(), placement: .restoring(restorable), workingDirectory: workingDirectory)
+    }
 
     logger.debug("Application did finish launching")
   }
@@ -78,6 +92,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
       return .terminateNow
     }
     isQuitRequested = true
+    saveRestorableWindows(sessions)
     for session in attachedSessions {
       session.quit()
     }
@@ -123,7 +138,12 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   @discardableResult
-  private func openSession(font: Font) -> EditorSession {
+  private func openSession(
+    font: Font,
+    placement: MainWindowController.Placement? = nil,
+    workingDirectory: URL? = nil,
+  )
+  -> EditorSession {
     // A quit cancelled in some window must not end the one opened after it.
     isQuitRequested = false
     let session = EditorSession(
@@ -132,7 +152,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         font: font,
         isApplicationActive: NSApplication.shared.isActive,
       ),
-      cascadingFrom: activeSession?.windowController.window,
+      placement: placement ?? .following(activeSession?.windowController),
+      workingDirectory: workingDirectory,
     )
     session.delegate = self
     sessions.append(session)
@@ -163,6 +184,18 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
       settingsWindowController!.selectTab(named: tab)
     }
     settingsWindowController!.showWindow(nil)
+  }
+
+  /// Back to front, so the window in front at quit is opened last and ends up
+  /// in front again.
+  private func saveRestorableWindows(_ sessions: [EditorSession]) {
+    let frontToBack = NSApplication.shared.orderedWindows
+    let ordered = sessions.sorted { first, second in
+      let firstIndex = first.windowController.window.flatMap { frontToBack.firstIndex(of: $0) } ?? .max
+      let secondIndex = second.windowController.window.flatMap { frontToBack.firstIndex(of: $0) } ?? .max
+      return firstIndex > secondIndex
+    }
+    UserDefaults.standard.restorableWindows = ordered.map(\.windowController.restorableWindow)
   }
 
   private func terminateAfterNeovimExit() {
@@ -218,6 +251,10 @@ extension AppDelegate: EditorSessionDelegate {
   }
 
   func sessionDidEnd(_ session: EditorSession) {
+    // Neovim quitting by itself in the last window leaves that one to reopen.
+    if !isQuitRequested, isOnlySession(session) {
+      saveRestorableWindows([session])
+    }
     sessions.removeAll { $0 === session }
     if settingsSession === session {
       settingsWindowController?.close()

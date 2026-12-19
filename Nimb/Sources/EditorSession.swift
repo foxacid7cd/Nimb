@@ -34,6 +34,7 @@ final class EditorSession: Rendering {
   private(set) var isNeovimAttached = false
 
   private let neovim: Neovim
+  private let initialFont: Font
   private var alertsTask: Task<Void, Never>? = nil
   private var notifiesTask: Task<Void, Never>? = nil
   private var settingsRequestsTask: Task<Void, Never>? = nil
@@ -63,8 +64,9 @@ final class EditorSession: Rendering {
   private var lastClosedChannelNumber: Int? = nil
   private var channelClosures = [(number: Int, continuation: CheckedContinuation<Void, Never>)]()
 
-  init(initialState: State, cascadingFrom previousWindow: NSWindow?) {
-    let neovim = Neovim()
+  init(initialState: State, placement: MainWindowController.Placement, workingDirectory: URL? = nil) {
+    initialFont = initialState.font
+    let neovim = Neovim(workingDirectory: workingDirectory)
     neovim.api.handleRequests(with: Clipboard.handle)
     self.neovim = neovim
     store = Store(api: neovim.api, initialState: initialState)
@@ -81,7 +83,7 @@ final class EditorSession: Rendering {
     windowController.showInitialWindow(
       outerGridSize: Neovim.initialOuterGridSize,
       font: initialState.font,
-      cascadingFrom: previousWindow,
+      placement: placement,
     )
   }
 
@@ -365,7 +367,9 @@ final class EditorSession: Rendering {
           if isRestart {
             try await neovim.restart(outerGridSize: restartOuterGridSize)
           } else {
-            try await neovim.bootstrap()
+            try await neovim.bootstrap(
+              outerGridSize: windowController.fittingOuterGridSize(font: initialFont),
+            )
           }
         while neovim.consumeExpectedServerExit(), let reattachTask {
           isAwaitingReattachTask = true

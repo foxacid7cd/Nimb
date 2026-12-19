@@ -40,6 +40,13 @@ enum OptionAsMeta: String, CaseIterable {
   }
 }
 
+struct RestorableWindow: Codable {
+  /// Outside full screen, so leaving it later goes back here.
+  var frame: CGRect
+  var isFullScreen: Bool
+  var workingDirectory: String?
+}
+
 extension UserDefaults {
   var optionAsMeta: OptionAsMeta {
     get {
@@ -54,6 +61,27 @@ extension UserDefaults {
   /// minimized or covered, and keeps App Nap away.
   var rendersWhileHidden: Bool {
     bool(forKey: "rendersWhileHidden")
+  }
+
+  /// The system's "Close windows when quitting an application", inverted.
+  var reopensWindowsAfterQuit: Bool {
+    bool(forKey: "NSQuitAlwaysKeepsWindows")
+  }
+
+  /// The windows open at the last quit, back to front.
+  var restorableWindows: [RestorableWindow] {
+    get {
+      guard
+        let data = data(forKey: "restorableWindows"),
+        let windows = try? JSONDecoder().decode([RestorableWindow].self, from: data)
+      else {
+        return []
+      }
+      return windows
+    }
+    set {
+      set(try? JSONEncoder().encode(newValue), forKey: "restorableWindows")
+    }
   }
 
   var keepsNeovimRunningWhenWindowCloses: Bool {

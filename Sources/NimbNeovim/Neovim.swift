@@ -105,14 +105,18 @@ public final class Neovim: Sendable {
   private let isReattaching = Mutex(false)
 
   private let launch: Mutex<Launch>
+  private let workingDirectory: URL?
 
-  public init() {
-    let launch = Self.makeLaunch()
+  /// `workingDirectory` is where Neovim starts, now and after a restart; the
+  /// home directory when nil.
+  public init(workingDirectory: URL? = nil) {
+    self.workingDirectory = workingDirectory
+    let launch = Self.makeLaunch(workingDirectory: workingDirectory)
     self.launch = .init(launch)
     api = .init(RPC(ProcessChannel(launch.process)))
   }
 
-  private static func makeLaunch() -> Launch {
+  private static func makeLaunch(workingDirectory: URL?) -> Launch {
     let process = Process()
 
     process.qualityOfService = .userInteractive
@@ -167,7 +171,7 @@ public final class Neovim: Sendable {
       "exec \"$NIMB_NVIM_EXECUTABLE\" --embed" + vimrcArgument,
     ]
 
-    process.currentDirectoryURL = FileManager.default
+    process.currentDirectoryURL = workingDirectory ?? FileManager.default
       .homeDirectoryForCurrentUser
 
     let standardError = StandardErrorBuffer()
@@ -192,12 +196,12 @@ public final class Neovim: Sendable {
     )
   }
 
-  public func bootstrap() async throws -> Termination {
-    try await run(launch.withLock { $0 })
+  public func bootstrap(outerGridSize: IntegerSize? = nil) async throws -> Termination {
+    try await run(launch.withLock { $0 }, outerGridSize: outerGridSize)
   }
 
   public func restart(outerGridSize: IntegerSize? = nil) async throws -> Termination {
-    let newLaunch = Self.makeLaunch()
+    let newLaunch = Self.makeLaunch(workingDirectory: workingDirectory)
     launch.withLock { $0 = newLaunch }
     api.rpc.reconnect(to: ProcessChannel(newLaunch.process))
     return try await run(newLaunch, outerGridSize: outerGridSize)

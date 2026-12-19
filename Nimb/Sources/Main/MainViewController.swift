@@ -176,7 +176,6 @@ public class MainViewController: NSViewController, Rendering {
     gridsView.windowFrame(forGridID: gridID, gridFrame: gridFrame)
   }
 
-  @discardableResult
   public func reportOuterGridSizeChanged() -> IntegerSize {
     let outerGridSize = IntegerSize(
       columnsCount: Int(gridsContainerView.frame.width / state.font.cellWidth),
@@ -185,6 +184,16 @@ public class MainViewController: NSViewController, Rendering {
     reportOuterGridSizeChangedContinuation
       .yield(outerGridSize)
     return outerGridSize
+  }
+
+  @discardableResult
+  func fittingOuterGridSize(font: Font) -> IntegerSize? {
+    view.layoutSubtreeIfNeeded()
+    let size = IntegerSize(
+      columnsCount: Int(gridsContainerView.frame.width / font.cellWidth),
+      rowsCount: Int(gridsContainerView.frame.height / font.cellHeight),
+    )
+    return size.columnsCount > 0 && size.rowsCount > 0 ? size : nil
   }
 
   private func renderLoadingIndicator() {
