@@ -156,6 +156,20 @@ local function is_blank(buffer)
     and vim.api.nvim_buf_get_lines(buffer, 0, 1, false)[1] == ""
 end
 
+---Deletes the blank buffer a file was shown over, as `nvim file` never makes one.
+---@param previous integer
+---@param buffer integer
+local function delete_if_replaced(previous, buffer)
+  if
+    previous ~= buffer
+    and vim.api.nvim_buf_is_valid(previous)
+    and is_blank(previous)
+    and #vim.fn.win_findbuf(previous) == 0
+  then
+    pcall(vim.api.nvim_buf_delete, previous, {})
+  end
+end
+
 ---A tab of its own, so :wq closes the tab rather than quitting Neovim.
 ---@param buffer integer
 local function show_in_tab(buffer)
@@ -163,7 +177,9 @@ local function show_in_tab(buffer)
   if window then
     vim.api.nvim_set_current_win(window)
   elseif is_blank(vim.api.nvim_get_current_buf()) then
+    local previous = vim.api.nvim_get_current_buf()
     vim.api.nvim_win_set_buf(0, buffer)
+    delete_if_replaced(previous, buffer)
   else
     vim.cmd.sbuffer({ args = { tostring(buffer) }, mods = { tab = vim.fn.tabpagenr() } })
   end
@@ -242,7 +258,9 @@ function M.open_paths(paths)
         if window then
           vim.api.nvim_set_current_win(window)
         else
+          local previous = vim.api.nvim_get_current_buf()
           vim.api.nvim_win_set_buf(0, buffer)
+          delete_if_replaced(previous, buffer)
         end
       end
       if is_shown and entry.line then
