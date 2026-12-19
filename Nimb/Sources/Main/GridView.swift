@@ -39,6 +39,10 @@ public class GridView: NSView, CALayerDelegate, Rendering {
   /// change. Shared, since the option is global; nil until Nimb has set it.
   private static var appliedMouseScroll: (lines: Int, columns: Int)? = nil
 
+  /// Set by a key press or click, so the momentum of the gesture before it
+  /// stops instead of scrolling on, as in native scroll views.
+  private static var isMomentumCancelled = false
+
   override public var frame: NSRect {
     didSet {
       surface.setGrid(gridID, frame: frame)
@@ -217,6 +221,13 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     let linePoints = state.font.cellHeight / Self.scrollLinesPerCell
     let columnPoints = state.font.cellWidth / Self.scrollColumnsPerCell
 
+    if event.phase == .began || event.phase == .mayBegin {
+      Self.isMomentumCancelled = false
+    }
+    if Self.isMomentumCancelled, !event.momentumPhase.isEmpty {
+      return
+    }
+
     if event.phase == .began {
       scrollAxis = .undecided
       xScrollingAccumulator = 0
@@ -321,6 +332,10 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     }
 
     store.api.fastCallsTransaction(with: calls)
+  }
+
+  static func cancelMomentumScroll() {
+    isMomentumCancelled = true
   }
 
   /// A new server starts from its own `mousescroll`.

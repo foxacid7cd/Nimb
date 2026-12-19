@@ -216,6 +216,7 @@ public class GridsView: NSView, Rendering {
   }
 
   override public func mouseDown(with event: NSEvent) {
+    GridView.cancelMomentumScroll()
     window?.makeFirstResponder(self)
     if hasMarkedText() {
       inputContext?.discardMarkedText()
@@ -352,6 +353,7 @@ public class GridsView: NSView, Rendering {
   }
 
   override public func keyDown(with event: NSEvent) {
+    GridView.cancelMomentumScroll()
     // No menu item took it, so it is Neovim's to map as <D-…>.
     if event.modifierFlags.contains(.command) {
       if let keys = chordKeys(for: event, modifiers: commandModifiers(of: event.modifierFlags)) {
