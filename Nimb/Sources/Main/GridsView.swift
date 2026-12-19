@@ -492,6 +492,7 @@ public class GridsView: NSView, Rendering {
     }
 
     renderChildren(arrangedGridViews.values.lazy.map(\.self))
+    GridLayer.commitSynchronousPresents()
 
     if updates.isMouseOnUpdated || updates.isBusyUpdated || !updatedLayoutGridIDs.isEmpty || hoveredLink != nil {
       updateMouseCursorUnderPointer()
