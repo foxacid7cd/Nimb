@@ -38,6 +38,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
   private var isVimEntered = false
 
   private var cursorBlinkTask: Task<Void, Never>? = nil
+  private var renderingWhileHiddenActivity: NSObjectProtocol? = nil
 
   /// Runs while the server `:restart` or `:connect` handed over to stays
   /// reachable, since there is no process of its own to wait on.
@@ -121,6 +122,12 @@ public class AppDelegate: NSObject, NSApplicationDelegate, Rendering {
     // Applied here rather than from isDebugUpdated, which never carries it: the
     // flag is restored into the initial state rather than toggled into it.
     renderStats.isEnabled = initialState.debug.isFrameStatsLoggingEnabled
+    if UserDefaults.standard.rendersWhileHidden {
+      renderingWhileHiddenActivity = ProcessInfo.processInfo.beginActivity(
+        options: [.userInitiated, .latencyCritical],
+        reason: "Rendering while hidden for measurements",
+      )
+    }
 
     let neovim = Neovim()
     neovim.api.handleRequests(with: Clipboard.handle)

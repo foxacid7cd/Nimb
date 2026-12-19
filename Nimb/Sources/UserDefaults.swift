@@ -50,6 +50,12 @@ extension UserDefaults {
     }
   }
 
+  /// For measurements: keeps building and presenting frames while the window is
+  /// minimized or covered, and keeps App Nap away.
+  var rendersWhileHidden: Bool {
+    bool(forKey: "rendersWhileHidden")
+  }
+
   var keepsNeovimRunningWhenWindowCloses: Bool {
     get {
       object(forKey: "keepsNeovimRunningWhenWindowCloses") as? Bool ?? true

@@ -7,3 +7,5 @@ Use comments extremely sparingly. Most comments should be at the request of the 
 ## Testing
 
 Test on Debug builds only. Never drive Nimb through the Accessibility API — drive it only with a custom vimrc.
+
+For measurements, set `defaults write foxacid7cd.NimbDebug rendersWhileHidden -bool true` and delete it afterwards. Nimb then keeps rendering while covered or minimized, so the user can keep working. On-screen pacing (present-interval, flush-to-present) is only valid while the window is visible: covered, the compositor drops frames; minimized, it also throttles drawables.

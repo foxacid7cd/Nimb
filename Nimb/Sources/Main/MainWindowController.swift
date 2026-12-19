@@ -172,6 +172,9 @@ extension MainWindowController: NSWindowDelegate {
   /// Minimized, hidden or covered, nothing would show the frames, so building
   /// them waits until the window shows again.
   public func windowDidChangeOcclusionState(_: Notification) {
+    guard !UserDefaults.standard.rendersWhileHidden else {
+      return
+    }
     GridSceneBuildQueue.shared.setPaused(!customWindow.occlusionState.contains(.visible))
   }
 
