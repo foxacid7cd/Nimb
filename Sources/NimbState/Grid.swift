@@ -21,13 +21,13 @@ public struct Grid: Sendable, Identifiable {
 
   /// How far a grid's rows moved over a frame, for renderers that animate it.
   public struct ScrollUpdate: Sendable, Equatable {
+    public static let discontinuous = Self(rectangle: nil, rowsCount: 0)
+
     /// The rectangle that moved, or nil once anything else moved or redrew
     /// the rows, so the motion cannot be followed.
-    public var rectangle: IntegerRectangle?
+    public var rectangle: IntegerRectangle? = nil
     /// Positive when the text moved up.
     public var rowsCount: Int
-
-    public static let discontinuous = Self(rectangle: nil, rowsCount: 0)
 
     public init(rectangle: IntegerRectangle?, rowsCount: Int) {
       self.rectangle = rectangle
