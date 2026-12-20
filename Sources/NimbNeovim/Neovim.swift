@@ -17,10 +17,43 @@ public final class Neovim: Sendable {
     public var standardError: String
   }
 
+  /// What to run and with which runtime.
+  @PublicInit
+  public struct Configuration: Sendable {
+    /// The Neovim inside the app bundle, configured by the user's defaults.
+    public static var bundled: Configuration {
+      guard let executablePath = Bundle.main.path(forAuxiliaryExecutable: "nvim") else {
+        preconditionFailure(
+          "nvim is missing from the app bundle; run 'make neovim' and rebuild",
+        )
+      }
+      let runtimeURL = Bundle.main.resourceURL!.appending(path: "nvim")
+      return .init(
+        executableURL: URL(filePath: executablePath),
+        vimRuntimeURL: runtimeURL.appending(path: "runtime"),
+        nimbModulesURL: runtimeURL.appending(path: "runtime/lua/nimb-gui"),
+        nimbInitURL: runtimeURL.appending(path: "init.lua"),
+        vimrc: UserDefaults.standard.vimrc,
+        environmentOverlay: UserDefaults.standard.environmentOverlay,
+        usesLoginShell: true,
+      )
+    }
+
+    public var executableURL: URL
+    public var vimRuntimeURL: URL
+    /// The nimb-gui Lua modules and the init.lua that attaches them, sent on every attach.
+    public var nimbModulesURL: URL
+    public var nimbInitURL: URL
+    public var vimrc: Vimrc
+    public var environmentOverlay: [String: String]
+    /// Starts Neovim with the login shell's environment, so PATH and the rest match the terminal.
+    public var usesLoginShell: Bool
+  }
+
   private final class Launch: @unchecked Sendable {
     let process: Process
     let standardError: StandardErrorBuffer
-    let shell: String
+    let shell: String?
     let shellEnvironment: [String: String]
     let nvimExecutablePath: String
     let nvimArguments: [String]
@@ -28,7 +61,7 @@ public final class Neovim: Sendable {
     init(
       process: Process,
       standardError: StandardErrorBuffer,
-      shell: String,
+      shell: String?,
       shellEnvironment: [String: String],
       nvimExecutablePath: String,
       nvimArguments: [String],
@@ -44,7 +77,10 @@ public final class Neovim: Sendable {
     /// Starts Neovim with the login shell's environment, captured earlier,
     /// so no shell runs in between. Without one, the shell set up in makeLaunch stays.
     func startDirectly() async {
-      guard let environment = await LoginShellEnvironment.resolve(shell: shell, base: shellEnvironment) else {
+      guard
+        let shell,
+        let environment = await LoginShellEnvironment.resolve(shell: shell, base: shellEnvironment)
+      else {
         return
       }
       process.executableURL = URL(filePath: nvimExecutablePath)
@@ -106,43 +142,39 @@ public final class Neovim: Sendable {
 
   private let launch: Mutex<Launch>
   private let workingDirectory: URL?
+  private let configuration: Configuration
 
   /// `workingDirectory` is where Neovim starts, now and after a restart; the
   /// home directory when nil.
-  public init(workingDirectory: URL? = nil) {
+  public init(workingDirectory: URL? = nil, configuration: Configuration = .bundled) {
     self.workingDirectory = workingDirectory
-    let launch = Self.makeLaunch(workingDirectory: workingDirectory)
+    self.configuration = configuration
+    let launch = Self.makeLaunch(workingDirectory: workingDirectory, configuration: configuration)
     self.launch = .init(launch)
     api = .init(RPC(ProcessChannel(launch.process)))
   }
 
-  private static func makeLaunch(workingDirectory: URL?) -> Launch {
+  private static func makeLaunch(workingDirectory: URL?, configuration: Configuration) -> Launch {
     let process = Process()
 
     process.qualityOfService = .userInteractive
 
-    var environment = UserDefaults.standard.environmentOverlay
+    var environment = configuration.environmentOverlay
     // percentEncoded: false, because this is a filesystem path and not a URL
     // component, and a path with a space would otherwise arrive with %20.
-    environment["VIMRUNTIME"] = Bundle.main.resourceURL!
-      .appending(path: "nvim")
-      .appending(path: "runtime")
+    environment["VIMRUNTIME"] = configuration.vimRuntimeURL
       .absoluteURL
       .path(percentEncoded: false)
       .replacing(/\/$/, with: "")
     // Paths travel in the environment, so a space or quote cannot rewrite the
     // command. The login shell picks up PATH; exec avoids a parent process.
-    guard let nvimExecutablePath = Bundle.main.path(forAuxiliaryExecutable: "nvim") else {
-      preconditionFailure(
-        "nvim is missing from the app bundle; run 'make neovim' and rebuild",
-      )
-    }
+    let nvimExecutablePath = configuration.executableURL.path(percentEncoded: false)
     let shellEnvironment = environment
     environment["NIMB_NVIM_EXECUTABLE"] = nvimExecutablePath
 
     var vimrcArgument = ""
     var nvimArguments = ["--embed"]
-    switch UserDefaults.standard.vimrc {
+    switch configuration.vimrc {
     case .default:
       break
 
@@ -161,15 +193,22 @@ public final class Neovim: Sendable {
       nvimArguments += ["-u", url.path(percentEncoded: false)]
     }
 
-    process.environment = environment
-
-    let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
-    process.executableURL = URL(filePath: shell)
-    process.arguments = [
-      "-l",
-      "-c",
-      "exec \"$NIMB_NVIM_EXECUTABLE\" --embed" + vimrcArgument,
-    ]
+    var shell: String?
+    if configuration.usesLoginShell {
+      let loginShell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+      shell = loginShell
+      process.environment = environment
+      process.executableURL = URL(filePath: loginShell)
+      process.arguments = [
+        "-l",
+        "-c",
+        "exec \"$NIMB_NVIM_EXECUTABLE\" --embed" + vimrcArgument,
+      ]
+    } else {
+      process.environment = ProcessInfo.processInfo.environment.merging(shellEnvironment) { $1 }
+      process.executableURL = configuration.executableURL
+      process.arguments = nvimArguments
+    }
 
     process.currentDirectoryURL = workingDirectory ?? FileManager.default
       .homeDirectoryForCurrentUser
@@ -201,7 +240,7 @@ public final class Neovim: Sendable {
   }
 
   public func restart(outerGridSize: IntegerSize? = nil) async throws -> Termination {
-    let newLaunch = Self.makeLaunch(workingDirectory: workingDirectory)
+    let newLaunch = Self.makeLaunch(workingDirectory: workingDirectory, configuration: configuration)
     launch.withLock { $0 = newLaunch }
     api.rpc.reconnect(to: ProcessChannel(newLaunch.process))
     return try await run(newLaunch, outerGridSize: outerGridSize)
@@ -297,8 +336,7 @@ public final class Neovim: Sendable {
   /// Sent on every attach instead of relying on the server's runtime, which
   /// lacks nimb-gui when the server came from :connect.
   private func installRuntime() async throws {
-    let runtimeURL = Bundle.main.resourceURL!.appending(path: "nvim")
-    let moduleURL = runtimeURL.appending(path: "runtime/lua/nimb-gui")
+    let moduleURL = configuration.nimbModulesURL
     var modules = [Value: Value]()
     for name in try FileManager.default.contentsOfDirectory(atPath: moduleURL.path(percentEncoded: false))
       where name.hasSuffix(".lua")
@@ -307,7 +345,7 @@ public final class Neovim: Sendable {
     }
     try await api.nvimExecLua(code: Self.installModulesLua, args: [.dictionary(modules)])
 
-    let initLua = try String(contentsOf: runtimeURL.appending(path: "init.lua"), encoding: .utf8)
+    let initLua = try String(contentsOf: configuration.nimbInitURL, encoding: .utf8)
     try await api.nvimExecLua(code: initLua, args: [])
   }
 

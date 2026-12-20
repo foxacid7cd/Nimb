@@ -126,7 +126,7 @@ public extension UserDefaults {
   }
 }
 
-public enum Vimrc {
+public enum Vimrc: Sendable {
   case `default`
   case norc
   case none
