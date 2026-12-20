@@ -43,6 +43,18 @@ enum Redraw {
     })
   }
 
+  static func window(_ number: UInt8) -> Value {
+    .ext(type: References.Window.type, data: Data([number]))
+  }
+
+  static func tabpage(_ number: UInt8) -> Value {
+    .ext(type: References.Tabpage.type, data: Data([number]))
+  }
+
+  static func buffer(_ number: UInt8) -> Value {
+    .ext(type: References.Buffer.type, data: Data([number]))
+  }
+
   static func line(grid: Int = 1, row: Int, column: Int = 0, _ text: String, highlightID: Int = 0) -> Value {
     call("grid_line", [.integer(grid), .integer(row), .integer(column), cells(text, highlightID: highlightID), false])
   }
@@ -117,6 +129,20 @@ extension Grid {
     (0 ..< rowsCount).map { row in
       String(layout.cells.rowSlice(row).compactMap(\.character))
     }
+  }
+
+  var plainWindow: Window? {
+    if case let .plain(window) = associatedWindow {
+      return window
+    }
+    return nil
+  }
+
+  var floatingWindow: FloatingWindow? {
+    if case let .floating(window) = associatedWindow {
+      return window
+    }
+    return nil
   }
 
   func cell(column: Int, row: Int) -> Cell {

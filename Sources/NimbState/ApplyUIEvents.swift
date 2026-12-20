@@ -315,7 +315,7 @@ public extension Actions {
                 .grids[params.grid] != nil
             else {
               logger.error("winPos UI event: Grid \(params.grid) doesn't exist or destroyed")
-              break
+              continue
             }
 
             state.grids[params.grid]?.associatedWindow = .plain(
@@ -344,7 +344,7 @@ public extension Actions {
                 .grids[params.grid] != nil
             else {
               logger.error("winFloatPos UI event: Grid \(params.grid) doesn't exist or destroyed")
-              break
+              continue
             }
 
             state.grids[params.grid]?.associatedWindow = .floating(
@@ -370,7 +370,7 @@ public extension Actions {
           for params in batch {
             if state.grids[params.grid] == nil {
               logger.error("winHide UI event: grid \(params.grid) doesn't exist or destroyed")
-              break
+              continue
             }
 
             state.grids[params.grid]?.isHidden = true
@@ -385,7 +385,7 @@ public extension Actions {
           for params in batch {
             if state.grids[params.grid] == nil {
               logger.error("winClose UI event: Grid \(params.grid) doesn't exist or destroyed")
-              break
+              continue
             }
             state.grids[params.grid]?.associatedWindow = nil
             state.viewports.removeValue(forKey: params.grid)
@@ -405,7 +405,7 @@ public extension Actions {
                 .grids[params.grid] != nil
             else {
               logger.error("msgSetPos UI event: Grid \(params.grid) doesn't exist or destroyed")
-              break
+              continue
             }
 
             // Nvim hides the message grid by repositioning it at or past the
@@ -741,7 +741,7 @@ public extension Actions {
             // replacement below copy the entire buffer.
             guard state.grids[gridID] != nil else {
               handleError(Failure("grid line event: Grid doesn't exist or destroyed", gridID))
-              break gridLines
+              continue gridLines
             }
 
             let cells = measuringRenderStage("grid line expand", .gridLineExpand) {
