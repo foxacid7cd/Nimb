@@ -263,6 +263,7 @@ public struct Grid: Sendable, Identifiable {
       {
         drawRuns.cursorDrawRun = nil
       }
+      _ = rebuildCursorDrawRun(font: font, appearance: appearance)
 
       return .needsDisplay
 
@@ -270,8 +271,6 @@ public struct Grid: Sendable, Identifiable {
       if offset.columnsCount != 0 {
         logger.error("horizontal scroll not supported!!!")
       }
-
-      var shouldUpdateCursorDrawRun = false
 
       let toRectangle = rectangle
         .applying(offset: -offset)
@@ -286,6 +285,7 @@ public struct Grid: Sendable, Identifiable {
       // and leave every cell put. Disturbed rows are destinations and sources.
       // Layouts and draw runs rotate too: recycled rows must match their cells,
       // which a line update equal to them leaves untouched.
+      var disturbedRows = toRectangle.rows
       if isFullWidth {
         let lower = min(
           toRectangle.rows.lowerBound,
@@ -298,6 +298,7 @@ public struct Grid: Sendable, Identifiable {
         layout.cells.rotateRows(lower ..< upper, by: offset.rowsCount)
         layout.rowLayouts.rotate(lower ..< upper, by: offset.rowsCount)
         drawRuns.rowDrawRuns.rotate(lower ..< upper, by: offset.rowsCount)
+        disturbedRows = lower ..< upper
       }
 
       for toRow in toRectangle.rows {
@@ -318,21 +319,13 @@ public struct Grid: Sendable, Identifiable {
             old: drawRuns.rowDrawRuns[toRow],
           )
         }
-
-        if
-          drawRuns.cursorDrawRun != nil,
-          drawRuns.cursorDrawRun!.origin.row == toRow,
-          rectangle.columns.contains(drawRuns.cursorDrawRun!.origin.column)
-        {
-          shouldUpdateCursorDrawRun = true
-        }
       }
 
-      if shouldUpdateCursorDrawRun {
-        drawRuns.cursorDrawRun!.updateParent(
-          with: layout,
-          rowDrawRuns: drawRuns.rowDrawRuns,
-        )
+      if
+        let cursorDrawRun = drawRuns.cursorDrawRun,
+        disturbedRows.contains(cursorDrawRun.origin.row)
+      {
+        _ = rebuildCursorDrawRun(font: font, appearance: appearance)
       }
 
       // Recycled rows changed too when the cells rotated.
@@ -343,6 +336,7 @@ public struct Grid: Sendable, Identifiable {
       layout.rowLayouts = layout.cells.rowSlices
         .map(RowLayout.init(rowCells:))
       drawRuns.renderDrawRuns(for: layout, font: font, appearance: appearance)
+      _ = rebuildCursorDrawRun(font: font, appearance: appearance)
       return .needsDisplay
 
     case let .cursor(style, position):
@@ -440,6 +434,14 @@ public struct Grid: Sendable, Identifiable {
       )
     }
 
+    if
+      let cursorRow = drawRuns.cursorDrawRun?.origin.row,
+      changedColumnsByRow[cursorRow] != nil,
+      let cursorRectangle = rebuildCursorDrawRun(font: font, appearance: appearance)
+    {
+      dirtyRectangles.append(cursorRectangle)
+    }
+
     return dirtyRectangles
   }
 
@@ -487,6 +489,20 @@ public struct Grid: Sendable, Identifiable {
       )
     }
     return didRefresh
+  }
+
+  /// Neovim sends the cursor only when it moves, so one over cells that changed
+  /// is rebuilt here; otherwise it keeps showing the old text. Returns its area.
+  private mutating func rebuildCursorDrawRun(font: Font, appearance: Appearance) -> IntegerRectangle? {
+    guard let cursorDrawRun = drawRuns.cursorDrawRun else {
+      return nil
+    }
+    _ = apply(
+      update: .cursor(style: cursorDrawRun.style, position: cursorDrawRun.origin),
+      font: font,
+      appearance: appearance,
+    )
+    return drawRuns.cursorDrawRun?.rectangle ?? cursorDrawRun.rectangle
   }
 }
 

@@ -165,6 +165,27 @@ struct ApplyUIEventsTests {
     harness.expectClean()
   }
 
+  @Test func `cursor shows the new text under it when it does not move`() throws {
+    var harness = try harness()
+    try harness.redraw(
+      Redraw.call("mode_info_set", [true, [["cursor_shape": "block"]]]),
+      Redraw.call("mode_change", ["normal", 0]),
+      Redraw.line(row: 0, "abc"),
+      Redraw.call("grid_cursor_goto", [1, 0, 1]),
+      Redraw.flush,
+    )
+
+    try harness.redraw(Redraw.line(row: 0, "ac "), Redraw.flush)
+
+    let parent = try #require(harness.state.outerGrid?.drawRuns.cursorDrawRun?.parentDrawRun)
+    guard case let .text(text, _, _) = parent.rowPartContent else {
+      Issue.record("Expected text under the cursor, got \(parent.rowPartContent)")
+      return
+    }
+    #expect(text == "ac")
+    harness.expectClean()
+  }
+
   @Test func `grid_destroy removes the grid`() throws {
     var harness = try harness()
     try harness.redraw(Redraw.call("grid_resize", [2, 3, 1]), Redraw.flush)
