@@ -3,24 +3,22 @@
 import NimbCore
 import NimbNeovim
 
-/// Sends a window's scroll steps to Neovim, one request at a time. Steps taken
-/// while one is in flight add up, so a reversal cancels them instead of
-/// queueing behind a slow redraw.
+/// Sends a window's scroll steps to Neovim as wheel events, one per line or
+/// column, since Nimb sets 'mousescroll' to 1. One batch at a time: a request
+/// sent after it is answered once Neovim has taken the events, so steps taken
+/// meanwhile add up and a reversal cancels them.
 @MainActor
 final class ScrollSender {
   struct Step {
     var lines: Int
     var columns: Int
-    var windowID: References.Window? = nil
     var gridID: Int
     var row: Int
     var column: Int
     var modifier: String
-    /// A trackpad's lines and columns, rather than a wheel's notches.
-    var isPrecise: Bool
   }
 
-  /// Most lines or columns one request may scroll. The rest is dropped, so a
+  /// Most lines or columns one batch may scroll. The rest is dropped, so a
   /// hard flick cannot commit to a long redraw.
   static let maxStep = 15
 
@@ -62,18 +60,29 @@ final class ScrollSender {
     }
     pending = nil
     isSending = true
+
+    var calls = [any APIFunction]()
+    func appendEvents(count: Int, action: String) {
+      // Under a modifier an event scrolls a page or runs a mapping, so one does.
+      let count = step.modifier.isEmpty ? count : min(count, 1)
+      for _ in 0 ..< count {
+        calls.append(APIFunctions.NvimInputMouse(
+          button: "wheel",
+          action: action,
+          modifier: step.modifier,
+          grid: step.gridID,
+          row: step.row,
+          col: step.column,
+        ))
+      }
+    }
+    appendEvents(count: abs(step.columns), action: step.columns < 0 ? "left" : "right")
+    appendEvents(count: abs(step.lines), action: step.lines < 0 ? "up" : "down")
+    store.api.fastCallsTransaction(with: calls)
+
     let generation = generation
     Task {
-      try? await store.api.scroll(
-        window: step.windowID,
-        gridID: step.gridID,
-        row: step.row,
-        column: step.column,
-        lines: step.lines,
-        columns: step.columns,
-        modifier: step.modifier,
-        isPrecise: step.isPrecise,
-      )
+      _ = try? await store.api.call(APIFunctions.NvimExecLua(code: "", args: []))
       guard generation == self.generation else {
         return
       }
