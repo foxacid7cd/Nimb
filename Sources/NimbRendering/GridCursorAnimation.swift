@@ -118,11 +118,12 @@ public struct GridCursorAnimation: Sendable {
   }
 
   private mutating func advance(to now: CFTimeInterval) {
-    let elapsed = max(0, now - time)
-    time = now
-    guard elapsed > 0 else {
+    // Frames from the main thread and the presentation queue can arrive out of order.
+    guard now > time else {
       return
     }
+    let elapsed = now - time
+    time = now
     for index in corners.indices where corners[index].velocity != .zero || corners[index].position != targetCorners[index] {
       let frequency = corners[index].frequency
       let offset = corners[index].position - targetCorners[index]

@@ -120,8 +120,9 @@ public struct GridMetalCursorShape {
   public var headLength: Float
   public var tailLength: Float
 
-  /// From corners in drawable pixels, in either winding. Behind the leading
-  /// edge along `direction`, past `headLength` pixels, it fades into a trail.
+  /// From corners in drawable pixels, in any order: it covers their convex
+  /// hull, since corners easing at different rates can cross. Behind the
+  /// leading edge along `direction`, past `headLength` pixels, it fades into a trail.
   public init(
     corners: [SIMD2<Float>],
     color: SIMD4<Float>,
@@ -129,20 +130,39 @@ public struct GridMetalCursorShape {
     direction: SIMD2<Float> = .zero,
     headLength: Float = 0,
   ) {
-    var area: Float = 0
-    for index in corners.indices {
-      let (a, b) = (corners[index], corners[(index + 1) % corners.count])
-      area += a.x * b.y - b.x * a.y
+    var hull = Self.convexHull(of: corners)
+    while hull.count < 4 {
+      hull.append(hull.last ?? .zero)
     }
-    let wound = area < 0 ? Array(corners.reversed()) : corners
     let projections = corners.map { ($0 * direction).sum() }
-    self.corners = (wound[0], wound[1], wound[2], wound[3])
+    self.corners = (hull[0], hull[1], hull[2], hull[3])
     self.color = color
     self.textureSize = textureSize
     self.direction = direction
     headProjection = projections.max() ?? 0
     self.headLength = headLength
     tailLength = (projections.max() ?? 0) - (projections.min() ?? 0)
+  }
+
+  /// Andrew's monotone chain, wound so the shoelace area is positive.
+  private static func convexHull(of points: [SIMD2<Float>]) -> [SIMD2<Float>] {
+    let sorted = points.sorted { ($0.x, $0.y) < ($1.x, $1.y) }
+    func cross(_ o: SIMD2<Float>, _ a: SIMD2<Float>, _ b: SIMD2<Float>) -> Float {
+      (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+    }
+    func chain(_ points: some Sequence<SIMD2<Float>>) -> [SIMD2<Float>] {
+      var chain = [SIMD2<Float>]()
+      for point in points {
+        while chain.count >= 2, cross(chain[chain.count - 2], chain[chain.count - 1], point) <= 0 {
+          chain.removeLast()
+        }
+        chain.append(point)
+      }
+      return chain
+    }
+    let lower = chain(sorted)
+    let upper = chain(sorted.reversed())
+    return Array(lower.dropLast() + upper.dropLast())
   }
 }
 

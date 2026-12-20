@@ -17,6 +17,14 @@ struct GridCursorRenderingTests {
     #expect(red[3][4] == 0 && red[4][3] == 0 && red[10][11] == 0 && red[9][12] == 0)
   }
 
+  @Test func `crossed corners cover their hull`() throws {
+    // A bowtie: the second and fourth corners swapped.
+    let red = try render([.init(2, 2), .init(14, 14), .init(14, 2), .init(2, 14)])
+    #expect(red[8][8] == 255)
+    #expect(red[4][8] == 255 && red[8][4] == 255 && red[12][8] == 255 && red[8][12] == 255)
+    #expect(red[0][0] == 0 && red[15][15] == 0)
+  }
+
   @Test func `the trail behind the head fades out`() throws {
     // Stretched from x 0 to 16, heading right, with a 4 pixel head.
     let red = try render([.init(0, 12), .init(16, 12), .init(16, 4), .init(0, 4)], direction: .init(1, 0), headLength: 4)
