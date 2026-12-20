@@ -27,6 +27,9 @@ final class TablineView: NSVisualEffectView, Rendering {
   private let bufferButton = TablineItemView()
   private var bufferListPopover: NSPopover? = nil
   private var bufferListClosedAt: CFTimeInterval = 0
+  /// The current buffer while it is unlisted, like :help, which the tabline leaves out.
+  private var unlistedBuffer: Buffer? = nil
+  private var fetchingBufferID: Buffer.ID? = nil
   private let tabsControl = NSSegmentedControl()
   private let titleTextField = NSTextField(labelWithString: "")
   private let documentIconView = TablineDocumentIconView()
@@ -161,9 +164,44 @@ final class TablineView: NSVisualEffectView, Rendering {
       return
     }
     bufferButton.isHidden = false
-    bufferButton.buffer = tabline.buffers.first { $0.id == tabline.currentBufferID }
+    if tabline.buffers.contains(where: { $0.id == tabline.currentBufferID }) {
+      unlistedBuffer = nil
+    } else if unlistedBuffer?.id != tabline.currentBufferID {
+      fetchUnlistedBuffer(tabline.currentBufferID)
+    }
+    let buffers = shownBuffers(of: tabline)
+    // Keeps the last name while an unlisted buffer's is on its way.
+    if let current = buffers.first(where: { $0.id == tabline.currentBufferID }) {
+      bufferButton.buffer = current
+    }
     (bufferListPopover?.contentViewController as? BufferListViewController)?
-      .update(buffers: tabline.buffers, currentBufferID: tabline.currentBufferID)
+      .update(buffers: buffers, currentBufferID: tabline.currentBufferID)
+  }
+
+  private func shownBuffers(of tabline: Tabline) -> [Buffer] {
+    guard let unlistedBuffer, unlistedBuffer.id == tabline.currentBufferID else {
+      return tabline.buffers
+    }
+    return [unlistedBuffer] + tabline.buffers
+  }
+
+  private func fetchUnlistedBuffer(_ bufferID: Buffer.ID) {
+    guard fetchingBufferID != bufferID else {
+      return
+    }
+    fetchingBufferID = bufferID
+    Task { @MainActor [weak self, store] in
+      let name = try? await store.api.call(APIFunctions.NvimBufGetName(bufferID: bufferID))
+      guard let self, fetchingBufferID == bufferID else {
+        return
+      }
+      fetchingBufferID = nil
+      guard let name, state.tabline?.currentBufferID == bufferID else {
+        return
+      }
+      unlistedBuffer = .init(id: bufferID, name: name)
+      reloadBuffers()
+    }
   }
 
   private func toggleBufferList() {
@@ -177,7 +215,7 @@ final class TablineView: NSVisualEffectView, Rendering {
     }
 
     let controller = BufferListViewController()
-    controller.update(buffers: tabline.buffers, currentBufferID: tabline.currentBufferID)
+    controller.update(buffers: shownBuffers(of: tabline), currentBufferID: tabline.currentBufferID)
     let popover = NSPopover()
     popover.behavior = .transient
     popover.animates = true
