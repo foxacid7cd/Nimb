@@ -25,11 +25,6 @@ public class GridView: NSView, CALayerDelegate, Rendering {
   /// genuinely diagonal one stays unpinned.
   private static let scrollAxisLockRatio = 2.0
 
-  /// What a wheel notch scrolls: Neovim's own 'mousescroll' default, which Nimb
-  /// replaces with single steps.
-  private static let wheelNotchLines = 3
-  private static let wheelNotchColumns = 6
-
   /// Set by a key press or click, so the momentum of the gesture before it
   /// stops instead of scrolling on, as in native scroll views.
   private static var isMomentumCancelled = false
@@ -235,9 +230,9 @@ public class GridView: NSView, CALayerDelegate, Rendering {
       }
       (lines, columns) = steps
     } else {
-      // A wheel reports notches, not points, and every notch moves.
-      lines = Int((-event.scrollingDeltaY).rounded(.awayFromZero)) * Self.wheelNotchLines
-      columns = Int((-event.scrollingDeltaX).rounded(.awayFromZero)) * Self.wheelNotchColumns
+      // A wheel reports lines, not points, and every notch moves.
+      lines = Int((-event.scrollingDeltaY).rounded(.awayFromZero))
+      columns = Int((-event.scrollingDeltaX).rounded(.awayFromZero))
     }
 
     guard columns != 0 || lines != 0 else {
@@ -248,10 +243,12 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     scrollSender.send(.init(
       lines: lines,
       columns: columns,
+      windowID: state.viewports[gridID]?.windowID,
       gridID: gridID,
       row: point.row,
       column: point.column,
       modifier: event.modifierFlags.makeModifiers(isSpecialKey: false).joined(),
+      isPrecise: event.hasPreciseScrollingDeltas,
     ))
   }
 

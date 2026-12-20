@@ -83,6 +83,31 @@ public extension API {
     )
   }
 
+  func scroll(
+    window windowID: References.Window?,
+    gridID: Int,
+    row: Int,
+    column: Int,
+    lines: Int,
+    columns: Int,
+    modifier: String,
+    isPrecise: Bool,
+  ) async throws {
+    try await nimb(
+      method: "scroll",
+      parameters: [
+        windowID.map { .ext(type: References.Window.type, data: $0.data) } ?? .nil,
+        .integer(gridID),
+        .integer(row),
+        .integer(column),
+        .integer(lines),
+        .integer(columns),
+        .string(modifier),
+        .boolean(isPrecise),
+      ],
+    )
+  }
+
   func scrollWindow(_ windowID: References.Window, toTopLine topLine: Int) {
     nimbFast(
       method: "scroll_window",
