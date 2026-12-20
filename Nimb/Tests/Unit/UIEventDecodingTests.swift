@@ -26,7 +26,20 @@ struct UIEventDecodingTests {
   }
 
   @Test func `missing or mistyped parameters still fail`() {
-    #expect(throws: (any Error).self) { try Redraw.events([Redraw.call("grid_resize", [1, 80])]) }
-    #expect(throws: (any Error).self) { try Redraw.events([Redraw.call("grid_resize", [1, "80", 24])]) }
+    #expect(throws: Failure.self) { try Redraw.events([Redraw.call("grid_resize", [1, 80])]) }
+    #expect(throws: Failure.self) { try Redraw.events([Redraw.call("grid_resize", [1, "80", 24])]) }
+  }
+
+  @Test func `a failure names the event and shows only its parameters`() throws {
+    let failure = try #require(#expect(throws: Failure.self) {
+      try Redraw.events([
+        Redraw.call("grid_line", [1, 0, 0, Redraw.cells("unrelated"), false]),
+        Redraw.call("grid_resize", [1, 80, 24], [2, "80", 24]),
+        Redraw.flush,
+      ])
+    })
+    #expect(failure.message.hasPrefix("invalid grid_resize event\n"))
+    #expect(failure.message.contains("\"80\""))
+    #expect(!failure.message.contains("unrelated"))
   }
 }

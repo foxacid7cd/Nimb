@@ -138,24 +138,24 @@ public extension Array<UIEvent> {
     var accumulator = [UIEvent]()
     for rawParameter in rawRedrawNotificationParameters {
       guard case let .array(rawParameter) = rawParameter else {
-        throw Failure(rawRedrawNotificationParameters)
+        throw Failure("redraw batch is not an array", rawParameter)
       }
       guard case let .string(uiEventName) = rawParameter.first else {
-        throw Failure(rawRedrawNotificationParameters)
+        throw Failure("redraw batch has no event name", rawParameter.first as Any)
       }
       switch uiEventName {
         case "mode_info_set":
           var localAccumulator = [UIEvent.ModeInfoSet]()
           for rawUIEvent in rawParameter.dropFirst() {
             guard case let .array(rawUIEventParameters) = rawUIEvent else {
-              throw Failure(rawRedrawNotificationParameters)
+              throw Failure("invalid mode_info_set event", rawUIEvent)
             }
             guard
               rawUIEventParameters.count >= 2,
               case let .boolean(enabled) = rawUIEventParameters[0],
               case let .array(cursorStyles) = rawUIEventParameters[1]
             else {
-              throw Failure(rawRedrawNotificationParameters)
+              throw Failure("invalid mode_info_set event", rawUIEvent)
             }
             localAccumulator.append(.init(enabled: enabled, cursorStyles: cursorStyles))
           }
@@ -163,7 +163,7 @@ public extension Array<UIEvent> {
         case "flush":
           for rawUIEvent in rawParameter.dropFirst() {
             guard case .array = rawUIEvent else {
-              throw Failure(rawRedrawNotificationParameters)
+              throw Failure("invalid flush event", rawUIEvent)
             }
             accumulator.append(.flush)
           }
@@ -171,7 +171,7 @@ public extension Array<UIEvent> {
           var localAccumulator = [UIEvent.GridResize]()
           for rawUIEvent in rawParameter.dropFirst() {
             guard case let .array(rawUIEventParameters) = rawUIEvent else {
-              throw Failure(rawRedrawNotificationParameters)
+              throw Failure("invalid grid_resize event", rawUIEvent)
             }
             guard
               rawUIEventParameters.count >= 3,
@@ -179,7 +179,7 @@ public extension Array<UIEvent> {
               case let .integer(width) = rawUIEventParameters[1],
               case let .integer(height) = rawUIEventParameters[2]
             else {
-              throw Failure(rawRedrawNotificationParameters)
+              throw Failure("invalid grid_resize event", rawUIEvent)
             }
             localAccumulator.append(.init(grid: grid, width: width, height: height))
           }
@@ -188,7 +188,7 @@ public extension Array<UIEvent> {
           var localAccumulator = [UIEvent.GridLine]()
           for rawUIEvent in rawParameter.dropFirst() {
             guard case let .array(rawUIEventParameters) = rawUIEvent else {
-              throw Failure(rawRedrawNotificationParameters)
+              throw Failure("invalid grid_line event", rawUIEvent)
             }
             guard
               rawUIEventParameters.count >= 5,
@@ -198,7 +198,7 @@ public extension Array<UIEvent> {
               let data = RawCellRuns(rawUIEventParameters[3]),
               case let .boolean(wrap) = rawUIEventParameters[4]
             else {
-              throw Failure(rawRedrawNotificationParameters)
+              throw Failure("invalid grid_line event", rawUIEvent)
             }
             localAccumulator.append(.init(grid: grid, row: row, colStart: colStart, data: data, wrap: wrap))
           }
@@ -207,7 +207,7 @@ public extension Array<UIEvent> {
           var localAccumulator = [UIEvent.WinPos]()
           for rawUIEvent in rawParameter.dropFirst() {
             guard case let .array(rawUIEventParameters) = rawUIEvent else {
-              throw Failure(rawRedrawNotificationParameters)
+              throw Failure("invalid win_pos event", rawUIEvent)
             }
             guard
               rawUIEventParameters.count >= 6,
@@ -219,7 +219,7 @@ public extension Array<UIEvent> {
               case let .integer(width) = rawUIEventParameters[4],
               case let .integer(height) = rawUIEventParameters[5]
             else {
-              throw Failure(rawRedrawNotificationParameters)
+              throw Failure("invalid win_pos event", rawUIEvent)
             }
             localAccumulator.append(.init(grid: grid, windowID: windowID, startrow: startrow, startcol: startcol, width: width, height: height))
           }
@@ -228,7 +228,7 @@ public extension Array<UIEvent> {
           var localAccumulator = [UIEvent.WinFloatPos]()
           for rawUIEvent in rawParameter.dropFirst() {
             guard case let .array(rawUIEventParameters) = rawUIEvent else {
-              throw Failure(rawRedrawNotificationParameters)
+              throw Failure("invalid win_float_pos event", rawUIEvent)
             }
             guard
               rawUIEventParameters.count >= 11,
@@ -245,7 +245,7 @@ public extension Array<UIEvent> {
               case let .integer(screenRow) = rawUIEventParameters[9],
               case let .integer(screenCol) = rawUIEventParameters[10]
             else {
-              throw Failure(rawRedrawNotificationParameters)
+              throw Failure("invalid win_float_pos event", rawUIEvent)
             }
             localAccumulator.append(.init(grid: grid, windowID: windowID, anchor: anchor, anchorGrid: anchorGrid, anchorRow: anchorRow, anchorCol: anchorCol, mouseEnabled: mouseEnabled, zindex: zindex, compindex: compindex, screenRow: screenRow, screenCol: screenCol))
           }
@@ -254,7 +254,7 @@ public extension Array<UIEvent> {
           var localAccumulator = [UIEvent.WinViewport]()
           for rawUIEvent in rawParameter.dropFirst() {
             guard case let .array(rawUIEventParameters) = rawUIEvent else {
-              throw Failure(rawRedrawNotificationParameters)
+              throw Failure("invalid win_viewport event", rawUIEvent)
             }
             guard
               rawUIEventParameters.count >= 8,
@@ -268,7 +268,7 @@ public extension Array<UIEvent> {
               case let .integer(lineCount) = rawUIEventParameters[6],
               case let .integer(scrollDelta) = rawUIEventParameters[7]
             else {
-              throw Failure(rawRedrawNotificationParameters)
+              throw Failure("invalid win_viewport event", rawUIEvent)
             }
             localAccumulator.append(.init(grid: grid, windowID: windowID, topline: topline, botline: botline, curline: curline, curcol: curcol, lineCount: lineCount, scrollDelta: scrollDelta))
           }
@@ -277,7 +277,7 @@ public extension Array<UIEvent> {
           var localAccumulator = [UIEvent.TablineUpdate]()
           for rawUIEvent in rawParameter.dropFirst() {
             guard case let .array(rawUIEventParameters) = rawUIEvent else {
-              throw Failure(rawRedrawNotificationParameters)
+              throw Failure("invalid tabline_update event", rawUIEvent)
             }
             guard
               rawUIEventParameters.count >= 4,
@@ -288,7 +288,7 @@ public extension Array<UIEvent> {
               let bufferID = References.Buffer(type: rawBufferIDType, data: rawBufferIDData),
               case let .array(buffers) = rawUIEventParameters[3]
             else {
-              throw Failure(rawRedrawNotificationParameters)
+              throw Failure("invalid tabline_update event", rawUIEvent)
             }
             localAccumulator.append(.init(tabpageID: tabpageID, tabs: tabs, bufferID: bufferID, buffers: buffers))
           }

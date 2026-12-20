@@ -332,14 +332,15 @@ function files.UIEvent(metadata)
   s.line "var accumulator = [UIEvent]()"
   s.open "for rawParameter in rawRedrawNotificationParameters"
   s.open "guard case let .array(rawParameter) = rawParameter else"
-  s.line "throw Failure(rawRedrawNotificationParameters)"
+  s.line 'throw Failure("redraw batch is not an array", rawParameter)'
   s.close()
   s.open "guard case let .string(uiEventName) = rawParameter.first else"
-  s.line "throw Failure(rawRedrawNotificationParameters)"
+  s.line 'throw Failure("redraw batch has no event name", rawParameter.first as Any)'
   s.close()
   s.open "switch uiEventName"
   for _, event in ipairs(metadata.ui_events) do
     local case = camel_case(event.name, false)
+    local failure = ("throw Failure(%s, rawUIEvent)"):format(literal("invalid " .. event.name .. " event"))
     s.line(("case %s:"):format(literal(event.name)))
     s.indent()
     if #event.parameters > 0 then
@@ -351,7 +352,7 @@ function files.UIEvent(metadata)
     else
       s.open "guard case let .array(rawUIEventParameters) = rawUIEvent else"
     end
-    s.line "throw Failure(rawRedrawNotificationParameters)"
+    s.line(failure)
     s.close()
     -- Parameters a newer Neovim appends are ignored, as ui-events asks.
     local conditions = { "rawUIEventParameters.count >= " .. #event.parameters }
@@ -372,7 +373,7 @@ function files.UIEvent(metadata)
       s.open "else"
     end
     if #conditions > 0 then
-      s.line "throw Failure(rawRedrawNotificationParameters)"
+      s.line(failure)
       s.close()
     end
     for index, parameter in ipairs(event.parameters) do

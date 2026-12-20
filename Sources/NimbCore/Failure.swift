@@ -25,7 +25,7 @@ public struct Failure: LocalizedError, Sendable {
   ) {
     message = context
       .map { object in
-        dumped(object)
+        object as? String ?? dumped(object)
       }
       .joined(separator: "\n")
     self.fileID = fileID
