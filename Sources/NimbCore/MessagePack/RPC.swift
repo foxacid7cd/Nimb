@@ -57,6 +57,7 @@ public final class RPC: Sendable {
       // A fresh unpacker per channel: half a message from the old server must
       // not lead into the new one's stream.
       await read(from: target.channel, into: storage, yieldingTo: continuation)
+      storage.channelClosed(target.number)
       guard !Task.isCancelled else {
         break
       }
@@ -127,6 +128,7 @@ public final class RPC: Sendable {
     }
   }
 
+  /// Fails rather than waits when the channel closes before answering.
   @discardableResult
   public func call(
     method: String,
@@ -134,13 +136,31 @@ public final class RPC: Sendable {
   ) async
   -> Message.Response.Result {
     await withCheckedContinuation { continuation in
-      send(request: .init(
-        id: storage.announceRequest {
-          continuation.resume(returning: $0.result)
-        },
-        method: method,
-        parameters: parameters,
-      ))
+      let unanswered = target.withLock { target -> Message.Response.Result? in
+        guard
+          let id = storage.announceRequest(onChannel: target.number, { response in
+            continuation.resume(returning: response.result)
+          })
+        else {
+          return .failure(.string("Neovim closed the channel before \(method) was sent"))
+        }
+        let data = packer.withLock {
+          $0.pack(Message.Request(id: id, method: method, parameters: parameters).makeValue())
+        }
+        do {
+          try target.channel.write(data)
+          return nil
+        } catch {
+          // Already failed if the channel closed meanwhile; resuming twice traps.
+          guard storage.removeRequest(id: id) else {
+            return nil
+          }
+          return .failure(.string("Could not send \(method): \(error)"))
+        }
+      }
+      if let unanswered {
+        continuation.resume(returning: unanswered)
+      }
     }
   }
 
@@ -208,26 +228,62 @@ public final class RPC: Sendable {
 /// Lock rather than actor isolation, so allocating a request id is a plain
 /// synchronous call and sends need no task that could race another to the pipe.
 private final class Storage: Sendable {
+  private struct PendingRequest {
+    var channelNumber: Int
+    var handler: @Sendable (Message.Response) -> Void
+  }
+
   private struct State {
-    var currentRequests = [Int: @Sendable (Message.Response) -> Void]()
+    var currentRequests = [Int: PendingRequest]()
     var announcedRequestsCount = 0
+    /// Channels close in the order they are numbered.
+    var lastClosedChannelNumber = -1
     var requestResponder: (@Sendable (Message.Request) -> Void)? = nil
   }
 
   private let state = Mutex(State())
 
-  func announceRequest(
-    _ handler: (@Sendable (Message.Response) -> Void)? = nil,
-  )
-    -> Int
-  {
+  func announceRequest() -> Int {
     state.withLock { state in
       let id = state.announcedRequestsCount
       state.announcedRequestsCount &+= 1
-      if let handler {
-        state.currentRequests[id] = handler
-      }
       return id
+    }
+  }
+
+  /// Nil when the channel has already closed, so no answer could arrive.
+  func announceRequest(
+    onChannel channelNumber: Int,
+    _ handler: @escaping @Sendable (Message.Response) -> Void,
+  )
+    -> Int?
+  {
+    state.withLock { state in
+      guard channelNumber > state.lastClosedChannelNumber else {
+        return nil
+      }
+      let id = state.announcedRequestsCount
+      state.announcedRequestsCount &+= 1
+      state.currentRequests[id] = .init(channelNumber: channelNumber, handler: handler)
+      return id
+    }
+  }
+
+  func removeRequest(id: Int) -> Bool {
+    state.withLock { $0.currentRequests.removeValue(forKey: id) != nil }
+  }
+
+  func channelClosed(_ channelNumber: Int) {
+    let unanswered = state.withLock { state -> [(id: Int, request: PendingRequest)] in
+      state.lastClosedChannelNumber = max(state.lastClosedChannelNumber, channelNumber)
+      let unanswered = state.currentRequests.filter { $0.value.channelNumber <= channelNumber }
+      for id in unanswered.keys {
+        state.currentRequests[id] = nil
+      }
+      return unanswered.map { ($0.key, $0.value) }
+    }
+    for (id, request) in unanswered {
+      request.handler(.init(id: id, result: .failure(.string("Neovim closed the channel before answering"))))
     }
   }
 
@@ -246,11 +302,9 @@ private final class Storage: Sendable {
   ) {
     // Taken under the lock, invoked outside it: the handler resumes a
     // continuation, and what that wakes must not run while the lock is held.
-    let handler = state.withLock { state -> (@Sendable (Message.Response) -> Void)? in
-      let handler = state.currentRequests[id]
-      state.currentRequests[id] = nil
-      return handler
+    let request = state.withLock { state in
+      state.currentRequests.removeValue(forKey: id)
     }
-    handler?(response)
+    request?.handler(response)
   }
 }

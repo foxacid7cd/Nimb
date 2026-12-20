@@ -272,14 +272,21 @@ public final class Neovim: Sendable {
       try await installRuntime()
       try await attachUI(outerGridSize: outerGridSize)
     } catch {
-      if process.isRunning {
-        process.terminate()
-        _ = await terminations.first(where: { _ in true })
+      guard process.isRunning else {
+        // Neovim exiting during startup is what failed the call; report the exit.
+        return await termination(of: launch, terminations: terminations)
       }
+      process.terminate()
+      _ = await terminations.first(where: { _ in true })
       process.terminationHandler = nil
       throw error
     }
 
+    return await termination(of: launch, terminations: terminations)
+  }
+
+  private func termination(of launch: Launch, terminations: AsyncStream<Int32>) async -> Termination {
+    let process = launch.process
     let status = await terminations.first(where: { _ in true }) ?? process.terminationStatus
     process.terminationHandler = nil
     let reason: Termination.Reason = process.terminationReason == .exit ? .exit : .uncaughtSignal

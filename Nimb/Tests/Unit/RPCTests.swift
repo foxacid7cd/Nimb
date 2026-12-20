@@ -7,11 +7,14 @@ import Testing
 
 /// A Channel whose incoming bytes the test feeds and whose writes it reads back.
 final class FakeChannel: Channel {
+  struct WriteFailed: Error { }
+
   let dataBatches: AsyncStream<Data>
   let writes: AsyncStream<Data>
 
   private let incoming: AsyncStream<Data>.Continuation
   private let outgoing: AsyncStream<Data>.Continuation
+  private let failsWrites = Atomic(false)
 
   init() {
     (dataBatches, incoming) = AsyncStream.makeStream()
@@ -19,7 +22,14 @@ final class FakeChannel: Channel {
   }
 
   func write(_ data: Data) throws {
+    guard !failsWrites.load(ordering: .relaxed) else {
+      throw WriteFailed()
+    }
     outgoing.yield(data)
+  }
+
+  func failWrites() {
+    failsWrites.store(true, ordering: .relaxed)
   }
 
   func receive(_ values: Value...) {
@@ -234,6 +244,68 @@ struct RPCTests {
       Issue.record("Expected the second channel to close")
       return
     }
+  }
+
+  @Test func `call fails when the channel closes before the answer`() async throws {
+    let channel = FakeChannel()
+    let rpc = RPC(channel)
+    var written = WrittenMessages(channel)
+
+    async let result = rpc.call(method: "nvim_eval", withParameters: ["1"])
+    _ = try await written.nextRequest()
+    channel.close()
+
+    guard case .failure = await result else {
+      Issue.record("Expected a failure")
+      return
+    }
+  }
+
+  @Test func `call on a closed channel fails at once`() async throws {
+    let channel = FakeChannel()
+    let rpc = RPC(channel)
+    var events = rpc.events.makeAsyncIterator()
+    channel.close()
+    guard case .channelClosed(0) = try await events.next() else {
+      Issue.record("Expected the channel to close")
+      return
+    }
+
+    guard case .failure = await rpc.call(method: "nvim_eval", withParameters: ["1"]) else {
+      Issue.record("Expected a failure")
+      return
+    }
+  }
+
+  @Test func `call fails when it cannot be written`() async {
+    let channel = FakeChannel()
+    let rpc = RPC(channel)
+    channel.failWrites()
+
+    guard case .failure = await rpc.call(method: "nvim_eval", withParameters: ["1"]) else {
+      Issue.record("Expected a failure")
+      return
+    }
+  }
+
+  @Test func `closing the old channel spares calls on the new one`() async throws {
+    let first = FakeChannel()
+    let second = FakeChannel()
+    let rpc = RPC(first)
+    var events = rpc.events.makeAsyncIterator()
+    var writtenToSecond = WrittenMessages(second)
+
+    rpc.reconnect(to: second)
+    async let result = rpc.call(method: "nvim_eval", withParameters: ["1"])
+    let request = try await writtenToSecond.nextRequest()
+    first.close()
+    guard case .channelClosed(0) = try await events.next() else {
+      Issue.record("Expected the first channel to close")
+      return
+    }
+    second.receive(Self.response(to: request.id, 1))
+
+    #expect(await result == .success(1))
   }
 
   @Test func `malformed bytes end the events with an error`() async {
