@@ -196,7 +196,7 @@ public final class GridMetalRenderer: @unchecked Sendable {
     return saturate(distance + 0.5);
   }
 
-  // Coverage, times an opacity that falls from 1 behind the head to about half,
+  // Coverage, times an opacity that stays 1 for the first tenth of the trail,
   // then fades out towards the tail.
   static float cursorOpacity(float2 p, constant CursorShape &shape) {
     float behind = shape.headProjection - dot(p, shape.direction);
@@ -204,7 +204,7 @@ public final class GridMetalRenderer: @unchecked Sendable {
     float opacity = 1.0;
     if (behind > shape.headLength && trailLength > 0.5) {
       float t = saturate((behind - shape.headLength) / trailLength);
-      opacity = mix(1.0, 0.55, smoothstep(0.0, 0.25, t)) * (1.0 - t);
+      opacity = 1.0 - saturate((t - 0.1) / 0.9);
     }
     return cursorCoverage(p, shape) * opacity;
   }

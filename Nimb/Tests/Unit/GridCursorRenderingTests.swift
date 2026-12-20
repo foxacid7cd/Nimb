@@ -22,8 +22,9 @@ struct GridCursorRenderingTests {
     let red = try render([.init(0, 12), .init(16, 12), .init(16, 4), .init(0, 4)], direction: .init(1, 0), headLength: 4)
     let row = red[8]
     #expect(row[13] == 255 && row[15] == 255)
-    #expect(row[10] < 200 && row[10] > 60)
-    #expect(row[4] < row[10] && row[1] < row[4])
+    #expect(row[10] > 230)
+    #expect(row[4] > 60 && row[4] < 160)
+    #expect(row[1] < row[4])
   }
 
   @Test func `a slanted edge is antialiased`() throws {
