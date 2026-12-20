@@ -25,8 +25,9 @@ final class NeovimSession {
   }
 
   nonisolated static let executableURL = repositoryURL.appending(path: ".build/package/bin/nvim")
+  nonisolated static let vimRuntimeURL = repositoryURL.appending(path: ".build/package/share/nvim/runtime")
 
-  private nonisolated static let repositoryURL = URL(filePath: #filePath)
+  nonisolated static let repositoryURL = URL(filePath: #filePath)
     .deletingLastPathComponent()
     .deletingLastPathComponent()
     .deletingLastPathComponent()
@@ -67,7 +68,7 @@ final class NeovimSession {
       workingDirectory: homeURL,
       configuration: .init(
         executableURL: Self.executableURL,
-        vimRuntimeURL: Self.repositoryURL.appending(path: ".build/package/share/nvim/runtime"),
+        vimRuntimeURL: Self.vimRuntimeURL,
         nimbModulesURL: Self.repositoryURL.appending(path: "NeovimRuntime/src/nimb-gui"),
         nimbInitURL: Self.repositoryURL.appending(path: "NeovimRuntime/src/init.lua"),
         vimrc: .none,
@@ -258,6 +259,16 @@ final class NeovimSession {
     }
   }
 
+  /// Waits for the window grid to start with `rows`.
+  func expectWindowText(_ rows: [String], sourceLocation: SourceLocation = #_sourceLocation) async throws {
+    do {
+      try await waitUntil { $0.windowGrid.map { Array($0.trimmedText.prefix(rows.count)) } == rows }
+    } catch is Ended {
+      Issue.record("Expected \(rows), the grid shows \(windowGrid?.trimmedText ?? [])", sourceLocation: sourceLocation)
+      throw Ended()
+    }
+  }
+
   func quit() async throws -> Neovim.Termination {
     _ = try? await neovim.api.nvimCommand(cmd: "qa!")
     guard let run else {
@@ -442,6 +453,42 @@ struct NeovimIntegrationTests {
         return
       }
       try await session.expectWindowsMatch(after: command)
+    }
+    _ = try await session.quit()
+    session.harness.expectClean()
+  }
+
+  @Test func `nimb-gui edits leave insert mode first`() async throws {
+    // Wide enough for the error at the end to fit on one line, without a hit-enter prompt.
+    let session = NeovimSession(size: .init(columnsCount: 120, rowsCount: 12))
+    try await session.waitUntil { $0.windowGrid != nil }
+    let api = session.neovim.api
+    func mode() async throws -> String? {
+      try await session.lua("return vim.api.nvim_get_mode().mode").string
+    }
+
+    _ = try await api.nvimInput(keys: "ccfirst<Esc>ccsecond")
+    try await session.expectWindowText(["second"])
+    #expect(try await mode() == "i")
+    #expect(try await api.nimb(method: "cut") == nil)
+    try await api.nimb(method: "undo")
+    try await session.expectWindowText(["first", "~"])
+    #expect(try await mode() == "n")
+
+    try await api.nimb(method: "redo")
+    try await session.expectWindowText(["second", "~"])
+    try await api.nimb(method: "undo")
+    try await session.expectWindowText(["first", "~"])
+
+    _ = try await api.nvimInput(keys: "osecond<Esc>othird")
+    try await session.expectWindowText(["first", "second", "third"])
+    try await api.nimb(method: "select_all")
+    try await session.waitUntil { _ in true }
+    #expect(try await mode() == "V")
+    #expect(try await session.lua("return { vim.fn.line('v'), vim.fn.line('.') }") == [1, 3])
+
+    await #expect(throws: NimbNeovimError.self) {
+      try await api.nimb(method: "open_folder", parameters: ["/nonexistent/folder"])
     }
     _ = try await session.quit()
     session.harness.expectClean()

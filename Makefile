@@ -38,8 +38,8 @@ export CMAKE_GENERATOR   := Ninja
 export CMAKE_BUILD_TYPE  := Release
 export CMAKE_EXTRA_FLAGS := -DCMAKE_OSX_DEPLOYMENT_TARGET=15.6
 
-.PHONY: all bootstrap project neovim generate format app archive install clean \
-        clean-neovim
+.PHONY: all bootstrap project neovim generate format test-lua app archive install \
+        clean clean-neovim
 
 all: install
 
@@ -80,6 +80,11 @@ $(GENERATE_STAMP): $(NVIM_BIN) $(GENERATOR_SRCS) | $(PROJECT_STAMP)
 		"$(DERIVED_DATA)/Build/Products/Debug/generate" "$(GENERATED_DIR)"
 	@mkdir -p "$(BUILD_DIR)"
 	@touch $@
+
+## Run the nimb-gui Lua specs against the Neovim from `make neovim`.
+test-lua: $(NVIM_BIN)
+	VIMRUNTIME="$(PACKAGE_DIR)/share/nvim/runtime" "$(NVIM_BIN)" --clean \
+		-l NeovimRuntime/test/run.lua NeovimRuntime/test/*_spec.lua
 
 format:
 	@echo "Formatting Swift files..."

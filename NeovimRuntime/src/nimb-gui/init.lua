@@ -83,23 +83,27 @@ end
 
 ---Leaves insert or replace mode first, so an undo takes the whole insert with
 ---it rather than whatever came before it.
-local function undo_redo(cmd)
+---@param cmd string
+---@param key string
+local function undo_redo(cmd, key)
   local mode = vim.fn.mode()
   if mode == "t" or mode == "c" then
     return
   end
   if mode ~= "n" and not visual_modes[mode] then
-    vim.api.nvim_feedkeys(escape_key(), "nx", false)
+    -- Typed, not run here: insert mode would carry on once this call returns.
+    vim.api.nvim_feedkeys(escape_key() .. vim.keycode(key), "n", false)
+    return
   end
   return run({ cmd = cmd })
 end
 
 function M.undo()
-  return undo_redo("undo")
+  return undo_redo("undo", "u")
 end
 
 function M.redo()
-  return undo_redo("redo")
+  return undo_redo("redo", "<C-r>")
 end
 
 ---Selects the whole buffer, linewise, whatever mode the user is in.
@@ -108,11 +112,14 @@ function M.select_all()
   if mode == "t" or mode == "c" then
     return
   end
-  local keys = ""
-  if mode ~= "n" and not visual_modes[mode] then
-    keys = escape_key()
+  local keys = "ggVG"
+  -- From visual mode too: V there keeps the old start of the selection.
+  if mode ~= "n" then
+    keys = escape_key() .. keys
   end
-  vim.api.nvim_feedkeys(keys .. "ggVG", "nx", false)
+  -- Typed from insert mode, which would otherwise carry on once this call returns.
+  local flags = (mode == "n" or visual_modes[mode]) and "nx" or "n"
+  vim.api.nvim_feedkeys(keys, flags, false)
 end
 
 function M.edit(path)

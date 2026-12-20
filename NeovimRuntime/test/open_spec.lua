@@ -1,0 +1,155 @@
+-- SPDX-License-Identifier: MIT
+
+local M = require("nimb-gui")
+
+local function file(name, content)
+  return write_file(vim.fn.getcwd() .. "/" .. name, content or { name })
+end
+
+local function name(buffer)
+  return vim.api.nvim_buf_get_name(buffer or 0)
+end
+
+local function listed_names()
+  local names = {}
+  for _, buffer in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.bo[buffer].buflisted then
+      table.insert(names, vim.fs.basename(name(buffer)))
+    end
+  end
+  return names
+end
+
+describe("open_paths", function()
+  it("shows the first path in place of the blank buffer", function()
+    local blank = vim.api.nvim_get_current_buf()
+    local path = file("a.txt")
+    M.open_paths({ path })
+    eq(path, name())
+    eq({ "a.txt" }, lines())
+    eq(false, vim.api.nvim_buf_is_valid(blank))
+  end)
+
+  it("lists the other paths without showing them", function()
+    local paths = { file("a.txt"), file("b.txt"), file("c.txt") }
+    M.open_paths(paths)
+    eq(paths[1], name())
+    eq({ "a.txt", "b.txt", "c.txt" }, listed_names())
+    eq(1, #vim.api.nvim_list_wins())
+  end)
+
+  it("keeps a buffer that is not blank", function()
+    set_lines({ "work" })
+    local previous = vim.api.nvim_get_current_buf()
+    M.open_paths({ file("a.txt") })
+    eq(true, vim.api.nvim_buf_is_valid(previous))
+  end)
+
+  it("goes to a window already showing the path", function()
+    local path = file("a.txt")
+    vim.cmd.edit(path)
+    local window = vim.api.nvim_get_current_win()
+    vim.cmd.vnew()
+    M.open_paths({ path })
+    eq(window, vim.api.nvim_get_current_win())
+  end)
+
+  it("takes a path with spaces as one file", function()
+    local path = file("a b c.txt")
+    M.open_paths({ path })
+    eq(path, name())
+    eq({ "a b c.txt" }, listed_names())
+  end)
+
+  it("puts the cursor on a line and character column", function()
+    M.open_paths({ { path = file("a.txt", { "first", "aéb" }), line = 2, column = 3 } })
+    eq({ 2, 3 }, vim.api.nvim_win_get_cursor(0))
+  end)
+
+  it("clamps the cursor to the text", function()
+    M.open_paths({ { path = file("a.txt", { "first", "last" }), line = 99, column = 99 } })
+    eq({ 2, 3 }, vim.api.nvim_win_get_cursor(0))
+  end)
+
+  it("makes a directory the working directory", function()
+    local directory = temp_dir()
+    M.open_paths({ directory })
+    eq(directory, vim.fn.getcwd())
+  end)
+
+  it("reads stdin into an unnamed buffer", function()
+    local path = file("stdin", { "#!/bin/sh", "echo hi" })
+    M.open_paths({ { stdin = path } })
+    eq("", name())
+    eq({ "#!/bin/sh", "echo hi" }, lines())
+    eq(false, vim.bo.modified)
+    eq("sh", vim.bo.filetype)
+    eq(0, vim.fn.filereadable(path))
+  end)
+
+  it("gives a waited-on path a tab and releases the marker when it closes", function()
+    set_lines({ "work" })
+    local path = file("a.txt")
+    local marker = vim.fn.getcwd() .. "/marker"
+    M.open_paths({ { path = path, wait = marker } })
+    eq(2, vim.fn.tabpagenr("$"))
+    eq(path, name())
+    eq({ tostring(vim.fn.getpid()) }, vim.fn.readfile(marker))
+    vim.cmd.tabclose()
+    eq(0, vim.fn.filereadable(marker))
+  end)
+
+  it("shows a waited-on path in place of the blank buffer", function()
+    local marker = vim.fn.getcwd() .. "/marker"
+    M.open_paths({ { path = file("a.txt"), wait = marker } })
+    eq(1, vim.fn.tabpagenr("$"))
+    vim.cmd.bdelete()
+    eq(0, vim.fn.filereadable(marker))
+  end)
+end)
+
+describe("drop_paths", function()
+  it("opens in the window dropped on", function()
+    local target = vim.api.nvim_get_current_win()
+    vim.cmd.vnew()
+    local path = file("a.txt")
+    M.drop_paths(target, { path })
+    eq(target, vim.api.nvim_get_current_win())
+    eq(path, name())
+  end)
+end)
+
+describe("resolve_path", function()
+  it("finds a path relative to the working directory", function()
+    local path = file("src/main.c")
+    eq({ success = path }, M.resolve_path(vim.api.nvim_get_current_win(), "src/main.c"))
+  end)
+
+  it("falls back to the buffer's directory", function()
+    local header = write_file(temp_dir() .. "/include/main.h", {})
+    vim.cmd.edit(vim.fs.dirname(header) .. "/main.c")
+    eq({ success = header }, M.resolve_path(vim.api.nvim_get_current_win(), "main.h"))
+  end)
+
+  it("takes an absolute path as it is", function()
+    local path = file("a.txt")
+    eq({ success = path }, M.resolve_path(vim.api.nvim_get_current_win(), path))
+  end)
+
+  it("gives nothing for a path that is not there", function()
+    eq(nil, M.resolve_path(vim.api.nvim_get_current_win(), "missing.txt"))
+    eq(nil, M.resolve_path(9999, "a.txt"))
+  end)
+end)
+
+describe("open_path", function()
+  it("opens in the given window at a clamped position", function()
+    local window = vim.api.nvim_get_current_win()
+    vim.cmd.vnew()
+    local path = file("a.txt", { "one", "two" })
+    M.open_path(window, path, 9, 2)
+    eq(window, vim.api.nvim_get_current_win())
+    eq(path, name())
+    eq({ 2, 1 }, vim.api.nvim_win_get_cursor(0))
+  end)
+end)
