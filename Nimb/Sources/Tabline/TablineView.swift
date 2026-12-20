@@ -24,8 +24,9 @@ final class TablineView: NSVisualEffectView, Rendering {
   private let store: Store
   private let modeView = TablineModeView()
   private var modeViewLeadingConstraint: NSLayoutConstraint! = nil
-  private let buffersScrollView = FadingScrollView()
-  private let buffersStackView = NSStackView(views: [])
+  private let bufferButton = TablineItemView()
+  private var bufferListPopover: NSPopover? = nil
+  private var bufferListClosedAt: CFTimeInterval = 0
   private let tabsControl = NSSegmentedControl()
   private let titleTextField = NSTextField(labelWithString: "")
   private let documentIconView = TablineDocumentIconView()
@@ -43,27 +44,14 @@ final class TablineView: NSVisualEffectView, Rendering {
     modeViewLeadingConstraint = modeView.leading(to: self, offset: Self.trafficLightsTrailing)
     modeView.centerY(to: self)
 
-    buffersScrollView.automaticallyAdjustsContentInsets = false
-    buffersScrollView.hasHorizontalScroller = false
-    buffersScrollView.horizontalScrollElasticity = .none
-    buffersScrollView.verticalScrollElasticity = .none
-    buffersScrollView.drawsBackground = false
-    buffersScrollView.isVerticalContentSizeConstraintActive = false
-    addSubview(buffersScrollView)
-    buffersScrollView.leadingToTrailing(of: modeView, offset: 6)
-    buffersScrollView.top(to: self)
-    buffersScrollView.bottom(to: self)
-    buffersScrollView.widthToSuperview(nil, multiplier: 0.5, relation: .equalOrLess)
-    buffersScrollView.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-    buffersScrollView.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
-
-    buffersStackView.orientation = .horizontal
-    buffersStackView.alignment = .centerY
-    buffersStackView.spacing = 2
-    buffersScrollView.documentView = buffersStackView
-    buffersStackView.height(to: buffersScrollView)
-    buffersStackView.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-    buffersScrollView.width(to: buffersStackView, priority: .init(rawValue: 500))
+    bufferButton.isHidden = true
+    bufferButton.clicked = { [weak self] in self?.toggleBufferList() }
+    addSubview(bufferButton)
+    bufferButton.leadingToTrailing(of: modeView, offset: 6)
+    bufferButton.centerY(to: self)
+    bufferButton.widthToSuperview(nil, multiplier: 0.4, relation: .equalOrLess)
+    bufferButton.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+    bufferButton.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
 
     tabsControl.controlSize = .small
     tabsControl.segmentStyle = .automatic
@@ -86,7 +74,7 @@ final class TablineView: NSVisualEffectView, Rendering {
     addSubview(titleStackView)
     titleStackView.centerX(to: self, priority: .init(rawValue: 100))
     titleStackView.centerY(to: self)
-    titleStackView.leadingToTrailing(of: buffersScrollView, offset: 10, relation: .equalOrGreater)
+    titleStackView.leadingToTrailing(of: bufferButton, offset: 10, relation: .equalOrGreater)
     titleStackView.trailingToLeading(of: tabsControl, offset: -10, relation: .equalOrLess)
     titleTextField.lineBreakMode = .byTruncatingTail
     titleTextField.setContentHuggingPriority(.init(rawValue: 100), for: .horizontal)
@@ -150,21 +138,11 @@ final class TablineView: NSVisualEffectView, Rendering {
       modeView.isActive = state.isWindowKey
       documentIconView.alphaValue = state.isWindowKey ? 1 : 0.5
       tabsControl.isEnabled = state.isWindowKey
-      for case let itemView as TablineItemView in buffersStackView.arrangedSubviews {
-        itemView.isActive = state.isWindowKey
-      }
+      bufferButton.isActive = state.isWindowKey || bufferListPopover != nil
     }
 
-    if updates.tabline.isBuffersUpdated {
+    if updates.tabline.isBuffersUpdated || updates.tabline.isSelectedBufferUpdated {
       reloadBuffers()
-    } else if updates.tabline.isSelectedBufferUpdated, let tabline = state.tabline {
-      for (buffer, view) in zip(tabline.buffers, buffersStackView.arrangedSubviews) {
-        let itemView = view as! TablineItemView
-        itemView.isSelected = buffer.id == tabline.currentBufferID
-        if itemView.isSelected {
-          scrollToVisible(itemView)
-        }
-      }
     }
 
     if
@@ -177,23 +155,72 @@ final class TablineView: NSVisualEffectView, Rendering {
   }
 
   private func reloadBuffers() {
-    buffersStackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    guard let tabline = state.tabline, !tabline.buffers.isEmpty else {
+      bufferButton.isHidden = true
+      bufferListPopover?.close()
+      return
+    }
+    bufferButton.isHidden = false
+    bufferButton.buffer = tabline.buffers.first { $0.id == tabline.currentBufferID }
+    (bufferListPopover?.contentViewController as? BufferListViewController)?
+      .update(buffers: tabline.buffers, currentBufferID: tabline.currentBufferID)
+  }
 
-    guard let tabline = state.tabline else {
+  private func toggleBufferList() {
+    if let bufferListPopover {
+      bufferListPopover.performClose(nil)
+      return
+    }
+    // The click that closed the popover by landing here shouldn't reopen it.
+    guard CACurrentMediaTime() - bufferListClosedAt > 0.3, let tabline = state.tabline else {
       return
     }
 
-    for buffer in tabline.buffers {
-      let itemView = TablineItemView(bufferName: buffer.name)
-      itemView.isActive = state.isWindowKey
-      itemView.isSelected = buffer.id == tabline.currentBufferID
-      itemView.clicked = { [store] in
-        store.api.fastCall(APIFunctions.NvimSetCurrentBuf(bufferID: buffer.id))
+    let controller = BufferListViewController()
+    controller.update(buffers: tabline.buffers, currentBufferID: tabline.currentBufferID)
+    let popover = NSPopover()
+    popover.behavior = .transient
+    popover.animates = true
+    popover.contentViewController = controller
+    popover.delegate = self
+    controller.selected = { [store, weak popover] buffer in
+      store.api.fastCall(APIFunctions.NvimSetCurrentBuf(bufferID: buffer.id))
+      popover?.performClose(nil)
+    }
+    controller.closed = { [weak self, weak popover] buffer in
+      self?.close(buffer, popover: popover)
+    }
+    controller.dismissed = { [weak popover] in
+      popover?.performClose(nil)
+    }
+    bufferListPopover = popover
+    bufferButton.isSelected = true
+    popover.show(relativeTo: bufferButton.bounds, of: bufferButton, preferredEdge: .minY)
+  }
+
+  /// Closes an unmodified buffer at once; for a modified one, hands over to
+  /// Neovim's own prompt, which needs the keyboard back.
+  private func close(_ buffer: Buffer, popover: NSPopover?) {
+    let call = APIFunctions.NvimExecLua(
+      code: """
+      local buffer = ...
+      if vim.bo[buffer].modified then
+        return false
+      end
+      vim.cmd.bdelete(buffer)
+      return true
+      """,
+      args: [.ext(type: References.Buffer.type, data: buffer.id.data)],
+    )
+    Task { @MainActor [store] in
+      guard case .boolean(false) = try await store.api.call(call) else {
+        return
       }
-      buffersStackView.addArrangedSubview(itemView)
-      if itemView.isSelected {
-        scrollToVisible(itemView)
-      }
+      popover?.performClose(nil)
+      store.api.fastCall(APIFunctions.NvimExecLua(
+        code: "vim.cmd('confirm bdelete ' .. ...)",
+        args: [.ext(type: References.Buffer.type, data: buffer.id.data)],
+      ))
     }
   }
 
@@ -215,15 +242,6 @@ final class TablineView: NSVisualEffectView, Rendering {
     }
   }
 
-  private func scrollToVisible(_ itemView: NSView) {
-    DispatchQueue.main.async { [buffersScrollView] in
-      buffersScrollView.layoutSubtreeIfNeeded()
-      buffersScrollView.contentView.scrollToVisible(
-        itemView.frame.insetBy(dx: -FadingScrollView.fadeWidth, dy: 0),
-      )
-    }
-  }
-
   @objc private func tabSelected() {
     guard
       let tabline = state.tabline,
@@ -236,52 +254,11 @@ final class TablineView: NSVisualEffectView, Rendering {
   }
 }
 
-/// Fades out the ends that have more content scrolled past them.
-private final class FadingScrollView: NSScrollView {
-  static let fadeWidth: CGFloat = 24
-
-  private let fadeMask = CAGradientLayer()
-
-  override init(frame: NSRect) {
-    super.init(frame: frame)
-    wantsLayer = true
-    fadeMask.startPoint = .init(x: 0, y: 0.5)
-    fadeMask.endPoint = .init(x: 1, y: 0.5)
-    layer!.mask = fadeMask
-  }
-
-  @available(*, unavailable)
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) has not been implemented")
-  }
-
-  override func layout() {
-    super.layout()
-    updateFade()
-  }
-
-  override func reflectScrolledClipView(_ clipView: NSClipView) {
-    super.reflectScrolledClipView(clipView)
-    updateFade()
-  }
-
-  private func updateFade() {
-    let visibleRect = contentView.bounds
-    let documentWidth = documentView?.frame.width ?? 0
-    let fadesLeading = visibleRect.minX > 0.5
-    let fadesTrailing = visibleRect.maxX < documentWidth - 0.5
-    let fraction = bounds.width > 0 ? min(0.5, Self.fadeWidth / bounds.width) : 0
-
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    fadeMask.frame = bounds
-    fadeMask.colors = [
-      fadesLeading ? NSColor.clear.cgColor : NSColor.black.cgColor,
-      NSColor.black.cgColor,
-      NSColor.black.cgColor,
-      fadesTrailing ? NSColor.clear.cgColor : NSColor.black.cgColor,
-    ]
-    fadeMask.locations = [0, fraction, 1 - fraction, 1].map { NSNumber(value: $0) }
-    CATransaction.commit()
+extension TablineView: NSPopoverDelegate {
+  func popoverDidClose(_: Notification) {
+    bufferListPopover = nil
+    bufferListClosedAt = CACurrentMediaTime()
+    bufferButton.isSelected = false
+    bufferButton.isActive = state.isWindowKey
   }
 }

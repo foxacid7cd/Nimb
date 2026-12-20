@@ -2,13 +2,22 @@
 
 import AppKit
 import NimbCore
+import NimbState
 import UniformTypeIdentifiers
 
-/// A buffer in the title bar: its file icon and name on a rounded highlight
-/// that marks the current buffer and follows the pointer over the others.
+/// The current buffer in the title bar: its file icon and name with a chevron,
+/// on a rounded highlight that follows the pointer and stays while its list is open.
 final class TablineItemView: NSView {
   override var wantsUpdateLayer: Bool {
     true
+  }
+
+  var buffer: Buffer? = nil {
+    didSet {
+      if buffer != oldValue {
+        renderName()
+      }
+    }
   }
 
   var isSelected = false {
@@ -31,26 +40,27 @@ final class TablineItemView: NSView {
 
   private let iconView = NSImageView()
   private let textField = NSTextField(labelWithString: "")
+  private let chevronView = NSImageView()
   private var trackingArea: NSTrackingArea? = nil
   private var isMouseInside = false
   private var isPressed = false
 
-  init(bufferName: String) {
+  init() {
     super.init(frame: .zero)
 
     wantsLayer = true
     layer!.cornerRadius = 6
     layer!.cornerCurve = .continuous
 
-    let name = bufferName.isEmpty ? "Untitled" : (bufferName as NSString).lastPathComponent
-    textField.stringValue = name
     textField.font = .systemFont(ofSize: 12)
     textField.lineBreakMode = .byTruncatingMiddle
     textField.setContentCompressionResistancePriority(.init(rawValue: 700), for: .horizontal)
-    toolTip = bufferName.isEmpty ? nil : bufferName
 
-    iconView.image = Self.icon(forBufferName: bufferName)
     iconView.imageScaling = .scaleProportionallyUpOrDown
+
+    chevronView.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: "Buffers")?
+      .withSymbolConfiguration(.init(pointSize: 8, weight: .bold))
+    chevronView.setContentCompressionResistancePriority(.required, for: .horizontal)
 
     addSubview(iconView)
     iconView.leading(to: self, offset: 7)
@@ -59,12 +69,17 @@ final class TablineItemView: NSView {
 
     addSubview(textField)
     textField.leadingToTrailing(of: iconView, offset: 5)
-    textField.trailing(to: self, offset: -9)
     textField.centerY(to: self)
 
-    height(24)
-    width(max: 220)
+    addSubview(chevronView)
+    chevronView.leadingToTrailing(of: textField, offset: 5)
+    chevronView.trailing(to: self, offset: -8)
+    chevronView.centerY(to: self, offset: 1)
 
+    height(24)
+    width(max: 260)
+
+    renderName()
     renderState()
   }
 
@@ -133,7 +148,7 @@ final class TablineItemView: NSView {
     }
   }
 
-  private static func icon(forBufferName name: String) -> NSImage {
+  static func icon(forBufferName name: String) -> NSImage {
     if name.hasPrefix("term://") {
       return NSImage(systemSymbolName: "apple.terminal", accessibilityDescription: nil)
         ?? NSWorkspace.shared.icon(for: .unixExecutable)
@@ -143,18 +158,16 @@ final class TablineItemView: NSView {
     return NSWorkspace.shared.icon(for: type.conforms(to: .data) ? type : .plainText)
   }
 
+  private func renderName() {
+    textField.stringValue = buffer?.displayName ?? ""
+    toolTip = buffer.flatMap { $0.name.isEmpty ? nil : $0.name }
+    iconView.image = Self.icon(forBufferName: buffer?.name ?? "")
+  }
+
   private func renderState() {
-    textField.textColor =
-      switch (isSelected, isActive) {
-      case (true, true):
-        .labelColor
-      case (false, true),
-           (true, false):
-        .secondaryLabelColor
-      case (false, false):
-        .tertiaryLabelColor
-      }
-    iconView.alphaValue = (isSelected ? 1 : 0.7) * (isActive ? 1 : 0.6)
+    textField.textColor = isActive ? .labelColor : .tertiaryLabelColor
+    chevronView.contentTintColor = isActive ? .secondaryLabelColor : .tertiaryLabelColor
+    iconView.alphaValue = isActive ? 1 : 0.6
     needsDisplay = true
   }
 
