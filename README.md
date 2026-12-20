@@ -2,6 +2,9 @@
 
 [![Release](https://img.shields.io/github/v/release/foxacid7cd/Nimb)](https://github.com/foxacid7cd/Nimb/releases/latest)
 [![Build](https://github.com/foxacid7cd/Nimb/actions/workflows/build.yml/badge.svg)](https://github.com/foxacid7cd/Nimb/actions/workflows/build.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![macOS 15.6+](https://img.shields.io/badge/macOS-15.6%2B-black?logo=apple)
+![Neovim 0.13](https://img.shields.io/badge/Neovim-0.13-57A143?logo=neovim&logoColor=white)
 
 Nimb is a Neovim GUI for macOS. It runs Neovim with your own config and
 plugins, and draws it with Metal in an ordinary Mac window, with a native tab
