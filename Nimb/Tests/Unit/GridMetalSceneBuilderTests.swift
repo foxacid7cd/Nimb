@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: MIT
+
+import CoreGraphics
+import NimbCore
+import NimbRendering
+import NimbState
+import Testing
+
+/// Builds each frame of a random redraw session with one builder that keeps its
+/// caches, and again with a fresh one, and compares what they would draw.
+@MainActor
+@Suite(.enabled(if: GridMetalRenderer.shared != nil, "needs a Metal device"))
+struct GridMetalSceneBuilderTests {
+  /// An instance where it ends up on screen, with its row's offset applied.
+  private struct Instance: Hashable, Comparable, CustomStringConvertible {
+    var values: [Int]
+
+    var description: String {
+      values.map(String.init).joined(separator: ",")
+    }
+
+    static func < (lhs: Self, rhs: Self) -> Bool {
+      lhs.values.lexicographicallyPrecedes(rhs.values)
+    }
+  }
+
+  private struct Drawn: Equatable {
+    var backgrounds: [Instance]
+    var decorations: [Instance]
+    var glyphs: [Instance]
+    var cursor: [Instance]
+    var cursorGlyphs: [Instance]
+
+    func difference(from other: Self) -> String? {
+      for (name, mine, theirs) in [
+        ("backgrounds", backgrounds, other.backgrounds),
+        ("decorations", decorations, other.decorations),
+        ("glyphs", glyphs, other.glyphs),
+        ("cursor", cursor, other.cursor),
+        ("cursor glyphs", cursorGlyphs, other.cursorGlyphs),
+      ] where mine != theirs {
+        let missing = Set(theirs).subtracting(mine).sorted().prefix(3)
+        let extra = Set(mine).subtracting(theirs).sorted().prefix(3)
+        return "\(name): \(mine.count) vs \(theirs.count), missing \(Array(missing)), extra \(Array(extra))"
+      }
+      return nil
+    }
+  }
+
+  @MainActor
+  private struct Session {
+    var harness = ReducerHarness()
+    var generator: SeededGenerator
+    var columns = 20
+    var rows = 8
+    var log = [String]()
+
+    init(seed: UInt64) {
+      generator = SeededGenerator(seed: seed)
+    }
+
+    mutating func int(_ range: ClosedRange<Int>) -> Int {
+      Int.random(in: range, using: &generator)
+    }
+
+    mutating func chance(_ probability: Double) -> Bool {
+      Double.random(in: 0 ..< 1, using: &generator) < probability
+    }
+
+    mutating func cells(_ count: Int) -> Value {
+      var cells = [Value]()
+      while cells.count < count {
+        let highlightID = Value.integer(int(0 ... 4))
+        if count - cells.count >= 2, chance(0.1) {
+          cells += [["字", highlightID], [""]]
+        } else {
+          let character = ["a", "b", " ", "x", "═", "▌"][int(0 ... 5)]
+          cells.append([.string(character), highlightID])
+        }
+      }
+      return .array(cells)
+    }
+
+    mutating func line(row: Int, from column: Int = 0) -> Value {
+      Redraw.call("grid_line", [1, .integer(row), .integer(column), cells(columns - column), false])
+    }
+
+    mutating func highlight() -> Value {
+      let id = int(1 ... 4)
+      var attributes: [Value: Value] = [
+        "foreground": .integer(int(0 ... 0xFFFFFF)),
+        "background": .integer(chance(0.3) ? 0x000000 : int(0 ... 0xFFFFFF)),
+      ]
+      for name in ["bold", "italic", "underline", "undercurl", "strikethrough", "underdouble"] where chance(0.2) {
+        attributes[.string(name)] = true
+      }
+      if chance(0.5) {
+        attributes["special"] = .integer(int(0 ... 0xFFFFFF))
+      }
+      return Redraw.call("hl_attr_define", [.integer(id), .dictionary(attributes), [:], []])
+    }
+
+    /// One redraw batch, the way Neovim would send it.
+    mutating func batch() -> [Value] {
+      switch int(0 ... 11) {
+      case 0 ... 3:
+        log.append("lines")
+        return (0 ..< int(1 ... 3)).map { _ in line(row: int(0 ... rows - 1)) }
+
+      case 4 ... 5:
+        let top = int(0 ... rows - 2)
+        let bottom = int(top + 2 ... rows)
+        let count = int(1 ... bottom - top - 1) * (chance(0.5) ? 1 : -1)
+        log.append("scroll \(top)..<\(bottom) by \(count)")
+        let vacated = count > 0 ? bottom - count ..< bottom : top ..< top - count
+        return [Redraw.call("grid_scroll", [1, .integer(top), .integer(bottom), 0, .integer(columns), .integer(count), 0])]
+          + vacated.map { line(row: $0) }
+
+      case 6:
+        columns = int(4 ... 24)
+        rows = int(2 ... 10)
+        log.append("resize \(columns)x\(rows)")
+        return [Redraw.call("grid_resize", [1, .integer(columns), .integer(rows)])] + (0 ..< rows).map { line(row: $0) }
+
+      case 7:
+        log.append("clear")
+        return [Redraw.call("grid_clear", [1])]
+
+      case 8 ... 9:
+        let row = int(0 ... rows - 1)
+        let column = int(0 ... columns - 1)
+        log.append("cursor \(column),\(row)")
+        return [Redraw.call("grid_cursor_goto", [1, .integer(row), .integer(column)])]
+
+      case 10:
+        log.append("highlight")
+        return [highlight()]
+
+      default:
+        log.append("default colors")
+        return [Redraw.call("default_colors_set", [.integer(int(0 ... 0xFFFFFF)), .integer(int(0 ... 0xFFFFFF)), .integer(int(0 ... 0xFFFFFF)), 0, 0])]
+      }
+    }
+
+    func snapshot(cursorBlinkingPhase: Bool = true, isWindowKey: Bool = true, scrolls: Bool) throws -> (GridDrawSnapshot, CGRect) {
+      let state = harness.state
+      let grid = try #require(state.outerGrid)
+      let bounds = CGRect(
+        x: 0,
+        y: 0,
+        width: CGFloat(grid.size.columnsCount) * state.font.cellWidth,
+        height: CGFloat(grid.size.rowsCount) * state.font.cellHeight,
+      )
+      let snapshot = GridDrawSnapshot(
+        size: grid.size,
+        drawRuns: grid.drawRuns,
+        upsideDownTransform: CGAffineTransform(scaleX: 1, y: -1).translatedBy(x: 0, y: -bounds.height),
+        font: state.font,
+        appearance: state.appearance,
+        cursorBlinkingPhase: cursorBlinkingPhase,
+        isBusy: false,
+        isWindowKey: isWindowKey,
+        scrollRows: scrolls ? 0 ..< grid.size.rowsCount : nil,
+      )
+      return (snapshot, bounds)
+    }
+  }
+
+  private static func quantized(_ value: Float) -> Int {
+    Int((value * 100).rounded())
+  }
+
+  private static func drawn(_ scene: GridMetalScene) -> Drawn {
+    func offset(_ slot: Float) -> (y: Float, kind: Float)? {
+      let row = scene.rowOffsets[Int(slot)]
+      return row.y == GridMetalRowKind.ghost.rawValue ? nil : (row.x, row.y)
+    }
+    func quads(_ quads: [GridMetalQuadInstance]) -> [Instance] {
+      quads.compactMap { quad in
+        guard let (y, kind) = offset(quad.rowSlot) else {
+          return nil
+        }
+        let values = [quad.origin.x, quad.origin.y + y, quad.size.x, quad.size.y] + quad.color.elements + [kind]
+        return Instance(values: values.map(quantized))
+      }
+      .sorted()
+    }
+    func glyphs(_ glyphs: GridMetalGlyphs) -> [Instance] {
+      glyphs.batches.flatMap { batch in
+        glyphs.instances[batch.start ..< batch.start + batch.count].compactMap { glyph in
+          guard let (y, kind) = offset(glyph.rowSlot) else {
+            return nil
+          }
+          let geometry = [glyph.origin.x, glyph.origin.y + y, glyph.size.x, glyph.size.y]
+          let atlas = [glyph.uvOrigin.x, glyph.uvOrigin.y, glyph.uvSize.x, glyph.uvSize.y].map { $0 * 1000 }
+          let values = geometry + atlas + glyph.color.elements + [glyph.backgroundLuminance, kind, Float(batch.page)]
+          return Instance(values: values.map(quantized))
+        }
+      }
+      .sorted()
+    }
+    return .init(
+      backgrounds: quads(scene.backgroundQuads),
+      decorations: quads(scene.decorationQuads),
+      glyphs: glyphs(scene.glyphs),
+      cursor: quads(scene.cursorQuads),
+      cursorGlyphs: glyphs(scene.cursorGlyphs),
+    )
+  }
+
+  @Test(arguments: 0 ..< 40)
+  func `a builder with caches draws what a fresh one does`(seed: UInt64) throws {
+    let renderer = try #require(GridMetalRenderer.shared)
+    let builder = GridMetalSceneBuilder(renderer: renderer)
+    var session = Session(seed: seed)
+    let scrolls = seed.isMultiple(of: 2)
+    try session.harness.redraw(
+      Redraw.call("mode_info_set", [true, [["cursor_shape": "block", "attr_id": 0]]]),
+      Redraw.call("mode_change", ["normal", 0]),
+      Redraw.call("grid_resize", [1, .integer(session.columns), .integer(session.rows)]),
+      Redraw.call("default_colors_set", [0xDDDDDD, 0x202020, 0xFF0000, 0, 0]),
+    )
+
+    for step in 0 ..< 40 {
+      let updates: State.Updates
+      var cursorBlinkingPhase = true
+      if step > 0, session.chance(0.1) {
+        session.log.append("blink")
+        updates = .init()
+        cursorBlinkingPhase = false
+      } else {
+        let calls = session.batch() + [Redraw.flush]
+        let frameUpdates = try session.harness.apply(Actions.ApplyUIEvents(uiEvents: Redraw.events(calls)))
+        updates = try #require(frameUpdates)
+      }
+      let (snapshot, bounds) = try session.snapshot(cursorBlinkingPhase: cursorBlinkingPhase, scrolls: scrolls)
+      let cached = try #require(builder.makeFrame(gridID: 1, snapshot: snapshot, updates: updates, bounds: bounds, scale: 2))
+      let fresh = try #require(GridMetalSceneBuilder(renderer: renderer)
+        .makeFrame(gridID: 1, snapshot: snapshot, updates: .init(), bounds: bounds, scale: 2))
+      if let difference = Self.drawn(cached.scene).difference(from: Self.drawn(fresh.scene)) {
+        Issue.record("seed \(seed) after \(session.log.joined(separator: " → ")): \(difference)")
+        return
+      }
+    }
+    session.harness.expectClean()
+  }
+}
+
+private extension SIMD4<Float> {
+  var elements: [Float] {
+    [x, y, z, w]
+  }
+}

@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: MIT
 
-// Explicitly nonisolated, so the app target's MainActor default does not reach
-// types driven from GridsSurfaceLayer's nonisolated CALayer overrides.
-
 import AppKit
 import CoreText
 import Metal
 import NimbCore
 import NimbState
 
-final nonisolated class GridMetalSceneBuilder {
+public final class GridMetalSceneBuilder {
   /// One row's geometry, in the coordinates it was built at. Kept whole so an
   /// unchanged row can be copied out again rather than rebuilt.
   private struct CachedRow {
@@ -55,11 +52,11 @@ final nonisolated class GridMetalSceneBuilder {
   private var nextSlot = GridMetalScene.cursorSlot + 1
   private var freeSlots: [Int] = []
 
-  init(renderer: GridMetalRenderer) {
+  public init(renderer: GridMetalRenderer) {
     self.renderer = renderer
   }
 
-  func makeFrame(
+  public func makeFrame(
     gridID: Grid.ID,
     snapshot: GridDrawSnapshot,
     updates: State.Updates,
@@ -771,7 +768,7 @@ final nonisolated class GridMetalSceneBuilder {
   }
 }
 
-nonisolated extension Color {
+extension Color {
   /// Built straight from the stored components, with no NSColor round trip.
   /// Called for every quad and every glyph instance.
   var metal: SIMD4<Float> {

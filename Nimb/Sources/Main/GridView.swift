@@ -3,6 +3,7 @@
 import AppKit
 import NimbCore
 import NimbNeovim
+import NimbRendering
 import NimbState
 
 public class GridView: NSView, CALayerDelegate, Rendering {

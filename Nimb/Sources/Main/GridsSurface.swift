@@ -3,22 +3,10 @@
 import AppKit
 import Metal
 import NimbCore
+import NimbRendering
 import NimbState
 import QuartzCore
 import Synchronization
-
-struct GridDrawSnapshot: Sendable {
-  let size: IntegerSize
-  let drawRuns: GridDrawRuns
-  let upsideDownTransform: CGAffineTransform
-  let font: Font
-  let appearance: Appearance
-  let cursorBlinkingPhase: Bool
-  let isBusy: Bool
-  let isWindowKey: Bool
-  /// The rows that scroll smoothly, or nil for none.
-  let scrollRows: Range<Int>?
-}
 
 struct GridRenderInput: Sendable {
   let snapshot: GridDrawSnapshot

@@ -5,6 +5,7 @@
 
 import AppKit
 import NimbCore
+import NimbRendering
 import NimbState
 
 /// The CoreGraphics/CoreText drawing, shared by both layers. Drawing this way

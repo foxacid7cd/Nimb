@@ -99,6 +99,22 @@ let project = Project(
       settings: Nimb.settings(base: ["ENABLE_MODULE_VERIFIER": "YES"]),
     ),
 
+    // ── Metal rendering ─────────────────────────────────────────────────
+    .target(
+      name: "NimbRendering",
+      destinations: Nimb.destinations,
+      product: .staticFramework,
+      bundleId: "foxacid7cd.NimbRendering",
+      deploymentTargets: Nimb.deploymentTargets,
+      infoPlist: .default,
+      sources: ["Sources/NimbRendering/**"],
+      dependencies: [
+        .target(name: "NimbState"),
+        .target(name: "NimbCore"),
+      ],
+      settings: Nimb.settings(),
+    ),
+
     // ── The app ─────────────────────────────────────────────────────────
     .target(
       name: "Nimb",
@@ -182,6 +198,7 @@ let project = Project(
         ),
       ],
       dependencies: [
+        .target(name: "NimbRendering"),
         .target(name: "NimbState"),
         .target(name: "NimbNeovim"),
         .target(name: "NimbCore"),
@@ -241,6 +258,7 @@ let project = Project(
         .target(name: "NimbNeovim"),
         .target(name: "NimbCore"),
         .target(name: "NimbGenerator"),
+        .target(name: "NimbRendering"),
       ],
       settings: Nimb.settings(),
     ),

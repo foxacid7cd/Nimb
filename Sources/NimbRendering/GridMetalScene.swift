@@ -1,28 +1,25 @@
 // SPDX-License-Identifier: MIT
 
-// Explicitly nonisolated, so the app target's MainActor default does not reach
-// types driven from GridsSurfaceLayer's nonisolated CALayer overrides.
-
 import AppKit
 import CoreText
 import Metal
 
 /// Unchecked because MTLTexture is an unannotated SDK protocol, though Metal
 /// documents it as safe to build on one thread and consume on another.
-nonisolated struct GridPreparedMetalFrame: @unchecked Sendable {
-  let scene: GridMetalScene
-  let staticRevision: UInt64
-  let atlasTextures: [Int: MTLTexture]
-  let clearColor: MTLClearColor
+public struct GridPreparedMetalFrame: @unchecked Sendable {
+  public let scene: GridMetalScene
+  public let staticRevision: UInt64
+  public let atlasTextures: [Int: MTLTexture]
+  public let clearColor: MTLClearColor
   /// The rows that scroll, in the scene's coordinates. nil when none animate.
-  var scrollRegion: Range<CGFloat>? = nil
+  public var scrollRegion: Range<CGFloat>? = nil
   /// How far the text in the region moved up since the previous frame. nil
   /// when it jumped in a way that cannot be animated.
-  var scrolledBy: CGFloat? = nil
+  public var scrolledBy: CGFloat? = nil
 }
 
 /// How a row slot reacts to an animated scroll.
-nonisolated enum GridMetalRowKind: Float {
+public enum GridMetalRowKind: Float {
   /// Margins such as a winbar, which stay put.
   case fixed = 0
   case scrolling = 1
@@ -30,35 +27,42 @@ nonisolated enum GridMetalRowKind: Float {
   case ghost = 2
 }
 
-struct GridMetalQuadInstance {
-  var origin: SIMD2<Float>
-  var size: SIMD2<Float>
-  var color: SIMD4<Float>
+public struct GridMetalQuadInstance {
+  public var origin: SIMD2<Float>
+  public var size: SIMD2<Float>
+  public var color: SIMD4<Float>
   /// Index into the scene's row offsets. Stable for the life of a cached row,
   /// so a row that scrolls never has its instances rewritten.
-  var rowSlot: Float
+  public var rowSlot: Float
+
+  public init(origin: SIMD2<Float>, size: SIMD2<Float>, color: SIMD4<Float>, rowSlot: Float) {
+    self.origin = origin
+    self.size = size
+    self.color = color
+    self.rowSlot = rowSlot
+  }
 }
 
-struct GridMetalGlyphInstance {
-  var origin: SIMD2<Float>
-  var size: SIMD2<Float>
-  var uvOrigin: SIMD2<Float>
-  var uvSize: SIMD2<Float>
-  var color: SIMD4<Float>
-  var rowSlot: Float
-  var backgroundLuminance: Float
+public struct GridMetalGlyphInstance {
+  public var origin: SIMD2<Float>
+  public var size: SIMD2<Float>
+  public var uvOrigin: SIMD2<Float>
+  public var uvSize: SIMD2<Float>
+  public var color: SIMD4<Float>
+  public var rowSlot: Float
+  public var backgroundLuminance: Float
 }
 
-struct GridMetalGlyphBatch {
-  let page: Int
-  let start: Int
-  var count: Int
+public struct GridMetalGlyphBatch {
+  public let page: Int
+  public let start: Int
+  public var count: Int
 }
 
-nonisolated struct GridMetalGlyphs {
-  var instances: [GridMetalGlyphInstance] = []
-  var batches: [GridMetalGlyphBatch] = []
-  var pages: Set<Int> = []
+public struct GridMetalGlyphs {
+  public var instances: [GridMetalGlyphInstance] = []
+  public var batches: [GridMetalGlyphBatch] = []
+  public var pages: Set<Int> = []
 
   mutating func append(_ instance: GridMetalGlyphInstance, page: Int) {
     appendBatch(page: page, start: instances.count, count: 1)
@@ -83,23 +87,23 @@ nonisolated struct GridMetalGlyphs {
   }
 }
 
-nonisolated struct GridMetalScene {
-  static let cursorSlot = 1
+public struct GridMetalScene {
+  public static let cursorSlot = 1
 
   /// How far each row slot has moved since its instances were built, and its
   /// GridMetalRowKind. The shader adds the offset, so scrolling a row costs one
   /// float. Slot zero is reserved, slot one is the cursor's.
-  var rowOffsets: [SIMD2<Float>] = [.zero, .zero]
-  var backgroundQuads: [GridMetalQuadInstance] = []
-  var decorationQuads: [GridMetalQuadInstance] = []
-  var glyphs = GridMetalGlyphs()
-  var cursorQuads: [GridMetalQuadInstance] = []
-  var cursorGlyphs = GridMetalGlyphs()
+  public var rowOffsets: [SIMD2<Float>] = [.zero, .zero]
+  public var backgroundQuads: [GridMetalQuadInstance] = []
+  public var decorationQuads: [GridMetalQuadInstance] = []
+  public var glyphs = GridMetalGlyphs()
+  public var cursorQuads: [GridMetalQuadInstance] = []
+  public var cursorGlyphs = GridMetalGlyphs()
 }
 
 /// How large each of a scene's arrays turned out to be. Carried from one frame
 /// to the next so the arrays can be sized once instead of grown by doubling.
-nonisolated struct GridMetalSceneCounts {
+struct GridMetalSceneCounts {
   var backgroundQuads = 0
   var decorationQuads = 0
   var glyphInstances = 0

@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: MIT
 
-// Explicitly nonisolated, so the app target's MainActor default does not reach
-// types driven from GridsSurfaceLayer's nonisolated CALayer overrides.
-
 import AppKit
 import CoreText
 import Metal
 import NimbCore
 import Synchronization
 
-final nonisolated class GridMetalRenderer: @unchecked Sendable {
-  static let shared = GridMetalRenderer()
+public final class GridMetalRenderer: @unchecked Sendable {
+  public static let shared = GridMetalRenderer()
 
   private static let shaderSource = #"""
   #include <metal_stdlib>
@@ -158,17 +155,17 @@ final nonisolated class GridMetalRenderer: @unchecked Sendable {
   }
   """#
 
-  let device: MTLDevice
-  let commandQueue: MTLCommandQueue
-  let quadPipelineState: MTLRenderPipelineState
+  public let device: MTLDevice
+  public let commandQueue: MTLCommandQueue
+  public let quadPipelineState: MTLRenderPipelineState
   /// Quads that replace what is below instead of blending over it.
-  let fillPipelineState: MTLRenderPipelineState
-  let glyphPipelineState: MTLRenderPipelineState
-  let glyphSamplerState: MTLSamplerState
+  public let fillPipelineState: MTLRenderPipelineState
+  public let glyphPipelineState: MTLRenderPipelineState
+  public let glyphSamplerState: MTLSamplerState
 
   private let glyphAtlases = Mutex<[Int: GridMetalGlyphAtlas]>([:])
 
-  init?(device: MTLDevice? = MTLCreateSystemDefaultDevice()) {
+  public init?(device: MTLDevice? = MTLCreateSystemDefaultDevice()) {
     guard
       let device,
       let commandQueue = device.makeCommandQueue()

@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: MIT
 
-// Explicitly nonisolated, so the app target's MainActor default does not reach
-// types driven from GridsSurfaceLayer's nonisolated CALayer overrides.
-
 import AppKit
 import CoreText
 import Metal
 import NimbCore
 import Synchronization
 
-final nonisolated class GridMetalGlyphAtlas {
+final class GridMetalGlyphAtlas {
   struct GlyphEntry {
     let origin: SIMD2<Float>
     let size: SIMD2<Float>

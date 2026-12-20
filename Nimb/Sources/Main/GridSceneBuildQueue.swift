@@ -5,6 +5,7 @@
 
 import AppKit
 import NimbCore
+import NimbRendering
 import NimbState
 import Synchronization
 

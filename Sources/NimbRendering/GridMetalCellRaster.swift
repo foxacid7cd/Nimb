@@ -2,7 +2,7 @@
 
 import CoreGraphics
 
-nonisolated enum GridMetalCellRaster {
+enum GridMetalCellRaster {
   /// Stroke weights in left, up, right, down order. Three denotes a double line.
   private static let boxWeights: [UInt16] = [
     0x1010, 0x2020, 0x0101, 0x0202, 0x1010, 0x2020, 0x0101, 0x0202,
