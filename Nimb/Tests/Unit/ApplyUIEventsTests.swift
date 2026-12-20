@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: MIT
+
+import NimbCore
+import NimbState
+import Testing
+
+@MainActor
+struct ApplyUIEventsTests {
+  @Test func `grid_resize creates a blank grid`() throws {
+    let harness = try harness(columns: 5, rows: 2)
+
+    let grid = try #require(harness.state.outerGrid)
+    #expect(grid.size == IntegerSize(columnsCount: 5, rowsCount: 2))
+    #expect(grid.text == ["     ", "     "])
+    harness.expectClean()
+  }
+
+  @Test func `grid_resize puts a new grid under the outer one`() throws {
+    var harness = try harness()
+
+    try harness.redraw(Redraw.call("grid_resize", [2, 3, 1]), Redraw.flush)
+
+    #expect(harness.state.grids[2]?.size == IntegerSize(columnsCount: 3, rowsCount: 1))
+    #expect(harness.state.gridsHierarchy.allNodes[2]?.parent == Grid.OuterID)
+    harness.expectClean()
+  }
+
+  @Test func `grid_resize keeps the text that still fits`() throws {
+    var harness = try harness(columns: 4, rows: 2)
+
+    try harness.redraw(Redraw.line(row: 0, "abcd"), Redraw.line(row: 1, "efgh"), Redraw.flush)
+    try harness.redraw(Redraw.call("grid_resize", [1, 2, 1]), Redraw.flush)
+
+    #expect(harness.state.outerGrid?.text == ["ab"])
+    harness.expectClean()
+  }
+
+  @Test func `grid_line writes text and highlights`() throws {
+    var harness = try harness()
+
+    try harness.redraw(Redraw.line(row: 1, column: 1, "hey", highlightID: 3), Redraw.flush)
+
+    let grid = try #require(harness.state.outerGrid)
+    #expect(grid.text == ["      ", " hey  ", "      "])
+    #expect(grid.cell(column: 0, row: 1).highlightID == 0)
+    #expect((1 ... 3).allSatisfy { grid.cell(column: $0, row: 1).highlightID == 3 })
+    harness.expectClean()
+  }
+
+  @Test func `grid_line repeats cells and carries highlights over`() throws {
+    var harness = try harness()
+
+    try harness.redraw(
+      Redraw.call("grid_line", [1, 0, 0, [["a", 5, 3], ["b"], ["c", 6]], false]),
+      Redraw.flush,
+    )
+
+    let grid = try #require(harness.state.outerGrid)
+    #expect(grid.text[0] == "aaabc ")
+    #expect((0 ..< 5).map { grid.cell(column: $0, row: 0).highlightID } == [5, 5, 5, 5, 6])
+    harness.expectClean()
+  }
+
+  @Test func `grid_line marks a wide character by the empty cell after it`() throws {
+    var harness = try harness()
+
+    try harness.redraw(Redraw.call("grid_line", [1, 0, 0, [["字", 0], [""], ["x"]], false]), Redraw.flush)
+
+    let grid = try #require(harness.state.outerGrid)
+    #expect(grid.cell(column: 0, row: 0).isDoubleWidth)
+    #expect(!grid.cell(column: 1, row: 0).hasCharacter)
+    #expect(grid.cell(column: 2, row: 0).character == "x")
+    harness.expectClean()
+  }
+
+  @Test func `grid_line keeps a grapheme cluster in one cell`() throws {
+    var harness = try harness()
+
+    try harness.redraw(Redraw.call("grid_line", [1, 0, 0, [["e\u{301}", 0], ["x"]], false]), Redraw.flush)
+
+    let grid = try #require(harness.state.outerGrid)
+    #expect(grid.cell(column: 0, row: 0).character == "e\u{301}")
+    #expect(grid.cell(column: 1, row: 0).character == "x")
+    harness.expectClean()
+  }
+
+  @Test func `grid_line for a missing grid is an error`() throws {
+    var harness = try harness()
+
+    try harness.redraw(Redraw.line(grid: 7, row: 0, "x"), Redraw.flush)
+
+    #expect(harness.errors.messages.count == 1)
+  }
+
+  @Test func `grid_clear blanks the grid`() throws {
+    var harness = try harness(columns: 2, rows: 1)
+
+    try harness.redraw(Redraw.line(row: 0, "ab"), Redraw.flush)
+    try harness.redraw(Redraw.call("grid_clear", [1]), Redraw.flush)
+
+    #expect(harness.state.outerGrid?.text == ["  "])
+    harness.expectClean()
+  }
+
+  @Test func `grid_scroll moves rows up`() throws {
+    var harness = try harness(columns: 1, rows: 3)
+    try harness.redraw(Redraw.line(row: 0, "a"), Redraw.line(row: 1, "b"), Redraw.line(row: 2, "c"), Redraw.flush)
+
+    let frame = try harness.frame(Redraw.call("grid_scroll", [1, 0, 3, 0, 1, 1, 0]), Redraw.flush)
+
+    #expect(harness.state.outerGrid?.text.prefix(2) == ["b", "c"])
+    #expect(frame.gridScrolls[1] == Grid.ScrollUpdate(
+      rectangle: .init(origin: .init(column: 0, row: 0), size: .init(columnsCount: 1, rowsCount: 3)),
+      rowsCount: 1,
+    ))
+    harness.expectClean()
+  }
+
+  @Test func `grid_scroll moves rows down`() throws {
+    var harness = try harness(columns: 1, rows: 3)
+    try harness.redraw(Redraw.line(row: 0, "a"), Redraw.line(row: 1, "b"), Redraw.line(row: 2, "c"), Redraw.flush)
+
+    try harness.redraw(Redraw.call("grid_scroll", [1, 0, 3, 0, 1, -1, 0]), Redraw.flush)
+
+    #expect(harness.state.outerGrid?.text.suffix(2) == ["a", "b"])
+    harness.expectClean()
+  }
+
+  @Test func `grid_cursor_goto moves the cursor`() throws {
+    var harness = try harness()
+
+    let frame = try harness.frame(Redraw.call("grid_cursor_goto", [1, 2, 4]), Redraw.flush)
+
+    #expect(harness.state.cursor?.gridID == 1)
+    #expect(harness.state.cursor?.position == IntegerPoint(column: 4, row: 2))
+    #expect(frame.isCursorUpdated)
+    harness.expectClean()
+  }
+
+  @Test func `grid_resize drops a cursor the grid no longer holds`() throws {
+    var harness = try harness(columns: 10, rows: 5)
+    try harness.redraw(Redraw.call("grid_cursor_goto", [1, 4, 2]), Redraw.flush)
+
+    try harness.redraw(Redraw.call("grid_resize", [1, 10, 3]), Redraw.flush)
+
+    withKnownIssue("Only a cursor past both the last row and the last column is dropped") {
+      #expect(harness.state.cursor == nil)
+    }
+  }
+
+  @Test func `grid_destroy removes the grid`() throws {
+    var harness = try harness()
+    try harness.redraw(Redraw.call("grid_resize", [2, 3, 1]), Redraw.flush)
+
+    let frame = try harness.frame(Redraw.call("grid_destroy", [2]), Redraw.flush)
+
+    #expect(harness.state.grids[2] == nil)
+    #expect(harness.state.gridsHierarchy.allNodes[2] == nil)
+    #expect(frame.destroyedGridIDs == [2])
+    harness.expectClean()
+  }
+
+  @Test func `default_colors_set updates the appearance once`() throws {
+    var harness = try harness()
+    let colors = Redraw.call("default_colors_set", [0xFFFFFF, 0x000000, 0xFF0000, 0, 0])
+
+    let first = try harness.frame(colors, Redraw.flush)
+    let second = try harness.frame(colors, Redraw.flush)
+
+    #expect(harness.state.appearance.defaultForegroundColor == Color(rgb: 0xFFFFFF))
+    #expect(harness.state.appearance.defaultBackgroundColor == Color(rgb: 0x000000))
+    #expect(harness.state.appearance.defaultSpecialColor == Color(rgb: 0xFF0000))
+    #expect(first.isAppearanceUpdated)
+    #expect(!second.isAppearanceUpdated)
+    harness.expectClean()
+  }
+
+  @Test func `hl_attr_define defines a highlight`() throws {
+    var harness = try harness()
+
+    let frame = try harness.frame(
+      Redraw.call("hl_attr_define", [
+        3,
+        ["foreground": 0x112233, "background": 0x445566, "bold": true, "italic": true, "undercurl": true, "blend": 20],
+        [:],
+        [],
+      ]),
+      Redraw.flush,
+    )
+
+    let highlight = try #require(harness.state.appearance.highlights[3])
+    #expect(highlight.foregroundColor == Color(rgb: 0x112233))
+    #expect(highlight.backgroundColor == Color(rgb: 0x445566))
+    #expect(highlight.isBold)
+    #expect(highlight.isItalic)
+    #expect(!highlight.isReverse)
+    #expect(highlight.decorations.isUndercurl)
+    #expect(!highlight.decorations.isUnderline)
+    #expect(highlight.blend == 20)
+    #expect(frame.isHighlightsUpdated)
+    harness.expectClean()
+  }
+
+  @Test func `hl_attr_define reports an unknown attribute`() throws {
+    var harness = try harness()
+
+    try harness.redraw(Redraw.call("hl_attr_define", [3, ["sparkle": true], [:], []]), Redraw.flush)
+
+    #expect(harness.errors.messages.count == 1)
+    #expect(harness.state.appearance.highlights[3] != nil)
+  }
+
+  @Test func `mode_change sets the mode`() throws {
+    var harness = try harness()
+
+    let frame = try harness.frame(Redraw.call("mode_change", ["insert", 1]), Redraw.flush)
+
+    #expect(harness.state.mode?.name == "insert")
+    #expect(harness.state.mode?.cursorStyleIndex == 1)
+    #expect(frame.isModeUpdated)
+    harness.expectClean()
+  }
+
+  @Test func `set_title sets the title`() throws {
+    var harness = try harness()
+
+    try harness.redraw(Redraw.call("set_title", ["main.swift - Nimb"]), Redraw.flush)
+
+    #expect(harness.state.title == "main.swift - Nimb")
+    harness.expectClean()
+  }
+
+  @Test func `busy and mouse events toggle their flags`() throws {
+    var harness = try harness()
+
+    try harness.redraw(Redraw.call("busy_start", []), Redraw.call("mouse_off", []), Redraw.flush)
+    #expect(harness.state.isBusy)
+    #expect(!harness.state.isMouseOn)
+
+    try harness.redraw(Redraw.call("busy_stop", []), Redraw.call("mouse_on", []), Redraw.flush)
+    #expect(!harness.state.isBusy)
+    #expect(harness.state.isMouseOn)
+    harness.expectClean()
+  }
+
+  @Test func `option_set records options in order`() throws {
+    var harness = try harness()
+
+    try harness.redraw(
+      Redraw.call("option_set", ["guifont", "Menlo:h12"], ["mousehide", true]),
+      Redraw.flush,
+    )
+
+    #expect(Array(harness.state.rawOptions.keys) == ["guifont", "mousehide"])
+    #expect(harness.state.rawOptions["guifont"] == "Menlo:h12")
+    harness.expectClean()
+  }
+
+  private func harness(columns: Int = 6, rows: Int = 3) throws -> ReducerHarness {
+    var harness = ReducerHarness()
+    try harness.redraw(Redraw.call("grid_resize", [1, .integer(columns), .integer(rows)]), Redraw.flush)
+    return harness
+  }
+}
