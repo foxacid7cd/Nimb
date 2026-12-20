@@ -53,4 +53,13 @@ jobs:
         run: |
           xcodebuild test -workspace Nimb.xcworkspace -scheme Nimb \
             -configuration Debug -destination "platform=macOS,arch=arm64" \
-            -derivedDataPath .build/DerivedData
+            -derivedDataPath .build/DerivedData \
+            -enableCodeCoverage YES -resultBundlePath .build/TestResults.xcresult
+
+      - name: Coverage summary
+        run: |
+          xcrun xccov view --report --json .build/TestResults.xcresult | jq -r '
+            "| Target | Coverage | Lines |", "|---|---:|---:|",
+            (.targets[] | select(.name | test("Tests|^Swift") | not)
+              | "| \(.name) | \(.lineCoverage * 100 | floor)% | \(.executableLines) |")
+          ' >> "$GITHUB_STEP_SUMMARY"
