@@ -12,29 +12,44 @@ public enum UIEvent: Sendable, Equatable {
   case winViewport([WinViewport])
   case tablineUpdate([TablineUpdate])
 
-  @PublicInit
   public struct ModeInfoSet: Sendable, Hashable {
     public var enabled: Bool
     public var cursorStyles: [Value]
+
+    public init(enabled: Bool, cursorStyles: [Value]) {
+      self.enabled = enabled
+      self.cursorStyles = cursorStyles
+    }
   }
 
-  @PublicInit
   public struct GridResize: Sendable, Hashable {
     public var grid: Int
     public var width: Int
     public var height: Int
+
+    public init(grid: Int, width: Int, height: Int) {
+      self.grid = grid
+      self.width = width
+      self.height = height
+    }
   }
 
-  @PublicInit
   public struct GridLine: Sendable, Hashable {
     public var grid: Int
     public var row: Int
     public var colStart: Int
     public var data: RawCellRuns
     public var wrap: Bool
+
+    public init(grid: Int, row: Int, colStart: Int, data: RawCellRuns, wrap: Bool) {
+      self.grid = grid
+      self.row = row
+      self.colStart = colStart
+      self.data = data
+      self.wrap = wrap
+    }
   }
 
-  @PublicInit
   public struct WinPos: Sendable, Hashable {
     public var grid: Int
     public var windowID: Window.ID
@@ -42,9 +57,17 @@ public enum UIEvent: Sendable, Equatable {
     public var startcol: Int
     public var width: Int
     public var height: Int
+
+    public init(grid: Int, windowID: Window.ID, startrow: Int, startcol: Int, width: Int, height: Int) {
+      self.grid = grid
+      self.windowID = windowID
+      self.startrow = startrow
+      self.startcol = startcol
+      self.width = width
+      self.height = height
+    }
   }
 
-  @PublicInit
   public struct WinFloatPos: Sendable, Hashable {
     public var grid: Int
     public var windowID: Window.ID
@@ -57,9 +80,22 @@ public enum UIEvent: Sendable, Equatable {
     public var compindex: Int
     public var screenRow: Int
     public var screenCol: Int
+
+    public init(grid: Int, windowID: Window.ID, anchor: String, anchorGrid: Int, anchorRow: Double, anchorCol: Double, mouseEnabled: Bool, zindex: Int, compindex: Int, screenRow: Int, screenCol: Int) {
+      self.grid = grid
+      self.windowID = windowID
+      self.anchor = anchor
+      self.anchorGrid = anchorGrid
+      self.anchorRow = anchorRow
+      self.anchorCol = anchorCol
+      self.mouseEnabled = mouseEnabled
+      self.zindex = zindex
+      self.compindex = compindex
+      self.screenRow = screenRow
+      self.screenCol = screenCol
+    }
   }
 
-  @PublicInit
   public struct WinViewport: Sendable, Hashable {
     public var grid: Int
     public var windowID: Window.ID
@@ -69,14 +105,31 @@ public enum UIEvent: Sendable, Equatable {
     public var curcol: Int
     public var lineCount: Int
     public var scrollDelta: Int
+
+    public init(grid: Int, windowID: Window.ID, topline: Int, botline: Int, curline: Int, curcol: Int, lineCount: Int, scrollDelta: Int) {
+      self.grid = grid
+      self.windowID = windowID
+      self.topline = topline
+      self.botline = botline
+      self.curline = curline
+      self.curcol = curcol
+      self.lineCount = lineCount
+      self.scrollDelta = scrollDelta
+    }
   }
 
-  @PublicInit
   public struct TablineUpdate: Sendable, Hashable {
     public var tabpageID: Tabpage.ID
     public var tabs: [Value]
     public var bufferID: Buffer.ID
     public var buffers: [Value]
+
+    public init(tabpageID: Tabpage.ID, tabs: [Value], bufferID: Buffer.ID, buffers: [Value]) {
+      self.tabpageID = tabpageID
+      self.tabs = tabs
+      self.bufferID = bufferID
+      self.buffers = buffers
+    }
   }
 }
 

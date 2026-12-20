@@ -3,14 +3,22 @@
 import NimbCore
 
 public enum APIFunctions {
-  @PublicInit
   public struct NvimBufSetLines: APIFunction {
     public static let method = "nvim_buf_set_lines"
+
     public var bufferID: Buffer.ID
     public var start: Int
     public var end: Int
     public var strictIndexing: Bool
     public var lines: Value
+
+    public init(bufferID: Buffer.ID, start: Int, end: Int, strictIndexing: Bool, lines: Value) {
+      self.bufferID = bufferID
+      self.start = start
+      self.end = end
+      self.strictIndexing = strictIndexing
+      self.lines = lines
+    }
 
     public var parameters: [Value] {
       return [.ext(type: References.Buffer.type, data: bufferID.data), .integer(start), .integer(end), .boolean(strictIndexing), lines]
@@ -21,10 +29,14 @@ public enum APIFunctions {
     }
   }
 
-  @PublicInit
   public struct NvimBufGetName: APIFunction {
     public static let method = "nvim_buf_get_name"
+
     public var bufferID: Buffer.ID
+
+    public init(bufferID: Buffer.ID) {
+      self.bufferID = bufferID
+    }
 
     public var parameters: [Value] {
       return [.ext(type: References.Buffer.type, data: bufferID.data)]
@@ -38,10 +50,14 @@ public enum APIFunctions {
     }
   }
 
-  @PublicInit
   public struct NvimTabpageListWins: APIFunction {
     public static let method = "nvim_tabpage_list_wins"
+
     public var tabpageID: Tabpage.ID
+
+    public init(tabpageID: Tabpage.ID) {
+      self.tabpageID = tabpageID
+    }
 
     public var parameters: [Value] {
       return [.ext(type: References.Tabpage.type, data: tabpageID.data)]
@@ -55,12 +71,18 @@ public enum APIFunctions {
     }
   }
 
-  @PublicInit
   public struct NvimUIAttach: APIFunction {
     public static let method = "nvim_ui_attach"
+
     public var width: Int
     public var height: Int
     public var options: [Value: Value]
+
+    public init(width: Int, height: Int, options: [Value: Value]) {
+      self.width = width
+      self.height = height
+      self.options = options
+    }
 
     public var parameters: [Value] {
       return [.integer(width), .integer(height), .dictionary(options)]
@@ -71,10 +93,14 @@ public enum APIFunctions {
     }
   }
 
-  @PublicInit
   public struct NvimInput: APIFunction {
     public static let method = "nvim_input"
+
     public var keys: String
+
+    public init(keys: String) {
+      self.keys = keys
+    }
 
     public var parameters: [Value] {
       return [.string(keys)]
@@ -88,20 +114,26 @@ public enum APIFunctions {
     }
   }
 
-  @PublicInit
   public struct NvimExecLua: APIFunction {
     public static let method = "nvim_exec_lua"
+
     public var code: String
     public var args: [Value]
+
+    public init(code: String, args: [Value]) {
+      self.code = code
+      self.args = args
+    }
 
     public var parameters: [Value] {
       return [.string(code), .array(args)]
     }
   }
 
-  @PublicInit
   public struct NvimListWins: APIFunction {
     public static let method = "nvim_list_wins"
+
+    public init() {}
 
     public var parameters: [Value] {
       return []
@@ -115,9 +147,10 @@ public enum APIFunctions {
     }
   }
 
-  @PublicInit
   public struct NvimGetMode: APIFunction {
     public static let method = "nvim_get_mode"
+
+    public init() {}
 
     public var parameters: [Value] {
       return []
@@ -131,10 +164,14 @@ public enum APIFunctions {
     }
   }
 
-  @PublicInit
   public struct NvimWinGetCursor: APIFunction {
     public static let method = "nvim_win_get_cursor"
+
     public var windowID: Window.ID
+
+    public init(windowID: Window.ID) {
+      self.windowID = windowID
+    }
 
     public var parameters: [Value] {
       return [.ext(type: References.Window.type, data: windowID.data)]
@@ -148,11 +185,16 @@ public enum APIFunctions {
     }
   }
 
-  @PublicInit
   public struct NvimWinSetHlNs: APIFunction {
     public static let method = "nvim_win_set_hl_ns"
+
     public var windowID: Window.ID
     public var nsID: Int
+
+    public init(windowID: Window.ID, nsID: Int) {
+      self.windowID = windowID
+      self.nsID = nsID
+    }
 
     public var parameters: [Value] {
       return [.ext(type: References.Window.type, data: windowID.data), .integer(nsID)]

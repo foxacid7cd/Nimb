@@ -231,6 +231,23 @@ local function names(list, format)
   return table.concat(result, ", ")
 end
 
+-- Stored properties and the public memberwise init, which @PublicInit would otherwise expand.
+local function memberwise(s, list)
+  for _, parameter in ipairs(list) do
+    s.line(("public var %s: %s"):format(parameter.name, parameter.type.signature))
+  end
+  if #list > 0 then s.line() end
+  if #list == 0 then
+    s.line "public init() {}"
+    return
+  end
+  s.open(("public init(%s)"):format(names(list, function(p) return p.name .. ": " .. p.type.signature end)))
+  for _, parameter in ipairs(list) do
+    s.line(("self.%s = %s"):format(parameter.name, parameter.name))
+  end
+  s.close()
+end
+
 local files = {}
 
 function files.APIFunctions(metadata)
@@ -240,12 +257,10 @@ function files.APIFunctions(metadata)
   s.open "public enum APIFunctions"
   for index, fn in ipairs(metadata.functions) do
     if index > 1 then s.line() end
-    s.line "@PublicInit"
     s.open(("public struct %s: APIFunction"):format(camel_case(fn.name, true)))
     s.line("public static let method = " .. literal(fn.name))
-    for _, parameter in ipairs(fn.parameters) do
-      s.line(("public var %s: %s"):format(parameter.name, parameter.type.signature))
-    end
+    s.line()
+    memberwise(s, fn.parameters)
     s.line()
     s.open "public var parameters: [Value]"
     s.line(("return [%s]"):format(names(fn.parameters, function(p) return encode(p.type, p.name) end)))
@@ -302,11 +317,8 @@ function files.UIEvent(metadata)
   for _, event in ipairs(metadata.ui_events) do
     if #event.parameters > 0 then
       s.line()
-      s.line "@PublicInit"
       s.open(("public struct %s: Sendable, Hashable"):format(camel_case(event.name, true)))
-      for _, parameter in ipairs(event.parameters) do
-        s.line(("public var %s: %s"):format(parameter.name, parameter.type.signature))
-      end
+      memberwise(s, event.parameters)
       s.close()
     end
   end
