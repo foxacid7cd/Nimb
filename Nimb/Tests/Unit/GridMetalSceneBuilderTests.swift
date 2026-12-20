@@ -209,6 +209,36 @@ struct GridMetalSceneBuilderTests {
   }
 
   @Test(arguments: [false, true])
+  func `a blinked out cursor keeps its place only when filled`(isWindowKey: Bool) throws {
+    let renderer = try #require(GridMetalRenderer.shared)
+    var session = Session(seed: 0)
+    _ = try session.harness.frame(
+      Redraw.call("mode_info_set", [true, [["cursor_shape": "block", "attr_id": 0]]]),
+      Redraw.call("mode_change", ["normal", 0]),
+      Redraw.call("grid_resize", [1, 10, 6]),
+      Redraw.call("default_colors_set", [0xDDDDDD, 0x202020, 0xFF0000, 0, 0]),
+      Redraw.call("grid_cursor_goto", [1, 2, 3]),
+      Redraw.flush,
+    )
+    let (shown, bounds) = try session.snapshot(isWindowKey: isWindowKey, scrolls: false)
+    let (hidden, _) = try session.snapshot(cursorBlinkingPhase: false, isWindowKey: isWindowKey, scrolls: false)
+    let shownFrame = try #require(GridMetalSceneBuilder(renderer: renderer)
+      .makeFrame(gridID: 1, snapshot: shown, updates: .init(), bounds: bounds, scale: 2))
+    let hiddenFrame = try #require(GridMetalSceneBuilder(renderer: renderer)
+      .makeFrame(gridID: 1, snapshot: hidden, updates: .init(), bounds: bounds, scale: 2))
+
+    if isWindowKey {
+      #expect(shownFrame.scene.cursor?.isHidden == false)
+      #expect(hiddenFrame.scene.cursor?.isHidden == true)
+      #expect(hiddenFrame.scene.cursor?.quad.origin == shownFrame.scene.cursor?.quad.origin)
+    } else {
+      #expect(!shownFrame.scene.cursorQuads.isEmpty)
+      #expect(hiddenFrame.scene.cursor == nil)
+      #expect(hiddenFrame.scene.cursorQuads.isEmpty)
+    }
+  }
+
+  @Test(arguments: [false, true])
   func `a scroll reports the rows it moved, smooth or not`(isSmooth: Bool) throws {
     let renderer = try #require(GridMetalRenderer.shared)
     var session = Session(seed: 0)

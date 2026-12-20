@@ -105,6 +105,9 @@ public struct GridMetalGlyphs {
 /// between them. A hollow one stays in cursorQuads.
 public struct GridMetalCursor {
   public var quad: GridMetalQuadInstance
+  /// Blinked out or hidden while Neovim is busy, but still where it is, so
+  /// a move can start from there and a moving cursor can stay visible.
+  public var isHidden = false
 }
 
 /// The shader's CursorShape.

@@ -625,6 +625,10 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
         if !state.cursorAnimation.isAtRest {
           state.hasPendingFrame = true
         }
+        // A blink or busy_start hides it only once it has landed.
+        guard grid.metalFrame.scene.cursor?.isHidden != true || !state.cursorAnimation.isAtRest else {
+          return (grids, nil, state.redrawReceivedAt)
+        }
         let isRiding = grid.scrollOffset != 0
           && grid.metalFrame.scene.rowOffsets[GridMetalScene.cursorSlot].y == GridMetalRowKind.scrolling.rawValue
         var scrollClip: CGRect? = nil

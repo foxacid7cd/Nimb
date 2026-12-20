@@ -312,22 +312,22 @@ public final class GridMetalSceneBuilder {
     scale: CGFloat,
     to scene: inout GridMetalScene,
   ) {
-    if
-      snapshot.cursorBlinkingPhase,
-      // Hidden while Neovim is busy, as busy_start asks. Not tied to the
-      // mouse: 'mouse' being off says nothing about the cursor.
-      !snapshot.isBusy,
+    guard
       let cursorDrawRun = snapshot.drawRuns.cursorDrawRun,
       boundingRect.contains(cursorDrawRun.origin)
-    {
-      appendCursorInstances(
-        cursorDrawRun,
-        snapshot: snapshot,
-        glyphAtlas: glyphAtlas,
-        scale: scale,
-        to: &scene,
-      )
+    else {
+      return
     }
+    appendCursorInstances(
+      cursorDrawRun,
+      // Hidden while Neovim is busy, as busy_start asks. Not tied to the
+      // mouse: 'mouse' being off says nothing about the cursor.
+      isShown: snapshot.cursorBlinkingPhase && !snapshot.isBusy,
+      snapshot: snapshot,
+      glyphAtlas: glyphAtlas,
+      scale: scale,
+      to: &scene,
+    )
   }
 
   /// Turns one row into instances, in the coordinates given by `rowOrigin`.
@@ -547,6 +547,7 @@ public final class GridMetalSceneBuilder {
 
   private func appendCursorInstances(
     _ cursorDrawRun: CursorDrawRun,
+    isShown: Bool,
     snapshot: GridDrawSnapshot,
     glyphAtlas: GridMetalGlyphAtlas,
     scale: CGFloat,
@@ -561,6 +562,10 @@ public final class GridMetalSceneBuilder {
       .applying(snapshot.upsideDownTransform)
 
     let isHollow = !snapshot.isWindowKey && cursorDrawRun.isHollowWhenInactive
+    // A filled cursor is drawn over the grids, which decide whether a hidden one shows.
+    guard isShown || !isHollow else {
+      return
+    }
 
     let cursorRects = isHollow
       ? cursorDrawRun.outlineRects(of: cursorRect, thickness: 1 / max(scale, 1))
@@ -571,7 +576,7 @@ public final class GridMetalSceneBuilder {
       )
     }
     if !isHollow {
-      scene.cursor = .init(quad: scene.cursorQuads[scene.cursorQuads.count - 1])
+      scene.cursor = .init(quad: scene.cursorQuads[scene.cursorQuads.count - 1], isHidden: !isShown)
     }
 
     // A hollow cursor leaves the row's own text showing through, so there is
