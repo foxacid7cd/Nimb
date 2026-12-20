@@ -88,6 +88,25 @@ struct GridCursorAnimationTests {
     #expect(corners[0].x > 0 && corners[0].x < 8)
   }
 
+  @Test func `a quick stream of moves glides at an even pace`() throws {
+    var animation = GridCursorAnimation()
+    animation.move(to: Self.start, at: 0, isAnimated: true)
+    var steps = [Double]()
+    var previous = 0.0
+    for move in 1 ... 12 {
+      let time = 1 + Double(move) * 0.032
+      animation.move(to: Self.start.offsetBy(dx: 0, dy: Double(-16 * move)), at: time, isAnimated: true)
+      for sample in 1 ... 8 {
+        let bottom = animation.corners(at: time + Double(sample) * 0.004)[0].y
+        if move > 9 {
+          steps.append(previous - bottom)
+        }
+        previous = bottom
+      }
+    }
+    #expect(try #require(steps.max()) / #require(steps.min()) < 1.5)
+  }
+
   @Test func `a change of shape eases too`() {
     var animation = GridCursorAnimation()
     animation.move(to: Self.start, at: 0, isAnimated: true)

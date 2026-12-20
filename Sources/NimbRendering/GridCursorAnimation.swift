@@ -16,6 +16,9 @@ public struct GridCursorAnimation: Sendable {
   /// Seconds for a corner to settle when it leads the move, and when it trails.
   public static let leadingDuration = 0.04
   public static let trailingDuration = 0.15
+  /// The same, once moves come in a quick stream, so it glides instead of stepping.
+  public static let streamLeadingDuration = 0.1
+  public static let streamTrailingDuration = 0.14
 
   public private(set) var target: CGRect? = nil
   /// Where the last move headed, as a unit vector, or zero for a change of shape.
@@ -25,6 +28,9 @@ public struct GridCursorAnimation: Sendable {
   private var corners = [Corner]()
   private var targetCorners = [SIMD2<Double>]()
   private var time: CFTimeInterval = 0
+  private var lastMoveTime: CFTimeInterval = -.infinity
+  /// The time between recent moves, smoothed so one late move doesn't break a stream.
+  private var moveInterval = 1.0
 
   public var isAtRest: Bool {
     corners.allSatisfy { $0.velocity == .zero } && corners.map(\.position) == targetCorners
@@ -49,6 +55,8 @@ public struct GridCursorAnimation: Sendable {
     }
     let previousTarget = target
     target = rect
+    moveInterval += (min(now - lastMoveTime, 1) - moveInterval) / 2
+    lastMoveTime = now
     targetCorners = Self.corners(of: rect)
     guard isAnimated, previousTarget != nil, corners.count == 4 else {
       corners = targetCorners.map { Corner(position: $0) }
@@ -64,7 +72,11 @@ public struct GridCursorAnimation: Sendable {
     direction = distance > 0 ? travel / distance : .zero
     // Short of two cursor heights, the trail shortens too, so typing stays crisp.
     let reach = min(1, distance / (2 * max(rect.width, rect.height, 1)))
-    let trailingDuration = Self.leadingDuration + (Self.trailingDuration - Self.leadingDuration) * reach
+    // 0 for moves 100 ms or more apart, 1 for 40 ms or less, like key repeat or a fast scroll.
+    let streaming = min(1, max(0, (0.1 - moveInterval) / 0.06))
+    let leadingDuration = Self.leadingDuration + (Self.streamLeadingDuration - Self.leadingDuration) * streaming
+    let reachDuration = Self.leadingDuration + (Self.trailingDuration - Self.leadingDuration) * reach
+    let trailingDuration = reachDuration + (Self.streamTrailingDuration - reachDuration) * streaming
     for index in corners.indices {
       let outward = targetCorners[index] - center
       let outwardLength = (outward * outward).sum().squareRoot()
@@ -73,7 +85,7 @@ public struct GridCursorAnimation: Sendable {
         ? (outward * travel).sum() / (outwardLength * distance)
         : 0
       let lead = (alignment + 1) / 2
-      let duration = trailingDuration + (Self.leadingDuration - trailingDuration) * lead
+      let duration = trailingDuration + (leadingDuration - trailingDuration) * lead
       corners[index].frequency = 4 / duration
     }
   }
