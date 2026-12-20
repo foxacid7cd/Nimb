@@ -220,6 +220,7 @@ public class GridsView: NSView, Rendering {
 
   override public func mouseDown(with event: NSEvent) {
     GridView.cancelMomentumScroll()
+    scrollSender.cancelPending()
     window?.makeFirstResponder(self)
     if hasMarkedText() {
       inputContext?.discardMarkedText()
@@ -357,6 +358,7 @@ public class GridsView: NSView, Rendering {
 
   override public func keyDown(with event: NSEvent) {
     GridView.cancelMomentumScroll()
+    scrollSender.cancelPending()
     // No menu item took it, so it is Neovim's to map as <D-…>.
     if event.modifierFlags.contains(.command) {
       if let keys = chordKeys(for: event, modifiers: commandModifiers(of: event.modifierFlags)) {
@@ -408,7 +410,7 @@ public class GridsView: NSView, Rendering {
 
   public func render() {
     if updates.destroyedGridIDs.contains(Grid.OuterID) {
-      // A new server starts from its own `mousescroll`.
+      // A request to the old server may never be answered.
       scrollSender.reset()
     }
     for gridID in updates.destroyedGridIDs {

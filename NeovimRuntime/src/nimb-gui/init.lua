@@ -19,6 +19,118 @@ function M.scroll_window(window, topline)
   end)
 end
 
+---'mousescroll' as Neovim reads it, defaults included.
+local function mousescroll_steps()
+  local steps = { ver = 3, hor = 6 }
+  for axis, count in vim.o.mousescroll:gmatch("(%a+):(%d+)") do
+    steps[axis] = tonumber(count)
+  end
+  return steps
+end
+
+local direct_modes = { n = "n", v = "x", V = "x", ["\22"] = "x" }
+
+---Whether a scroll can skip the wheel: only where it would do nothing but
+---scroll, and nothing has been mapped to it.
+local function scrolls_directly(window, modifier, keys)
+  if modifier ~= "" or not window or not vim.api.nvim_win_is_valid(window) then
+    return false
+  end
+  local mode = vim.api.nvim_get_mode()
+  local map_mode = direct_modes[mode.mode]
+  if mode.blocking or not map_mode then
+    return false
+  end
+  for _, key in ipairs(keys) do
+    if vim.fn.maparg(key, map_mode) ~= "" then
+      return false
+    end
+  end
+  return true
+end
+
+-- Wheel notches owed by trackpad travel too short to make one.
+local wheel_remainder = { ver = 0, hor = 0 }
+
+local function send_wheel(grid, row, col, modifier, action, axis, amount, step, precise)
+  local events
+  if not precise then
+    events = math.abs(amount)
+  elseif modifier ~= "" then
+    events = 1
+  else
+    local owed = wheel_remainder[axis]
+    if (owed < 0) ~= (amount < 0) then
+      owed = 0
+    end
+    owed = owed + amount / step
+    local whole = owed < 0 and math.ceil(owed) or math.floor(owed)
+    wheel_remainder[axis] = owed - whole
+    events = math.abs(whole)
+  end
+  for _ = 1, events do
+    vim.api.nvim_input_mouse("wheel", action, modifier, grid, row, col)
+  end
+end
+
+---Scrolls the window under the pointer. A trackpad gives lines and columns, a
+---wheel gives notches that 'mousescroll' sizes. Where a wheel event would mean
+---more than a scroll, wheel events go instead.
+---@param window integer?
+---@param grid integer
+---@param row integer
+---@param col integer
+---@param lines integer
+---@param columns integer
+---@param modifier string
+---@param precise boolean
+function M.scroll(window, grid, row, col, lines, columns, modifier, precise)
+  if window == vim.NIL then
+    window = nil
+  end
+  local steps = mousescroll_steps()
+  local vertical = lines < 0 and "up" or "down"
+  local horizontal = columns < 0 and "left" or "right"
+  local keys = {}
+  if lines ~= 0 then
+    table.insert(keys, lines < 0 and "<ScrollWheelUp>" or "<ScrollWheelDown>")
+  end
+  if columns ~= 0 then
+    table.insert(keys, columns < 0 and "<ScrollWheelLeft>" or "<ScrollWheelRight>")
+  end
+
+  if not scrolls_directly(window, modifier, keys) then
+    if columns ~= 0 and steps.hor > 0 then
+      send_wheel(grid, row, col, modifier, horizontal, "hor", columns, steps.hor, precise)
+    end
+    if lines ~= 0 and steps.ver > 0 then
+      send_wheel(grid, row, col, modifier, vertical, "ver", lines, steps.ver, precise)
+    end
+    return
+  end
+
+  if not precise then
+    lines = lines * steps.ver
+    columns = columns * steps.hor
+  elseif steps.ver == 0 then
+    lines = 0
+  elseif steps.hor == 0 then
+    columns = 0
+  end
+  local normal = ""
+  if lines ~= 0 then
+    normal = math.abs(lines) .. (lines < 0 and "\25" or "\5")
+  end
+  if columns ~= 0 then
+    normal = normal .. math.abs(columns) .. (columns < 0 and "zh" or "zl")
+  end
+  if normal ~= "" then
+    vim.api.nvim_win_call(window, function()
+      vim.cmd("normal! " .. normal)
+    end)
+  end
+end
+
 ---Columns left of the text: number, sign and fold columns.
 ---@param window integer
 function M.text_offset(window)

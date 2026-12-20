@@ -241,12 +241,14 @@ public class GridView: NSView, CALayerDelegate, Rendering {
 
     let point = point(for: event)
     scrollSender.send(.init(
-      lines: max(-ScrollSender.maxStep, min(ScrollSender.maxStep, lines)),
-      columns: max(-ScrollSender.maxStep, min(ScrollSender.maxStep, columns)),
+      lines: lines,
+      columns: columns,
+      windowID: state.viewports[gridID]?.windowID,
       gridID: gridID,
       row: point.row,
       column: point.column,
       modifier: event.modifierFlags.makeModifiers(isSpecialKey: false).joined(),
+      isPrecise: event.hasPreciseScrollingDeltas,
     ))
   }
 
