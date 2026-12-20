@@ -234,48 +234,27 @@ public final nonisolated class Store: Sendable {
     continuation: AsyncStream<Update>.Continuation,
     alertsContinuation: AsyncStream<Alert>.Continuation,
   ) async {
-    var state = initialState
-    var updates = State.Updates()
-    continuation.yield((state, updates, nil))
-
-    // Whether Neovim is part way through sending a frame. Only the redraw
-    // batch carrying flush completes one.
-    var isRedrawFrameIncomplete = false
+    var reducer = Reducer(state: initialState)
+    continuation.yield((initialState, State.Updates(), nil))
 
     func apply(_ action: some Action, redrawReceivedAt: CFTimeInterval? = nil) {
-      let stateBeforeAction = state.debug.isUpdatesVerificationEnabled ? state : nil
-
-      let newUpdates = measuringRenderStage("reduce", .reduce) {
-        action.apply(to: &state) { error in
-          alertsContinuation.yield(.init(error))
-        }
-      }
-
-      if let stateBeforeAction {
-        let undeclared = state.undeclaredUpdates(
-          since: stateBeforeAction,
-          updates: newUpdates,
+      let isVerifyingUpdates = reducer.state.debug.isUpdatesVerificationEnabled
+      let frameUpdates = measuringRenderStage("reduce", .reduce) {
+        reducer.apply(
+          action,
+          handleError: { error in
+            alertsContinuation.yield(.init(error))
+          },
+          reportUndeclared: isVerifyingUpdates ? { undeclared in
+            logger.fault(
+              "\(String(describing: type(of: action))) changed \(undeclared.joined(separator: ", ")) without declaring it in its updates",
+            )
+          } : nil,
         )
-        if !undeclared.isEmpty {
-          logger.fault(
-            "\(String(describing: type(of: action))) changed \(undeclared.joined(separator: ", ")) without declaring it in its updates",
-          )
-        }
       }
-
-      updates.formUnion(newUpdates)
-
-      if newUpdates.isFromRedrawBatch {
-        isRedrawFrameIncomplete = !newUpdates.needFlush
+      if let frameUpdates {
+        continuation.yield((reducer.state, frameUpdates, redrawReceivedAt))
       }
-
-      // Actions from outside the redraw protocol also ask for a render, but
-      // must wait for Neovim to finish the frame rather than halve it.
-      guard updates.needFlush, !isRedrawFrameIncomplete else {
-        return
-      }
-      continuation.yield((state, updates, redrawReceivedAt))
-      updates = .init()
     }
 
     for await pendingActions in pendingActions {
