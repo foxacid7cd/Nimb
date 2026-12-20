@@ -56,6 +56,16 @@ public final class GridMetalSceneBuilder {
     self.renderer = renderer
   }
 
+  private static func textScroll(_ scroll: Grid.ScrollUpdate?, snapshot: GridDrawSnapshot) -> GridMetalTextScroll? {
+    guard let scroll, let rectangle = scroll.rectangle, scroll.rowsCount != 0 else {
+      return nil
+    }
+    return .init(
+      rect: (rectangle * snapshot.font.cellSize).applying(snapshot.upsideDownTransform),
+      shift: CGFloat(scroll.rowsCount) * snapshot.font.cellHeight,
+    )
+  }
+
   public func makeFrame(
     gridID: Grid.ID,
     snapshot: GridDrawSnapshot,
@@ -87,6 +97,7 @@ public final class GridMetalSceneBuilder {
         clearColor: snapshot.appearance.defaultBackgroundColor.metalClearColor,
         scrollRegion: frameScroll.region,
         scrolledBy: frameScroll.scrolledBy,
+        textScroll: Self.textScroll(updates.gridScrolls[gridID], snapshot: snapshot),
       )
     }
   }

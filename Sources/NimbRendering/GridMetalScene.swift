@@ -16,6 +16,20 @@ public struct GridPreparedMetalFrame: @unchecked Sendable {
   /// How far the text in the region moved up since the previous frame. nil
   /// when it jumped in a way that cannot be animated.
   public var scrolledBy: CGFloat? = nil
+  /// The rows grid_scroll moved since the previous frame, smooth or not.
+  public var textScroll: GridMetalTextScroll? = nil
+}
+
+public struct GridMetalTextScroll: Equatable, Sendable {
+  /// In the scene's coordinates.
+  public var rect: CGRect
+  /// Up, in points.
+  public var shift: CGFloat
+
+  public init(rect: CGRect, shift: CGFloat) {
+    self.rect = rect
+    self.shift = shift
+  }
 }
 
 /// How a row slot reacts to an animated scroll.
@@ -98,18 +112,34 @@ public struct GridMetalCursorShape {
   public var corners: (SIMD2<Float>, SIMD2<Float>, SIMD2<Float>, SIMD2<Float>)
   public var color: SIMD4<Float>
   public var textureSize: SIMD2<Float>
+  public var direction: SIMD2<Float>
+  public var headProjection: Float
+  public var headLength: Float
+  public var tailLength: Float
 
-  /// From corners in drawable pixels, in either winding.
-  public init(corners: [SIMD2<Float>], color: SIMD4<Float>, textureSize: SIMD2<Float>) {
+  /// From corners in drawable pixels, in either winding. Behind the leading
+  /// edge along `direction`, past `headLength` pixels, it fades into a trail.
+  public init(
+    corners: [SIMD2<Float>],
+    color: SIMD4<Float>,
+    textureSize: SIMD2<Float>,
+    direction: SIMD2<Float> = .zero,
+    headLength: Float = 0,
+  ) {
     var area: Float = 0
     for index in corners.indices {
       let (a, b) = (corners[index], corners[(index + 1) % corners.count])
       area += a.x * b.y - b.x * a.y
     }
     let wound = area < 0 ? Array(corners.reversed()) : corners
+    let projections = corners.map { ($0 * direction).sum() }
     self.corners = (wound[0], wound[1], wound[2], wound[3])
     self.color = color
     self.textureSize = textureSize
+    self.direction = direction
+    headProjection = projections.max() ?? 0
+    self.headLength = headLength
+    tailLength = (projections.max() ?? 0) - (projections.min() ?? 0)
   }
 }
 

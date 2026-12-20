@@ -208,6 +208,27 @@ struct GridMetalSceneBuilderTests {
     )
   }
 
+  @Test(arguments: [false, true])
+  func `a scroll reports the rows it moved, smooth or not`(isSmooth: Bool) throws {
+    let renderer = try #require(GridMetalRenderer.shared)
+    var session = Session(seed: 0)
+    _ = try session.harness.frame(
+      Redraw.call("grid_resize", [1, 10, 6]),
+      Redraw.call("default_colors_set", [0xDDDDDD, 0x202020, 0xFF0000, 0, 0]),
+      Redraw.flush,
+    )
+    let updates = try session.harness.frame(Redraw.call("grid_scroll", [1, 1, 5, 0, 10, 2, 0]), Redraw.flush)
+    let (snapshot, bounds) = try session.snapshot(scrolls: isSmooth)
+    let frame = try #require(GridMetalSceneBuilder(renderer: renderer)
+      .makeFrame(gridID: 1, snapshot: snapshot, updates: updates, bounds: bounds, scale: 2))
+    let cellSize = snapshot.font.cellSize
+    // Rows 1 to 4 of 6, with y up.
+    #expect(frame.textScroll == .init(
+      rect: .init(x: 0, y: cellSize.height, width: 10 * cellSize.width, height: 4 * cellSize.height),
+      shift: 2 * cellSize.height,
+    ))
+  }
+
   @Test(arguments: 0 ..< 40)
   func `a builder with caches draws what a fresh one does`(seed: UInt64) throws {
     let renderer = try #require(GridMetalRenderer.shared)

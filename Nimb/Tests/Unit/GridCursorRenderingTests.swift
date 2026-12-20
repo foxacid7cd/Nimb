@@ -17,6 +17,15 @@ struct GridCursorRenderingTests {
     #expect(red[3][4] == 0 && red[4][3] == 0 && red[10][11] == 0 && red[9][12] == 0)
   }
 
+  @Test func `the trail behind the head fades out`() throws {
+    // Stretched from x 0 to 16, heading right, with a 4 pixel head.
+    let red = try render([.init(0, 12), .init(16, 12), .init(16, 4), .init(0, 4)], direction: .init(1, 0), headLength: 4)
+    let row = red[8]
+    #expect(row[13] == 255 && row[15] == 255)
+    #expect(row[10] < 200 && row[10] > 60)
+    #expect(row[4] < row[10] && row[1] < row[4])
+  }
+
   @Test func `a slanted edge is antialiased`() throws {
     let red = try render([.init(2, 14), .init(14, 14), .init(14, 2), .init(2, 13)])
     let edge = red[7][7]
@@ -25,8 +34,14 @@ struct GridCursorRenderingTests {
     #expect(red[2][3] == 0)
   }
 
-  /// The alpha of every pixel after drawing the cursor shape with `corners`.
-  private func render(_ corners: [SIMD2<Float>]) throws -> [[UInt8]] {
+  /// The red of every pixel after drawing the cursor shape with `corners`.
+  private func render(
+    _ corners: [SIMD2<Float>],
+    direction: SIMD2<Float> = .zero,
+    headLength: Float = 0,
+  ) throws
+    -> [[UInt8]]
+  {
     let renderer = try #require(GridMetalRenderer.shared)
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(
       pixelFormat: .bgra8Unorm,
@@ -50,6 +65,8 @@ struct GridCursorRenderingTests {
       corners: corners,
       color: Self.red,
       textureSize: .init(Float(Self.size), Float(Self.size)),
+      direction: direction,
+      headLength: headLength,
     )
     encoder.setRenderPipelineState(renderer.cursorPipelineState)
     encoder.setVertexBytes(&shape, length: MemoryLayout<GridMetalCursorShape>.stride, index: 0)

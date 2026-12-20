@@ -69,6 +69,25 @@ struct GridCursorAnimationTests {
     #expect(shortLag / 8 < longLag / 80)
   }
 
+  @Test func `a cursor carried by scrolled text does not animate`() {
+    var animation = GridCursorAnimation()
+    animation.move(to: Self.start, at: 0, isAnimated: true)
+    animation.shift(by: .init(0, 32))
+    animation.move(to: Self.start.offsetBy(dx: 0, dy: 32), at: 1, isAnimated: true)
+    #expect(animation.isAtRest)
+    #expect(animation.corners(at: 1) == Self.corners(of: Self.start.offsetBy(dx: 0, dy: 32)))
+  }
+
+  @Test func `only the move across the scrolled text animates`() {
+    var animation = GridCursorAnimation()
+    animation.move(to: Self.start, at: 0, isAnimated: true)
+    animation.shift(by: .init(0, 32))
+    animation.move(to: Self.start.offsetBy(dx: 8, dy: 32), at: 1, isAnimated: true)
+    let corners = animation.corners(at: 1.02)
+    #expect(corners.allSatisfy { $0.y == 32 || $0.y == 48 })
+    #expect(corners[0].x > 0 && corners[0].x < 8)
+  }
+
   @Test func `a change of shape eases too`() {
     var animation = GridCursorAnimation()
     animation.move(to: Self.start, at: 0, isAnimated: true)

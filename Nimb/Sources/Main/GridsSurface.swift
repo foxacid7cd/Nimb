@@ -250,6 +250,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     var isPresenting = false
     var redrawReceivedAt: CFTimeInterval? = nil
     var cursorAnimation = GridCursorAnimation()
+    var cursorGridID: Grid.ID? = nil
     var isCursorAnimated = true
   }
 
@@ -259,6 +260,14 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     /// points, origin at the bottom left.
     let corners: [SIMD2<Double>]
     let color: SIMD4<Float>
+    /// Where it travels, as a unit vector in points with y up, and how long the
+    /// cursor itself is along it, in points.
+    let direction: SIMD2<Double>
+    let headLength: Double
+    /// Mid-scroll, the offset it rides along with its text, and the scrolling
+    /// rows it stays inside.
+    let scrollOffset: CGFloat
+    let scrollClip: CGRect?
   }
 
   private struct DrawnGrid {
@@ -382,6 +391,16 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
         }
       }
       state.grids[gridID] = entry
+      // Carries the cursor with the text it sits on, so only a move across the
+      // text animates.
+      if
+        let textScroll = renderInput?.metalFrame?.textScroll,
+        state.cursorGridID == gridID,
+        let target = state.cursorAnimation.target,
+        textScroll.rect.contains(CGPoint(x: target.midX - entry.frame.minX, y: target.midY - entry.frame.minY))
+      {
+        state.cursorAnimation.shift(by: .init(0, textScroll.shift))
+      }
       if let redrawReceivedAt = renderInput?.redrawReceivedAt {
         state.redrawReceivedAt = min(state.redrawReceivedAt ?? redrawReceivedAt, redrawReceivedAt)
       }
@@ -601,11 +620,33 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
           height: snapped(minY + CGFloat(quad.size.y)) - snapped(minY),
         )
         state.cursorAnimation.move(to: rect, at: now, isAnimated: state.isCursorAnimated)
-        let corners = state.cursorAnimation.corners(at: now)
+        state.cursorGridID = grid.id
+        var corners = state.cursorAnimation.corners(at: now)
         if !state.cursorAnimation.isAtRest {
           state.hasPendingFrame = true
         }
-        cursor = .init(gridID: grid.id, corners: corners, color: quad.color)
+        let isRiding = grid.scrollOffset != 0
+          && grid.metalFrame.scene.rowOffsets[GridMetalScene.cursorSlot].y == GridMetalRowKind.scrolling.rawValue
+        var scrollClip: CGRect? = nil
+        if isRiding, let region = grid.metalFrame.scrollRegion {
+          corners = corners.map { $0 + .init(0, grid.scrollOffset) }
+          scrollClip = .init(
+            x: grid.frame.minX,
+            y: grid.frame.minY + region.lowerBound,
+            width: grid.frame.width,
+            height: region.upperBound - region.lowerBound,
+          )
+        }
+        let direction = state.cursorAnimation.direction
+        cursor = .init(
+          gridID: grid.id,
+          corners: corners,
+          color: quad.color,
+          direction: direction,
+          headLength: abs(rect.width * direction.x) + abs(rect.height * direction.y),
+          scrollOffset: scrollClip == nil ? 0 : grid.scrollOffset,
+          scrollClip: scrollClip,
+        )
       }
       return (grids, cursor, state.redrawReceivedAt)
     }
@@ -828,8 +869,17 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       },
       color: cursor.color,
       textureSize: .init(Float(textureSize.width), Float(textureSize.height)),
+      direction: .init(Float(cursor.direction.x), Float(-cursor.direction.y)),
+      headLength: Float(cursor.headLength * scale),
     )
-    encoder.setScissorRect(.init(x: 0, y: 0, width: textureSize.width, height: textureSize.height))
+    var clipScissor: MTLScissorRect? = nil
+    if let scrollClip = cursor.scrollClip {
+      guard let scissor = scissorRect(scrollClip, scale: scale, textureSize: textureSize) else {
+        return
+      }
+      clipScissor = scissor
+    }
+    encoder.setScissorRect(clipScissor ?? .init(x: 0, y: 0, width: textureSize.width, height: textureSize.height))
     encoder.setRenderPipelineState(renderer.cursorPipelineState)
     encoder.setVertexBytes(&shape, length: MemoryLayout<GridMetalCursorShape>.stride, index: 0)
     encoder.setFragmentBytes(&shape, length: MemoryLayout<GridMetalCursorShape>.stride, index: 0)
@@ -838,7 +888,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     let metalFrame = grid.metalFrame
     let bufferCache = bufferCache(for: grid.id, renderer: renderer)
     guard
-      let scissor = scissorRect(grid.frame, scale: scale, textureSize: textureSize),
+      let scissor = clipScissor ?? scissorRect(grid.frame, scale: scale, textureSize: textureSize),
       let rowOffsetsBuffer = bufferCache.buffer(
         for: metalFrame.scene.rowOffsets,
         kind: .rowOffsets,
@@ -848,10 +898,15 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       return
     }
     encoder.setScissorRect(scissor)
+    var uniforms = MetalUniforms(viewportSize: viewportSize, origin: .init(Float(grid.frame.minX), Float(grid.frame.minY)))
+    if cursor.scrollClip != nil {
+      uniforms.scrollOffset = Float(cursor.scrollOffset)
+      uniforms.pass = Pass.scrollRegion.rawValue
+    }
     encodeGlyphInstances(
       metalFrame.scene.cursorGlyphs,
       kind: .cursorGlyphs,
-      uniforms: .init(viewportSize: viewportSize, origin: .init(Float(grid.frame.minX), Float(grid.frame.minY))),
+      uniforms: uniforms,
       renderer: renderer,
       bufferCache: bufferCache,
       rowOffsetsBuffer: rowOffsetsBuffer,

@@ -18,6 +18,8 @@ public struct GridCursorAnimation: Sendable {
   public static let trailingDuration = 0.15
 
   public private(set) var target: CGRect? = nil
+  /// Where the last move headed, as a unit vector, or zero for a change of shape.
+  public private(set) var direction = SIMD2<Double>.zero
 
   /// Bottom left, bottom right, top right and top left, in points with y up.
   private var corners = [Corner]()
@@ -50,6 +52,7 @@ public struct GridCursorAnimation: Sendable {
     targetCorners = Self.corners(of: rect)
     guard isAnimated, previousTarget != nil, corners.count == 4 else {
       corners = targetCorners.map { Corner(position: $0) }
+      direction = .zero
       time = now
       return
     }
@@ -58,6 +61,7 @@ public struct GridCursorAnimation: Sendable {
     let center = SIMD2<Double>(rect.midX, rect.midY)
     let travel = center - corners.map(\.position).reduce(.zero, +) / 4
     let distance = (travel * travel).sum().squareRoot()
+    direction = distance > 0 ? travel / distance : .zero
     // Short of two cursor heights, the trail shortens too, so typing stays crisp.
     let reach = min(1, distance / (2 * max(rect.width, rect.height, 1)))
     let trailingDuration = Self.leadingDuration + (Self.trailingDuration - Self.leadingDuration) * reach
@@ -71,6 +75,19 @@ public struct GridCursorAnimation: Sendable {
       let lead = (alignment + 1) / 2
       let duration = trailingDuration + (Self.leadingDuration - trailingDuration) * lead
       corners[index].frequency = 4 / duration
+    }
+  }
+
+  /// Moves everything by `delta` at once, as when the text under the cursor
+  /// scrolled, so a cursor that stayed on its text has nothing to animate.
+  public mutating func shift(by delta: SIMD2<Double>) {
+    guard let target else {
+      return
+    }
+    self.target = target.offsetBy(dx: delta.x, dy: delta.y)
+    targetCorners = targetCorners.map { $0 + delta }
+    for index in corners.indices {
+      corners[index].position += delta
     }
   }
 

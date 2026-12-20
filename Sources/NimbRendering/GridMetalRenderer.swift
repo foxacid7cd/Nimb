@@ -169,6 +169,12 @@ public final class GridMetalRenderer: @unchecked Sendable {
     float2 corners[4];
     float4 color;
     float2 textureSize;
+    // The trail: the unit vector the cursor travels along, how far along it the
+    // leading edge is, the length of the opaque head and of the whole shape.
+    float2 direction;
+    float headProjection;
+    float headLength;
+    float tailLength;
   };
 
   struct CursorOut {
@@ -188,6 +194,19 @@ public final class GridMetalRenderer: @unchecked Sendable {
       }
     }
     return saturate(distance + 0.5);
+  }
+
+  // Coverage, times an opacity that falls from 1 behind the head to about half,
+  // then fades out towards the tail.
+  static float cursorOpacity(float2 p, constant CursorShape &shape) {
+    float behind = shape.headProjection - dot(p, shape.direction);
+    float trailLength = shape.tailLength - shape.headLength;
+    float opacity = 1.0;
+    if (behind > shape.headLength && trailLength > 0.5) {
+      float t = saturate((behind - shape.headLength) / trailLength);
+      opacity = mix(1.0, 0.55, smoothstep(0.0, 0.25, t)) * (1.0 - t);
+    }
+    return cursorCoverage(p, shape) * opacity;
   }
 
   vertex CursorOut cursorVertex(
@@ -211,7 +230,7 @@ public final class GridMetalRenderer: @unchecked Sendable {
     CursorOut in [[stage_in]],
     constant CursorShape &shape [[buffer(0)]]
   ) {
-    return float4(shape.color.rgb, shape.color.a * cursorCoverage(in.position.xy, shape));
+    return float4(shape.color.rgb, shape.color.a * cursorOpacity(in.position.xy, shape));
   }
 
   // The text under the cursor, in its swapped colour, only where the shape is.
@@ -222,7 +241,7 @@ public final class GridMetalRenderer: @unchecked Sendable {
     constant uint &isColor [[buffer(0)]],
     constant CursorShape &shape [[buffer(1)]]
   ) {
-    return glyphColor(in, atlasTexture, atlasSampler, isColor) * cursorCoverage(in.position.xy, shape);
+    return glyphColor(in, atlasTexture, atlasSampler, isColor) * cursorOpacity(in.position.xy, shape);
   }
   """#
 
