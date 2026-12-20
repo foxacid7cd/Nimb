@@ -10,7 +10,7 @@ APP="$TARGET_BUILD_DIR/$WRAPPER_NAME"
 
 if codesign --display "$APP" >/dev/null 2>&1 \
   && ! codesign --verify --strict "$APP" >/dev/null 2>&1; then
-  IDENTITY="${EXPANDED_CODE_SIGN_IDENTITY_NAME:-${CODE_SIGN_IDENTITY:--}}"
+  IDENTITY="${EXPANDED_CODE_SIGN_IDENTITY:--}"
   codesign --force --timestamp=none --sign "$IDENTITY" \
     --preserve-metadata=identifier,entitlements,flags,runtime "$APP"
 fi

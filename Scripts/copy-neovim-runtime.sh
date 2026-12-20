@@ -38,7 +38,7 @@ cp "$PROJECT_DIR/NeovimRuntime/src/init.lua" "$DESTINATION_DIR"
 
 # Xcode signs the app wrapper after every build phase, but never the Mach-O
 # files copied here, and an unsigned one invalidates the bundle's signature.
-IDENTITY="${EXPANDED_CODE_SIGN_IDENTITY_NAME:-${CODE_SIGN_IDENTITY:--}}"
+IDENTITY="${EXPANDED_CODE_SIGN_IDENTITY:--}"
 codesign --force --timestamp=none --sign "$IDENTITY" \
   "$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/nvim"
 find "$RUNTIME_DIR" -name '*.so' -exec \
