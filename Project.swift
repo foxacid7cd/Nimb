@@ -229,6 +229,22 @@ let project = Project(
     ),
 
     .target(
+      name: "NimbTests",
+      destinations: Nimb.destinations,
+      product: .unitTests,
+      bundleId: "foxacid7cd.NimbTests",
+      deploymentTargets: Nimb.deploymentTargets,
+      infoPlist: .default,
+      sources: ["Nimb/Tests/Unit/**"],
+      dependencies: [
+        .target(name: "NimbState"),
+        .target(name: "NimbNeovim"),
+        .target(name: "NimbCore"),
+      ],
+      settings: Nimb.settings(),
+    ),
+
+    .target(
       name: "NimbPerformanceTests",
       destinations: Nimb.destinations,
       product: .unitTests,
@@ -268,9 +284,15 @@ let project = Project(
       name: "Nimb",
       shared: true,
       buildAction: .buildAction(targets: ["Nimb"]),
-      testAction: .targets(["NimbPerformanceTests"], configuration: "Debug"),
+      testAction: .targets(["NimbTests"], configuration: "Debug"),
       runAction: .runAction(configuration: "Debug", executable: "Nimb"),
       archiveAction: .archiveAction(configuration: "Release"),
+    ),
+    .scheme(
+      name: "NimbPerformanceTests",
+      shared: true,
+      buildAction: .buildAction(targets: ["NimbPerformanceTests"]),
+      testAction: .targets(["NimbPerformanceTests"], configuration: "Debug"),
     ),
     .scheme(
       name: "generate",
