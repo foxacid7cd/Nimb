@@ -96,3 +96,4 @@
 --yodaswap always
 --disable opaqueGenericParameters
 --enable acronyms,blankLineAfterSwitchCase,blankLinesBetweenImports,docComments,isEmpty,organizeDeclarations,redundantVariable,sortSwitchCases,wrapGuardStatementBodies,wrapIfExpressionBodies,wrapIfStatementBodies,wrapEnumCases,wrapMultilineConditionalAssignment,wrapSwitchCases
+--exclude Sources/NimbNeovim/Generated

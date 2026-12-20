@@ -13,27 +13,6 @@ struct GeneratorTests {
   /// TEST_RUNNER_NIMB_RECORD_GOLDEN=1 on the xcodebuild line rewrites the golden files instead.
   private static let isRecording = ProcessInfo.processInfo.environment["NIMB_RECORD_GOLDEN"] != nil
 
-  /// The files generate.lua writes, by name, for the API of api-info.json or else of nvim itself.
-  private func generate(apiInfo: URL? = nil) async throws -> [String: String] {
-    let output = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-    defer { try? FileManager.default.removeItem(at: output) }
-    let process = Process()
-    process.executableURL = NeovimSession.executableURL
-    process.arguments = ["--clean", "-l"] + [Self.generatorURL, output, apiInfo].compactMap(\.self)
-      .map { $0.path(percentEncoded: false) }
-    process.environment = ["VIMRUNTIME": NeovimSession.vimRuntimeURL.path(percentEncoded: false)]
-    let errors = Pipe()
-    process.standardError = errors
-    _ = try await process.runForOutput()
-    let message = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-    try #require(process.terminationStatus == 0, "generate.lua failed: \(message)")
-    var files = [String: String]()
-    for name in Self.fileNames {
-      files[name] = try String(contentsOf: output.appending(path: "\(name).swift"), encoding: .utf8)
-    }
-    return files
-  }
-
   @Test func `generated sources match the golden files`() async throws {
     let files = try await generate(apiInfo: Self.goldenURL.appending(path: "api-info.json"))
     for (name, source) in files.sorted(by: { $0.key < $1.key }) {
@@ -62,7 +41,7 @@ struct GeneratorTests {
     let process = Process()
     process.executableURL = NeovimSession.executableURL
     process.arguments = ["--api-info"]
-    let info = try #require(Unpacker().unpack(await process.runForOutput()).first?.dictionary)
+    let info = try #require(await Unpacker().unpack(process.runForOutput()).first?.dictionary)
     let functions = try #require(info["functions"]?.array)
 
     let source = try #require(await generate()["APIFunctions"])
@@ -71,5 +50,26 @@ struct GeneratorTests {
       let isDeprecated = function["deprecated_since"] != nil
       #expect(source.contains("\"\(name)\"") != isDeprecated, "\(name) is \(isDeprecated ? "deprecated" : "missing")")
     }
+  }
+
+  /// The files generate.lua writes, by name, for the API of api-info.json or else of nvim itself.
+  private func generate(apiInfo: URL? = nil) async throws -> [String: String] {
+    let output = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: output) }
+    let process = Process()
+    process.executableURL = NeovimSession.executableURL
+    process.arguments = ["--clean", "-l"] + [Self.generatorURL, output, apiInfo].compactMap(\.self)
+      .map { $0.path(percentEncoded: false) }
+    process.environment = ["VIMRUNTIME": NeovimSession.vimRuntimeURL.path(percentEncoded: false)]
+    let errors = Pipe()
+    process.standardError = errors
+    _ = try await process.runForOutput()
+    let message = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    try #require(process.terminationStatus == 0, "generate.lua failed: \(message)")
+    var files = [String: String]()
+    for name in Self.fileNames {
+      files[name] = try String(contentsOf: output.appending(path: "\(name).swift"), encoding: .utf8)
+    }
+    return files
   }
 }
