@@ -442,6 +442,28 @@ local function forward_notifications(channel, group)
   })
 end
 
+---Neovim sends tabline_update only when it redraws the tabline itself, which a
+---buffer added, unlisted or renamed in the background does not cause.
+---@param group integer
+local function redraw_tabline_on_buffer_list_change(group)
+  local pending = false
+  local function redraw()
+    if pending then
+      return
+    end
+    pending = true
+    vim.schedule(function()
+      pending = false
+      pcall(vim.cmd.redrawtabline)
+    end)
+  end
+  vim.api.nvim_create_autocmd({ "BufAdd", "BufDelete", "BufWipeout", "BufFilePost" }, {
+    group = group,
+    callback = redraw,
+  })
+  vim.api.nvim_create_autocmd("OptionSet", { group = group, pattern = "buflisted", callback = redraw })
+end
+
 ---Tells Nimb which file the current window shows, for the title bar icon and
 ---Open Recent, whenever that changes.
 ---@param channel integer
@@ -462,6 +484,7 @@ function M.attach(channel)
     callback = report,
   })
   forward_notifications(channel, group)
+  redraw_tabline_on_buffer_list_change(group)
   vim.api.nvim_create_user_command("NimbSettings", function(opts)
     pcall(vim.rpcnotify, channel, "nimb_settings", opts.args)
   end, {
