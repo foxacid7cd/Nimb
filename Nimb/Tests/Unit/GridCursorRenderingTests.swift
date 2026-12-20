@@ -25,14 +25,15 @@ struct GridCursorRenderingTests {
     #expect(red[0][0] == 0 && red[15][15] == 0)
   }
 
-  @Test func `the trail behind the head fades out`() throws {
-    // Stretched from x 0 to 16, heading right, with a 4 pixel head.
-    let red = try render([.init(0, 12), .init(16, 12), .init(16, 4), .init(0, 4)], direction: .init(1, 0), headLength: 4)
-    let row = red[8]
-    #expect(row[13] == 255 && row[15] == 255)
-    #expect(row[10] > 230)
-    #expect(row[4] > 60 && row[4] < 160)
-    #expect(row[1] < row[4])
+  @Test func `the trail behind the cursor is even and fades out`() throws {
+    // The cursor at x 12 to 16, its trail 4 pixels thick back to x 0.
+    let red = try render([.init(12, 12), .init(16, 12), .init(16, 4), .init(12, 4)], tail: .init(0, 8), trailRadius: 2)
+    #expect(red[8][13] == 255 && red[8][15] == 255)
+    #expect(red[8][10] > 230)
+    #expect(red[8][4] > 60 && red[8][4] < 200)
+    #expect(red[8][1] < red[8][4])
+    #expect(red[3][4] == 0 && red[12][4] == 0)
+    #expect(red[4][13] == 255)
   }
 
   @Test func `a slanted edge is antialiased`() throws {
@@ -46,8 +47,8 @@ struct GridCursorRenderingTests {
   /// The red of every pixel after drawing the cursor shape with `corners`.
   private func render(
     _ corners: [SIMD2<Float>],
-    direction: SIMD2<Float> = .zero,
-    headLength: Float = 0,
+    tail: SIMD2<Float>? = nil,
+    trailRadius: Float = 0,
   ) throws
     -> [[UInt8]]
   {
@@ -74,8 +75,8 @@ struct GridCursorRenderingTests {
       corners: corners,
       color: Self.red,
       textureSize: .init(Float(Self.size), Float(Self.size)),
-      direction: direction,
-      headLength: headLength,
+      tail: tail,
+      trailRadius: trailRadius,
     )
     encoder.setRenderPipelineState(renderer.cursorPipelineState)
     encoder.setVertexBytes(&shape, length: MemoryLayout<GridMetalCursorShape>.stride, index: 0)

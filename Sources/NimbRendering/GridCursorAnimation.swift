@@ -3,17 +3,39 @@
 import CoreGraphics
 import QuartzCore
 
-/// Eases the cursor's four corners to where Neovim put it, each on a critically
-/// damped spring. Corners leading the way are stiffer than those trailing, so a
-/// move stretches the cursor into a trail that then catches up.
+/// Eases the cursor to where Neovim put it on critically damped springs: its
+/// four corners quickly, so it flies as a whole and changes shape smoothly,
+/// and a tail point slowly, so a trail stretches behind it and catches up.
 public struct GridCursorAnimation: Sendable {
-  private struct Corner {
+  private struct Spring {
     var position: SIMD2<Double>
     var velocity = SIMD2<Double>.zero
     var frequency = 0.0
+
+    var isMoving: Bool {
+      velocity != .zero
+    }
+
+    mutating func advance(toward target: SIMD2<Double>, by elapsed: Double) {
+      guard velocity != .zero || position != target else {
+        return
+      }
+      let offset = position - target
+      let decay = exp(-frequency * elapsed)
+      let drift = velocity + frequency * offset
+      position = target + (offset + drift * elapsed) * decay
+      velocity = (velocity - frequency * elapsed * drift) * decay
+    }
+
+    mutating func settle(at target: SIMD2<Double>) {
+      let offset = position - target
+      if (offset * offset).sum() < 1e-4, (velocity * velocity).sum() < 1 {
+        self = .init(position: target, frequency: frequency)
+      }
+    }
   }
 
-  /// Seconds for a corner to settle when it leads the move, and when it trails.
+  /// Seconds for the cursor, and for the end of its trail, to settle.
   public static let leadingDuration = 0.04
   public static let trailingDuration = 0.15
   /// The same, once moves come in a quick stream, so it glides instead of stepping.
@@ -21,19 +43,29 @@ public struct GridCursorAnimation: Sendable {
   public static let streamTrailingDuration = 0.14
 
   public private(set) var target: CGRect? = nil
-  /// Where the last move headed, as a unit vector, or zero for a change of shape.
-  public private(set) var direction = SIMD2<Double>.zero
 
   /// Bottom left, bottom right, top right and top left, in points with y up.
-  private var corners = [Corner]()
+  private var corners = [Spring]()
   private var targetCorners = [SIMD2<Double>]()
+  private var tailSpring = Spring(position: .zero)
   private var time: CFTimeInterval = 0
   private var lastMoveTime: CFTimeInterval = -.infinity
   /// The time between recent moves, smoothed so one late move doesn't break a stream.
   private var moveInterval = 1.0
 
+  /// Where the trail ends, as of the last `corners(at:)`. At the cursor's
+  /// centre while it is at rest.
+  public var tail: SIMD2<Double> {
+    tailSpring.position
+  }
+
   public var isAtRest: Bool {
-    corners.allSatisfy { $0.velocity == .zero } && corners.map(\.position) == targetCorners
+    !tailSpring.isMoving && tailSpring.position == targetCenter
+      && corners.allSatisfy { !$0.isMoving } && corners.map(\.position) == targetCorners
+  }
+
+  private var targetCenter: SIMD2<Double> {
+    target.map { .init($0.midX, $0.midY) } ?? .zero
   }
 
   public init() { }
@@ -47,7 +79,7 @@ public struct GridCursorAnimation: Sendable {
     ]
   }
 
-  /// Heads for `rect` from wherever the corners are now, or jumps there when
+  /// Heads for `rect` from wherever the cursor is now, or jumps there when
   /// not animated or when there was no cursor before.
   public mutating func move(to rect: CGRect, at now: CFTimeInterval, isAnimated: Bool) {
     guard rect != target else {
@@ -59,17 +91,15 @@ public struct GridCursorAnimation: Sendable {
     lastMoveTime = now
     targetCorners = Self.corners(of: rect)
     guard isAnimated, previousTarget != nil, corners.count == 4 else {
-      corners = targetCorners.map { Corner(position: $0) }
-      direction = .zero
+      corners = targetCorners.map { Spring(position: $0) }
+      tailSpring = .init(position: targetCenter)
       time = now
       return
     }
 
     advance(to: now)
-    let center = SIMD2<Double>(rect.midX, rect.midY)
-    let travel = center - corners.map(\.position).reduce(.zero, +) / 4
+    let travel = targetCenter - corners.map(\.position).reduce(.zero, +) / 4
     let distance = (travel * travel).sum().squareRoot()
-    direction = distance > 0 ? travel / distance : .zero
     // Short of two cursor heights, the trail shortens too, so typing stays crisp.
     let reach = min(1, distance / (2 * max(rect.width, rect.height, 1)))
     // 0 for moves 100 ms or more apart, 1 for 40 ms or less, like key repeat or a fast scroll.
@@ -78,16 +108,9 @@ public struct GridCursorAnimation: Sendable {
     let reachDuration = Self.leadingDuration + (Self.trailingDuration - Self.leadingDuration) * reach
     let trailingDuration = reachDuration + (Self.streamTrailingDuration - reachDuration) * streaming
     for index in corners.indices {
-      let outward = targetCorners[index] - center
-      let outwardLength = (outward * outward).sum().squareRoot()
-      // 1 for the corner pointing where the cursor goes, -1 for the one behind.
-      let alignment = distance > 0 && outwardLength > 0
-        ? (outward * travel).sum() / (outwardLength * distance)
-        : 0
-      let lead = (alignment + 1) / 2
-      let duration = trailingDuration + (leadingDuration - trailingDuration) * lead
-      corners[index].frequency = 4 / duration
+      corners[index].frequency = 4 / leadingDuration
     }
+    tailSpring.frequency = 4 / max(trailingDuration, leadingDuration)
   }
 
   /// Moves everything by `delta` at once, as when the text under the cursor
@@ -101,18 +124,16 @@ public struct GridCursorAnimation: Sendable {
     for index in corners.indices {
       corners[index].position += delta
     }
+    tailSpring.position += delta
   }
 
   /// Where the corners are at `now`, in the order of `corners(of:)`. Comes to
-  /// rest once every corner is within a hundredth of a point and has slowed.
+  /// rest once everything is within a hundredth of a point and has slowed.
   public mutating func corners(at now: CFTimeInterval) -> [SIMD2<Double>] {
     advance(to: now)
-    let isSettled = zip(corners, targetCorners).allSatisfy { corner, target in
-      let offset = corner.position - target
-      return (offset * offset).sum() < 1e-4 && (corner.velocity * corner.velocity).sum() < 1
-    }
-    if isSettled {
-      corners = targetCorners.map { Corner(position: $0) }
+    tailSpring.settle(at: targetCenter)
+    for index in corners.indices {
+      corners[index].settle(at: targetCorners[index])
     }
     return corners.map(\.position)
   }
@@ -124,13 +145,9 @@ public struct GridCursorAnimation: Sendable {
     }
     let elapsed = now - time
     time = now
-    for index in corners.indices where corners[index].velocity != .zero || corners[index].position != targetCorners[index] {
-      let frequency = corners[index].frequency
-      let offset = corners[index].position - targetCorners[index]
-      let decay = exp(-frequency * elapsed)
-      let drift = corners[index].velocity + frequency * offset
-      corners[index].position = targetCorners[index] + (offset + drift * elapsed) * decay
-      corners[index].velocity = (corners[index].velocity - frequency * elapsed * drift) * decay
+    for index in corners.indices {
+      corners[index].advance(toward: targetCorners[index], by: elapsed)
     }
+    tailSpring.advance(toward: targetCenter, by: elapsed)
   }
 }

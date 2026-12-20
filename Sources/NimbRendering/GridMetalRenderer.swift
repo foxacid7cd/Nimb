@@ -169,12 +169,8 @@ public final class GridMetalRenderer: @unchecked Sendable {
     float2 corners[4];
     float4 color;
     float2 textureSize;
-    // The trail: the unit vector the cursor travels along, how far along it the
-    // leading edge is, the length of the opaque head and of the whole shape.
-    float2 direction;
-    float headProjection;
-    float headLength;
-    float tailLength;
+    float2 tail;
+    float trailRadius;
   };
 
   struct CursorOut {
@@ -196,25 +192,27 @@ public final class GridMetalRenderer: @unchecked Sendable {
     return saturate(distance + 0.5);
   }
 
-  // Coverage, times an opacity that stays 1 for the first quarter of the trail,
-  // then fades out towards the tail.
+  // The cursor, and behind it a trail of even thickness from its centre back
+  // to the tail, opaque for the first quarter, then fading out.
   static float cursorOpacity(float2 p, constant CursorShape &shape) {
-    float behind = shape.headProjection - dot(p, shape.direction);
-    float trailLength = shape.tailLength - shape.headLength;
-    float opacity = 1.0;
-    if (behind > shape.headLength && trailLength > 0.5) {
-      float t = saturate((behind - shape.headLength) / trailLength);
-      opacity = 1.0 - saturate((t - 0.25) / 0.75);
+    float2 center = (shape.corners[0] + shape.corners[1] + shape.corners[2] + shape.corners[3]) * 0.25;
+    float2 axis = center - shape.tail;
+    float axisLengthSquared = dot(axis, axis);
+    float trail = 0.0;
+    if (axisLengthSquared > 0.25 && shape.trailRadius > 0.0) {
+      float along = saturate(dot(p - shape.tail, axis) / axisLengthSquared);
+      float distance = length(p - shape.tail - axis * along);
+      trail = saturate(shape.trailRadius - distance + 0.5) * saturate(along / 0.75);
     }
-    return cursorCoverage(p, shape) * opacity;
+    return max(cursorCoverage(p, shape), trail);
   }
 
   vertex CursorOut cursorVertex(
     uint vertexID [[vertex_id]],
     constant CursorShape &shape [[buffer(0)]]
   ) {
-    float2 minimum = min(min(shape.corners[0], shape.corners[1]), min(shape.corners[2], shape.corners[3])) - 1.0;
-    float2 maximum = max(max(shape.corners[0], shape.corners[1]), max(shape.corners[2], shape.corners[3])) + 1.0;
+    float2 minimum = min(min(min(shape.corners[0], shape.corners[1]), min(shape.corners[2], shape.corners[3])), shape.tail - shape.trailRadius) - 1.0;
+    float2 maximum = max(max(max(shape.corners[0], shape.corners[1]), max(shape.corners[2], shape.corners[3])), shape.tail + shape.trailRadius) + 1.0;
     float2 point = mix(minimum, maximum, quadCorners[vertexID]);
     CursorOut out;
     out.position = float4(
@@ -241,7 +239,7 @@ public final class GridMetalRenderer: @unchecked Sendable {
     constant uint &isColor [[buffer(0)]],
     constant CursorShape &shape [[buffer(1)]]
   ) {
-    return glyphColor(in, atlasTexture, atlasSampler, isColor) * cursorOpacity(in.position.xy, shape);
+    return glyphColor(in, atlasTexture, atlasSampler, isColor) * cursorCoverage(in.position.xy, shape);
   }
   """#
 

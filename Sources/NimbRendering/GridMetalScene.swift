@@ -115,33 +115,28 @@ public struct GridMetalCursorShape {
   public var corners: (SIMD2<Float>, SIMD2<Float>, SIMD2<Float>, SIMD2<Float>)
   public var color: SIMD4<Float>
   public var textureSize: SIMD2<Float>
-  public var direction: SIMD2<Float>
-  public var headProjection: Float
-  public var headLength: Float
-  public var tailLength: Float
+  public var tail: SIMD2<Float>
+  public var trailRadius: Float
 
   /// From corners in drawable pixels, in any order: it covers their convex
-  /// hull, since corners easing at different rates can cross. Behind the
-  /// leading edge along `direction`, past `headLength` pixels, it fades into a trail.
+  /// hull. Behind it, a trail `trailRadius` pixels thick runs back to `tail`,
+  /// fading out on the way.
   public init(
     corners: [SIMD2<Float>],
     color: SIMD4<Float>,
     textureSize: SIMD2<Float>,
-    direction: SIMD2<Float> = .zero,
-    headLength: Float = 0,
+    tail: SIMD2<Float>? = nil,
+    trailRadius: Float = 0,
   ) {
     var hull = Self.convexHull(of: corners)
     while hull.count < 4 {
       hull.append(hull.last ?? .zero)
     }
-    let projections = corners.map { ($0 * direction).sum() }
     self.corners = (hull[0], hull[1], hull[2], hull[3])
     self.color = color
     self.textureSize = textureSize
-    self.direction = direction
-    headProjection = projections.max() ?? 0
-    self.headLength = headLength
-    tailLength = (projections.max() ?? 0) - (projections.min() ?? 0)
+    self.tail = tail ?? corners.reduce(.zero, +) / Float(max(corners.count, 1))
+    self.trailRadius = trailRadius
   }
 
   /// Andrew's monotone chain, wound so the shoelace area is positive.

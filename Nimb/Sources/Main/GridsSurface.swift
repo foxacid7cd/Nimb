@@ -260,10 +260,9 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     /// points, origin at the bottom left.
     let corners: [SIMD2<Double>]
     let color: SIMD4<Float>
-    /// Where it travels, as a unit vector in points with y up, and how long the
-    /// cursor itself is along it, in points.
-    let direction: SIMD2<Double>
-    let headLength: Double
+    /// Where its trail ends, and how thick the trail is, in the same points.
+    let tail: SIMD2<Double>
+    let trailRadius: Double
     /// Mid-scroll, the offset it rides along with its text, and the scrolling
     /// rows it stays inside.
     let scrollOffset: CGFloat
@@ -632,8 +631,10 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
         let isRiding = grid.scrollOffset != 0
           && grid.metalFrame.scene.rowOffsets[GridMetalScene.cursorSlot].y == GridMetalRowKind.scrolling.rawValue
         var scrollClip: CGRect? = nil
+        var tail = state.cursorAnimation.tail
         if isRiding, let region = grid.metalFrame.scrollRegion {
           corners = corners.map { $0 + .init(0, grid.scrollOffset) }
+          tail += .init(0, grid.scrollOffset)
           scrollClip = .init(
             x: grid.frame.minX,
             y: grid.frame.minY + region.lowerBound,
@@ -641,13 +642,13 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
             height: region.upperBound - region.lowerBound,
           )
         }
-        let direction = state.cursorAnimation.direction
         cursor = .init(
           gridID: grid.id,
           corners: corners,
           color: quad.color,
-          direction: direction,
-          headLength: abs(rect.width * direction.x) + abs(rect.height * direction.y),
+          tail: tail,
+          // As wide as a block, for a bar too; no thicker than an underline.
+          trailRadius: min(rect.height, max(rect.width, rect.height / 2)) / 2,
           scrollOffset: scrollClip == nil ? 0 : grid.scrollOffset,
           scrollClip: scrollClip,
         )
@@ -873,8 +874,8 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       },
       color: cursor.color,
       textureSize: .init(Float(textureSize.width), Float(textureSize.height)),
-      direction: .init(Float(cursor.direction.x), Float(-cursor.direction.y)),
-      headLength: Float(cursor.headLength * scale),
+      tail: .init(Float(cursor.tail.x * scale), Float((Double(viewportSize.y) - cursor.tail.y) * scale)),
+      trailRadius: Float(cursor.trailRadius * scale),
     )
     var clipScissor: MTLScissorRect? = nil
     if let scrollClip = cursor.scrollClip {
