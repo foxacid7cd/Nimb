@@ -4,6 +4,7 @@ import AppKit
 import NimbCore
 import NimbNeovim
 import NimbState
+import Sparkle
 
 final class MainMenuController: NSObject, Rendering {
   var renderContext: RenderContext! = nil
@@ -90,7 +91,7 @@ final class MainMenuController: NSObject, Rendering {
     state.workingDirectory.map { URL(filePath: $0, directoryHint: .isDirectory) }
   }
 
-  override init() {
+  init(updaterController: SPUStandardUpdaterController?) {
     super.init()
 
     let appMenu = NSMenu()
@@ -99,6 +100,13 @@ final class MainMenuController: NSObject, Rendering {
       action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
       keyEquivalent: "",
     )
+    if let updaterController {
+      appMenu.addItem(
+        withTitle: "Check for Updates...",
+        action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)),
+        keyEquivalent: "",
+      ).target = updaterController
+    }
     appMenu.addItem(.separator())
     settingsMenuItem.target = self
     appMenu.addItem(settingsMenuItem)

@@ -12,6 +12,10 @@ INSTALL_DIR     := /Applications
 ARCHIVE         := $(BUILD_DIR)/$(NAME).xcarchive
 ARCHIVE_DERIVED_DATA := $(BUILD_DIR)/DerivedData-Archive
 EXPORT_DIR      := $(BUILD_DIR)/export
+APPCAST_DIR     := $(BUILD_DIR)/appcast
+SPARKLE_BIN     := $(ARCHIVE_DERIVED_DATA)/SourcePackages/artifacts/sparkle/Sparkle/bin
+RELEASES_URL    := https://github.com/foxacid7cd/Nimb/releases
+UPDATE_FEED_URL := $(RELEASES_URL)/latest/download/appcast.xml
 RELEASE_APP     := $(RELEASE_DERIVED_DATA)/Build/Products/Release/$(NAME).app
 NVIM_BIN        := $(PACKAGE_DIR)/bin/nvim
 PROJECT_STAMP   := $(BUILD_DIR)/.project.stamp
@@ -40,8 +44,8 @@ SWIFTFORMAT     := $(MISE) exec -- swiftformat
 
 export MACOSX_DEPLOYMENT_TARGET := 15.6
 
-.PHONY: all bootstrap project neovim generate format test-lua app archive install \
-        version clean clean-neovim
+.PHONY: all bootstrap project neovim generate format test-lua app archive appcast \
+        install version clean clean-neovim
 
 all: install
 
@@ -114,12 +118,29 @@ archive: neovim generate
 		-configuration Release -destination "generic/platform=macOS" \
 		-archivePath "$(ARCHIVE)" -derivedDataPath "$(ARCHIVE_DERIVED_DATA)" \
 		NIMB_CODE_SIGN_IDENTITY="$(SIGN_IDENTITY)" ARCHS="$(ARCHITECTURES)" \
-		MARKETING_VERSION="$(VERSION)" CURRENT_PROJECT_VERSION="$(BUILD_NUMBER)"
+		MARKETING_VERSION="$(VERSION)" CURRENT_PROJECT_VERSION="$(BUILD_NUMBER)" \
+		NIMB_UPDATE_FEED_URL="$(UPDATE_FEED_URL)"
 	rm -rf "$(EXPORT_DIR)"
 	xcodebuild -exportArchive -archivePath "$(ARCHIVE)" \
 		-exportOptionsPlist "$(EXPORT_OPTIONS)" -exportPath "$(EXPORT_DIR)"
 	ditto -c -k --keepParent "$(EXPORT_DIR)/$(NAME).app" \
 		"$(EXPORT_DIR)/$(NAME)-$(VERSION)-$(ARCH_LABEL).zip"
+
+## Sign the archived zip for Sparkle and write its appcast into .build/appcast.
+#
+# The EdDSA key comes from SPARKLE_PRIVATE_KEY, or else from the keychain.
+appcast:
+	rm -rf "$(APPCAST_DIR)"
+	mkdir -p "$(APPCAST_DIR)"
+	cp "$(EXPORT_DIR)/$(NAME)-$(VERSION)-$(ARCH_LABEL).zip" "$(APPCAST_DIR)/"
+	Scripts/release-notes.sh "$(VERSION)" > "$(APPCAST_DIR)/$(NAME)-$(VERSION)-$(ARCH_LABEL).md"
+	if [ -n "$$SPARKLE_PRIVATE_KEY" ]; then key="--ed-key-file -"; else key="--account Nimb"; fi; \
+	printenv SPARKLE_PRIVATE_KEY | "$(SPARKLE_BIN)/generate_appcast" $$key \
+		--download-url-prefix "$(RELEASES_URL)/download/v$(VERSION)/" \
+		--link "$(RELEASES_URL)" --embed-release-notes --maximum-deltas 0 "$(APPCAST_DIR)"
+	@# generate_appcast only warns when the key does not match SUPublicEDKey.
+	@grep -q 'sparkle:edSignature=' "$(APPCAST_DIR)/appcast.xml" || \
+		{ echo "The appcast is unsigned: the key does not match SUPublicEDKey" >&2; exit 1; }
 
 ## Print the version Project.swift sets.
 version:

@@ -18,6 +18,7 @@ let project = Project(
     // packages using the `package` access level fail to build.
     .remote(url: "https://github.com/apple/swift-collections.git", requirement: .upToNextMajor(from: "1.7.8")),
     .remote(url: "https://github.com/swiftlang/swift-syntax.git", requirement: .upToNextMajor(from: "604.0.0")),
+    .remote(url: "https://github.com/sparkle-project/Sparkle.git", requirement: .upToNextMajor(from: "2.11.0")),
   ],
   settings: .settings(
     base: ["SDKROOT": "macosx"],
@@ -173,6 +174,9 @@ let project = Project(
           ]),
         ]),
         "NSHumanReadableCopyright": "Copyright © 2022 foxacid7cd. All rights reserved.",
+        // Empty unless make archive passes it, so only release builds update themselves.
+        "SUFeedURL": "$(NIMB_UPDATE_FEED_URL)",
+        "SUPublicEDKey": "r473e1Kq4shx4od1sA5hrjgW2MLJ8oNDKA4ICRBcRo0=",
       ]),
       sources: ["Nimb/Sources/**"],
       resources: ["Nimb/Assets.xcassets"],
@@ -201,6 +205,7 @@ let project = Project(
         .target(name: "NimbState"),
         .target(name: "NimbNeovim"),
         .target(name: "NimbCore"),
+        .package(product: "Sparkle"),
         // libswiftObjectiveC.tbd. `.swiftLibrary` already prefixes "swift",
         // so the name here must not repeat it.
         .sdk(name: "ObjectiveC", type: .swiftLibrary, status: .required),

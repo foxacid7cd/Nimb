@@ -87,6 +87,13 @@ as its notes. `make archive ARCHITECTURES="arm64 x86_64"` builds the same zip
 locally, into `.build/export`; the Intel half of Neovim's build needs Rosetta.
 Xcode 27 runs only on Apple silicon, so this is how Intel Macs get Nimb.
 
+Installed copies update through Sparkle from the `appcast.xml` of the latest
+release. `make appcast` writes it, signing the zip with the EdDSA key whose
+public half is `SUPublicEDKey` in `Project.swift`: the workflow reads the key
+from the `SPARKLE_PRIVATE_KEY` secret, and a local run from the keychain entry
+that `generate_keys --account Nimb` made. Without that key no installed copy can
+take an update, so keep a backup of it.
+
 ## License
 
 By contributing, you agree that your contributions are licensed under the

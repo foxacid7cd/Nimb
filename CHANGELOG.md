@@ -6,6 +6,11 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Updates through Sparkle: release builds offer new versions as they come out,
+  and **Check for Updates...** in the Nimb menu looks right away.
+
 ## [0.1.1] - 2026-12-20
 
 ### Added

@@ -4,6 +4,7 @@ import AppKit
 import NimbCore
 import NimbNeovim
 import NimbState
+import Sparkle
 
 public class AppDelegate: NSObject, NSApplicationDelegate {
   private var mainMenuController: MainMenuController? = nil
@@ -17,6 +18,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
   private var launchURLs: [URL]? = []
   private var isTerminatingAfterNeovimExit = false
   private var renderingWhileHiddenActivity: NSObjectProtocol? = nil
+  private var updaterController: SPUStandardUpdaterController? = nil
 
   override public init() {
     super.init()
@@ -54,7 +56,12 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
       )
     }
 
-    mainMenuController = MainMenuController()
+    // Builds without a feed, all but those from make archive, update by being rebuilt.
+    if let feed = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String, !feed.isEmpty {
+      updaterController = .init(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+    }
+
+    mainMenuController = MainMenuController(updaterController: updaterController)
     mainMenuController!.settingsClicked = { [unowned self] in
       if let activeSession {
         showSettings(session: activeSession)

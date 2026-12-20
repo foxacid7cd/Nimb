@@ -30,6 +30,8 @@ with **Open Anyway** in System Settings → Privacy & Security, or run:
 xattr -dr com.apple.quarantine /Applications/Nimb.app
 ```
 
+Releases after 0.1.1 update themselves through Sparkle. Builds from source don't.
+
 ## Usage
 
 Nimb loads your usual Neovim config. Settings meant only for the GUI can check

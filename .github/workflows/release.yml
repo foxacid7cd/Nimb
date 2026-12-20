@@ -15,6 +15,8 @@ jobs:
   release:
     runs-on: xcode-27
     timeout-minutes: 60
+    env:
+      HAS_SPARKLE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -65,6 +67,10 @@ jobs:
         run: |
           app=.build/export/Nimb.app
           codesign --verify --strict --deep "$app"
+          if [[ $(plutil -extract SUFeedURL raw "$app/Contents/Info.plist") != https://* ]]; then
+            echo "::error::The app has no Sparkle feed URL"
+            exit 1
+          fi
           find "$app" -type f | while read -r file; do
             file -b "$file" | grep -q '^Mach-O' || continue
             archs=$(lipo -archs "$file")
@@ -81,12 +87,20 @@ jobs:
           cd .build/export
           shasum -a 256 Nimb-*.zip > SHA256SUMS
 
+      # Without the key, as in a fork, a dry run still builds the zip.
+      - name: Write the appcast
+        if: github.ref_type == 'tag' || env.HAS_SPARKLE_KEY == 'true'
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: make appcast ARCHITECTURES="arm64 x86_64"
+
       - uses: actions/upload-artifact@v7
         with:
           name: Nimb-${{ steps.version.outputs.version }}
           path: |
             .build/export/Nimb-*.zip
             .build/export/SHA256SUMS
+            .build/appcast/appcast.xml
 
       - name: Publish
         if: github.ref_type == 'tag'
@@ -94,11 +108,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          awk -v version="$VERSION" '
-            index($0, "## [" version "]") == 1 { found = 1; next }
-            found && (/^## / || /^\[[^]]*\]: /) { exit }
-            found { print }
-          ' CHANGELOG.md > .build/notes.md
+          Scripts/release-notes.sh "$VERSION" > .build/notes.md
           cat >> .build/notes.md <<'EOF'
 
           ### Installing
@@ -108,4 +118,5 @@ jobs:
           Nimb is not notarized yet, so macOS blocks it the first time you open it. Click **Done**, then open **System Settings → Privacy & Security** and click **Open Anyway** next to the message about Nimb. Or clear the quarantine flag in a terminal: `xattr -dr com.apple.quarantine /Applications/Nimb.app`
           EOF
           gh release create "$GITHUB_REF_NAME" .build/export/Nimb-*.zip .build/export/SHA256SUMS \
+            .build/appcast/appcast.xml \
             --title "Nimb $VERSION" --notes-file .build/notes.md
