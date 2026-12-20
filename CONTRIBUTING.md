@@ -43,7 +43,7 @@ permissions stay.
 | `Sources/NimbRendering` | Metal scene building, glyph atlas and renderer |
 | `Sources/NimbMacros` | Swift macros used across the modules |
 | `NeovimRuntime/` | `nimb-gui`, the Lua side, sent to Neovim on attach |
-| `generate/` | The generator of the API bindings from `nvim --api-info` |
+| `generate/` | `generate.lua`, which writes the API bindings from Neovim's API metadata |
 | `Third-Party/neovim` | Neovim, as a submodule |
 
 ## Making a change
@@ -66,8 +66,9 @@ xcodebuild test -workspace Nimb.xcworkspace -scheme Nimb -destination 'platform=
 make test-lua
 ```
 
-The integration tests start the Neovim from `make neovim`. After an intended
-change to the API binding generator, rerecord its golden files:
+The integration tests start the Neovim from `make neovim`. The API bindings come
+from `generate/generate.lua`, which `make generate` runs with that Neovim. After
+an intended change to it, rerecord its golden files:
 
 ```sh
 TEST_RUNNER_NIMB_RECORD_GOLDEN=1 xcodebuild test -workspace Nimb.xcworkspace \

@@ -1,45 +1,59 @@
+// Generated from Neovim's API metadata by generate/generate.lua.
+
 import Foundation
+
 public enum References {
-    public struct Buffer: Sendable, Hashable {
-        public var data: Data
-        public init(data: Data) {
-            self.data = data
-        }
-        public init?(type: Int8, data: Data) {
-            guard type == References.Buffer.type else {
-                return nil
-            }
-            self = .init(data: data)
-        }
-        public static let type: Int8 = 0
-        public static let current = Self(data: .init([0]))
+  public struct Buffer: Sendable, Hashable {
+    public static let type: Int8 = 0
+    public static let current = Self(data: .init([0]))
+
+    public var data: Data
+
+    public init(data: Data) {
+      self.data = data
     }
-    public struct Window: Sendable, Hashable {
-        public var data: Data
-        public init(data: Data) {
-            self.data = data
-        }
-        public init?(type: Int8, data: Data) {
-            guard type == References.Window.type else {
-                return nil
-            }
-            self = .init(data: data)
-        }
-        public static let type: Int8 = 1
-        public static let current = Self(data: .init([0]))
+
+    public init?(type: Int8, data: Data) {
+      guard type == References.Buffer.type else {
+        return nil
+      }
+      self = .init(data: data)
     }
-    public struct Tabpage: Sendable, Hashable {
-        public var data: Data
-        public init(data: Data) {
-            self.data = data
-        }
-        public init?(type: Int8, data: Data) {
-            guard type == References.Tabpage.type else {
-                return nil
-            }
-            self = .init(data: data)
-        }
-        public static let type: Int8 = 2
-        public static let current = Self(data: .init([0]))
+  }
+
+  public struct Window: Sendable, Hashable {
+    public static let type: Int8 = 1
+    public static let current = Self(data: .init([0]))
+
+    public var data: Data
+
+    public init(data: Data) {
+      self.data = data
     }
+
+    public init?(type: Int8, data: Data) {
+      guard type == References.Window.type else {
+        return nil
+      }
+      self = .init(data: data)
+    }
+  }
+
+  public struct Tabpage: Sendable, Hashable {
+    public static let type: Int8 = 2
+    public static let current = Self(data: .init([0]))
+
+    public var data: Data
+
+    public init(data: Data) {
+      self.data = data
+    }
+
+    public init?(type: Int8, data: Data) {
+      guard type == References.Tabpage.type else {
+        return nil
+      }
+      self = .init(data: data)
+    }
+  }
 }

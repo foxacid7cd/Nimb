@@ -20,7 +20,7 @@ VERSION         := $(shell sed -n 's/.*"MARKETING_VERSION": "\(.*\)".*/\1/p' Pro
 BUILD_NUMBER    := $(shell git rev-list --count HEAD 2>/dev/null || echo 1)
 TUIST_MANIFESTS := Project.swift Tuist.swift \
                    $(wildcard Tuist/ProjectDescriptionHelpers/*.swift)
-GENERATOR_SRCS  := $(wildcard generate/*.swift generate/Generator/*.swift)
+GENERATOR       := generate/generate.lua
 
 NATIVE_ARCH     := $(shell uname -m)
 # What Neovim and `make archive` build for. "arm64 x86_64" builds universal
@@ -68,19 +68,15 @@ $(NEOVIM_STAMP):
 	rm -f "$(BUILD_DIR)"/neovim/.built-*
 	@touch $@
 
-## Regenerate the Swift Neovim API bindings from `nvim --api-info`.
+## Generate the Swift Neovim API bindings from Neovim's API metadata.
 generate: project $(GENERATE_STAMP)
 
 # The bindings depend on the Neovim binary they are read out of and on the
 # generator itself, so an unchanged pair regenerates nothing.
-$(GENERATE_STAMP): $(NEOVIM_STAMP) $(GENERATOR_SRCS) | $(PROJECT_STAMP)
+$(GENERATE_STAMP): $(NEOVIM_STAMP) $(GENERATOR)
 	@echo "Generating Swift Neovim API code..."
-	mkdir -p "$(GENERATED_DIR)"
-	xcodebuild -workspace "$(NAME).xcworkspace" -scheme generate \
-		-configuration Debug -destination "platform=macOS,arch=$(NATIVE_ARCH)" \
-		-derivedDataPath "$(DERIVED_DATA)" build
-	"$(NVIM_BIN)" --api-info | \
-		"$(DERIVED_DATA)/Build/Products/Debug/generate" "$(GENERATED_DIR)"
+	VIMRUNTIME="$(PACKAGE_DIR)/share/nvim/runtime" "$(NVIM_BIN)" --clean \
+		-l $(GENERATOR) "$(GENERATED_DIR)"
 	@mkdir -p "$(BUILD_DIR)"
 	@touch $@
 
@@ -93,7 +89,7 @@ format:
 	@echo "Formatting Swift files..."
 	@# Tuist manifests are deliberately excluded: the acronyms rule rewrites
 	@# API labels such as bundleId: into bundleID:, which does not compile.
-	$(SWIFTFORMAT) --config .swiftformat Nimb/ Sources/ generate/
+	$(SWIFTFORMAT) --config .swiftformat Nimb/ Sources/
 
 ## Build Release and install it into /Applications.
 #

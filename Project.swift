@@ -17,7 +17,6 @@ let project = Project(
     // Xcode's native SPM integration: Tuist's does not pass -package-name, so
     // packages using the `package` access level fail to build.
     .remote(url: "https://github.com/apple/swift-collections.git", requirement: .upToNextMajor(from: "1.7.8")),
-    .remote(url: "https://github.com/apple/swift-argument-parser.git", requirement: .upToNextMajor(from: "1.8.2")),
     .remote(url: "https://github.com/swiftlang/swift-syntax.git", requirement: .upToNextMajor(from: "604.0.0")),
   ],
   settings: .settings(
@@ -257,7 +256,6 @@ let project = Project(
         .target(name: "NimbState"),
         .target(name: "NimbNeovim"),
         .target(name: "NimbCore"),
-        .target(name: "NimbGenerator"),
         .target(name: "NimbRendering"),
       ],
       settings: Nimb.settings(),
@@ -278,39 +276,6 @@ let project = Project(
       ],
       settings: Nimb.settings(),
     ),
-
-    // ── Neovim API code generator ───────────────────────────────────────
-    .target(
-      name: "NimbGenerator",
-      destinations: Nimb.destinations,
-      product: .staticFramework,
-      bundleId: "foxacid7cd.NimbGenerator",
-      deploymentTargets: Nimb.deploymentTargets,
-      infoPlist: .default,
-      sources: ["generate/Generator/**"],
-      dependencies: [
-        .target(name: "NimbCore"),
-        .package(product: "SwiftSyntax"),
-        .package(product: "SwiftSyntaxBuilder"),
-      ],
-      settings: Nimb.settings(),
-    ),
-    .target(
-      name: "generate",
-      destinations: Nimb.destinations,
-      product: .commandLineTool,
-      bundleId: "foxacid7cd.generate",
-      deploymentTargets: Nimb.deploymentTargets,
-      infoPlist: .default,
-      sources: ["generate/Generate.swift"],
-      dependencies: [
-        .target(name: "NimbGenerator"),
-        .target(name: "NimbCore"),
-        .package(product: "ArgumentParser"),
-      ],
-      settings: Nimb.settings(base: ["SKIP_INSTALL": "YES"]),
-    ),
-
   ],
   schemes: [
     .scheme(
@@ -326,12 +291,5 @@ let project = Project(
       shared: true,
       buildAction: .buildAction(targets: ["NimbPerformanceTests"]),
       testAction: .targets(["NimbPerformanceTests"], configuration: "Debug"),
-    ),
-    .scheme(
-      name: "generate",
-      shared: true,
-      buildAction: .buildAction(targets: ["generate"]),
-      runAction: .runAction(configuration: "Debug", executable: "generate"),
-    ),
-  ],
+    ),  ],
 )

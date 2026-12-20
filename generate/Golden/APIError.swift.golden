@@ -1,4 +1,6 @@
+// Generated from Neovim's API metadata by generate/generate.lua.
+
 public enum APIError: Int, Sendable, Hashable {
-    case exception = 0
-    case validation = 1
+  case exception = 0
+  case validation = 1
 }
