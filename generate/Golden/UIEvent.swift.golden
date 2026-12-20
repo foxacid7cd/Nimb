@@ -52,13 +52,13 @@ public enum UIEvent: Sendable, Equatable {
 
   public struct WinPos: Sendable, Hashable {
     public var grid: Int
-    public var windowID: Window.ID
+    public var windowID: References.Window
     public var startrow: Int
     public var startcol: Int
     public var width: Int
     public var height: Int
 
-    public init(grid: Int, windowID: Window.ID, startrow: Int, startcol: Int, width: Int, height: Int) {
+    public init(grid: Int, windowID: References.Window, startrow: Int, startcol: Int, width: Int, height: Int) {
       self.grid = grid
       self.windowID = windowID
       self.startrow = startrow
@@ -70,7 +70,7 @@ public enum UIEvent: Sendable, Equatable {
 
   public struct WinFloatPos: Sendable, Hashable {
     public var grid: Int
-    public var windowID: Window.ID
+    public var windowID: References.Window
     public var anchor: String
     public var anchorGrid: Int
     public var anchorRow: Double
@@ -81,7 +81,7 @@ public enum UIEvent: Sendable, Equatable {
     public var screenRow: Int
     public var screenCol: Int
 
-    public init(grid: Int, windowID: Window.ID, anchor: String, anchorGrid: Int, anchorRow: Double, anchorCol: Double, mouseEnabled: Bool, zindex: Int, compindex: Int, screenRow: Int, screenCol: Int) {
+    public init(grid: Int, windowID: References.Window, anchor: String, anchorGrid: Int, anchorRow: Double, anchorCol: Double, mouseEnabled: Bool, zindex: Int, compindex: Int, screenRow: Int, screenCol: Int) {
       self.grid = grid
       self.windowID = windowID
       self.anchor = anchor
@@ -98,7 +98,7 @@ public enum UIEvent: Sendable, Equatable {
 
   public struct WinViewport: Sendable, Hashable {
     public var grid: Int
-    public var windowID: Window.ID
+    public var windowID: References.Window
     public var topline: Int
     public var botline: Int
     public var curline: Int
@@ -106,7 +106,7 @@ public enum UIEvent: Sendable, Equatable {
     public var lineCount: Int
     public var scrollDelta: Int
 
-    public init(grid: Int, windowID: Window.ID, topline: Int, botline: Int, curline: Int, curcol: Int, lineCount: Int, scrollDelta: Int) {
+    public init(grid: Int, windowID: References.Window, topline: Int, botline: Int, curline: Int, curcol: Int, lineCount: Int, scrollDelta: Int) {
       self.grid = grid
       self.windowID = windowID
       self.topline = topline
@@ -119,12 +119,12 @@ public enum UIEvent: Sendable, Equatable {
   }
 
   public struct TablineUpdate: Sendable, Hashable {
-    public var tabpageID: Tabpage.ID
+    public var tabpageID: References.Tabpage
     public var tabs: [Value]
-    public var bufferID: Buffer.ID
+    public var bufferID: References.Buffer
     public var buffers: [Value]
 
-    public init(tabpageID: Tabpage.ID, tabs: [Value], bufferID: Buffer.ID, buffers: [Value]) {
+    public init(tabpageID: References.Tabpage, tabs: [Value], bufferID: References.Buffer, buffers: [Value]) {
       self.tabpageID = tabpageID
       self.tabs = tabs
       self.bufferID = bufferID

@@ -177,7 +177,6 @@ final class SettingsModel {
     store.api.fastCall(APIFunctions.NvimSetOptionValue(
       name: "guifont",
       value: .string(font.guifontEntry),
-      opts: [:],
     ))
   }
 

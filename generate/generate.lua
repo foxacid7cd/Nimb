@@ -160,12 +160,14 @@ local function parameters(raw_parameters, types)
           name = reference.name:sub(1, 1):lower() .. reference.name:sub(2) .. "ID"
           custom = reference_type(
             reference.name,
-            reference.name .. ".ID",
+            "References." .. reference.name,
             function(bound) return bound:sub(1, 1):upper() .. bound:sub(2) end
           )
         end
       end
-      result[#result + 1] = { name = camel_case(name, false), type = resolve(raw_type, custom) }
+      -- api-contract lets clients omit opts.
+      local default = name == "opts" and (raw_type == "Dict" or raw_type == "Dictionary") and "[:]" or nil
+      result[#result + 1] = { name = camel_case(name, false), type = resolve(raw_type, custom), default = default }
     end
   end
   return result
@@ -231,6 +233,10 @@ local function names(list, format)
   return table.concat(result, ", ")
 end
 
+local function declaration(parameter)
+  return parameter.name .. ": " .. parameter.type.signature .. (parameter.default and " = " .. parameter.default or "")
+end
+
 -- Stored properties and the public memberwise init, which @PublicInit would otherwise expand.
 local function memberwise(s, list)
   for _, parameter in ipairs(list) do
@@ -241,7 +247,7 @@ local function memberwise(s, list)
     s.line "public init() {}"
     return
   end
-  s.open(("public init(%s)"):format(names(list, function(p) return p.name .. ": " .. p.type.signature end)))
+  s.open(("public init(%s)"):format(names(list, declaration)))
   for _, parameter in ipairs(list) do
     s.line(("self.%s = %s"):format(parameter.name, parameter.name))
   end
@@ -265,13 +271,10 @@ function files.APIFunctions(metadata)
     s.open "public var parameters: [Value]"
     s.line(("return [%s]"):format(names(fn.parameters, function(p) return encode(p.type, p.name) end)))
     s.close()
-    if fn.return_type.kind == "void" then
-      -- Nothing to decode, but the conformance needs the method.
+    if fn.return_type.kind == "void" or fn.return_type.kind == "value" then
       s.line()
-      s.open "public static func decodeSuccess(from _: Value) throws -> Void"
-      s.line "return"
-      s.close()
-    elseif fn.return_type.kind ~= "value" then
+      s.line("public typealias Success = " .. fn.return_type.signature)
+    else
       s.line()
       s.open(("public static func decodeSuccess(from raw: Value) throws -> %s"):format(fn.return_type.signature))
       s.open(("guard %s else"):format(decode(fn.return_type, "raw", "value")))
@@ -288,7 +291,7 @@ function files.APIFunctions(metadata)
   for index, fn in ipairs(metadata.functions) do
     if index > 1 then s.line() end
     if fn.return_type.kind ~= "void" then s.line "@discardableResult" end
-    local signature = names(fn.parameters, function(p) return p.name .. ": " .. p.type.signature end)
+    local signature = names(fn.parameters, declaration)
     s.open(("func %s(%s) async throws -> %s"):format(camel_case(fn.name, false), signature, fn.return_type.signature))
     s.line(
       ("try await call(APIFunctions.%s(%s))"):format(

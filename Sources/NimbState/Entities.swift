@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 
 import NimbCore
+import NimbNeovim
 
-/// Neovim object handles carrying their display name. Here rather than with
-/// the application state, since the generated API signatures refer to them.
+/// Neovim object handles carrying their display name.
 @PublicInit
 public struct Tabpage: Identifiable, Sendable, Hashable {
   public var id: References.Tabpage

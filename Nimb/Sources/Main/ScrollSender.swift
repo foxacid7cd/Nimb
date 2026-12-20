@@ -41,7 +41,6 @@ final class ScrollSender {
       calls.append(APIFunctions.NvimSetOptionValue(
         name: "mousescroll",
         value: .string("ver:\(distance.lines),hor:\(distance.columns)"),
-        opts: [:],
       ))
     }
     if step.columns != 0 {

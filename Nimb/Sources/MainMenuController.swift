@@ -363,7 +363,6 @@ final class MainMenuController: NSObject, Rendering {
     store.api.fastCall(APIFunctions.NvimSetOptionValue(
       name: "guifont",
       value: .string(font.guifontEntry),
-      opts: [:],
     ))
   }
 
@@ -371,7 +370,6 @@ final class MainMenuController: NSObject, Rendering {
     store.api.fastCall(APIFunctions.NvimEcho(
       chunks: [[.string("Add 'set guifont=\(font.guifontEntry)' to your config to persist this font."), .string("")]],
       history: true,
-      opts: [:],
     ))
   }
 

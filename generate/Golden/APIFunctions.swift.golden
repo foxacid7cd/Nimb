@@ -6,13 +6,13 @@ public enum APIFunctions {
   public struct NvimBufSetLines: APIFunction {
     public static let method = "nvim_buf_set_lines"
 
-    public var bufferID: Buffer.ID
+    public var bufferID: References.Buffer
     public var start: Int
     public var end: Int
     public var strictIndexing: Bool
     public var lines: Value
 
-    public init(bufferID: Buffer.ID, start: Int, end: Int, strictIndexing: Bool, lines: Value) {
+    public init(bufferID: References.Buffer, start: Int, end: Int, strictIndexing: Bool, lines: Value) {
       self.bufferID = bufferID
       self.start = start
       self.end = end
@@ -24,17 +24,15 @@ public enum APIFunctions {
       return [.ext(type: References.Buffer.type, data: bufferID.data), .integer(start), .integer(end), .boolean(strictIndexing), lines]
     }
 
-    public static func decodeSuccess(from _: Value) throws -> Void {
-      return
-    }
+    public typealias Success = Void
   }
 
   public struct NvimBufGetName: APIFunction {
     public static let method = "nvim_buf_get_name"
 
-    public var bufferID: Buffer.ID
+    public var bufferID: References.Buffer
 
-    public init(bufferID: Buffer.ID) {
+    public init(bufferID: References.Buffer) {
       self.bufferID = bufferID
     }
 
@@ -53,9 +51,9 @@ public enum APIFunctions {
   public struct NvimTabpageListWins: APIFunction {
     public static let method = "nvim_tabpage_list_wins"
 
-    public var tabpageID: Tabpage.ID
+    public var tabpageID: References.Tabpage
 
-    public init(tabpageID: Tabpage.ID) {
+    public init(tabpageID: References.Tabpage) {
       self.tabpageID = tabpageID
     }
 
@@ -88,9 +86,7 @@ public enum APIFunctions {
       return [.integer(width), .integer(height), .dictionary(options)]
     }
 
-    public static func decodeSuccess(from _: Value) throws -> Void {
-      return
-    }
+    public typealias Success = Void
   }
 
   public struct NvimInput: APIFunction {
@@ -128,6 +124,8 @@ public enum APIFunctions {
     public var parameters: [Value] {
       return [.string(code), .array(args)]
     }
+
+    public typealias Success = Value
   }
 
   public struct NvimListWins: APIFunction {
@@ -167,9 +165,9 @@ public enum APIFunctions {
   public struct NvimWinGetCursor: APIFunction {
     public static let method = "nvim_win_get_cursor"
 
-    public var windowID: Window.ID
+    public var windowID: References.Window
 
-    public init(windowID: Window.ID) {
+    public init(windowID: References.Window) {
       self.windowID = windowID
     }
 
@@ -188,10 +186,10 @@ public enum APIFunctions {
   public struct NvimWinSetHlNs: APIFunction {
     public static let method = "nvim_win_set_hl_ns"
 
-    public var windowID: Window.ID
+    public var windowID: References.Window
     public var nsID: Int
 
-    public init(windowID: Window.ID, nsID: Int) {
+    public init(windowID: References.Window, nsID: Int) {
       self.windowID = windowID
       self.nsID = nsID
     }
@@ -200,24 +198,22 @@ public enum APIFunctions {
       return [.ext(type: References.Window.type, data: windowID.data), .integer(nsID)]
     }
 
-    public static func decodeSuccess(from _: Value) throws -> Void {
-      return
-    }
+    public typealias Success = Void
   }
 }
 
 public extension API {
-  func nvimBufSetLines(bufferID: Buffer.ID, start: Int, end: Int, strictIndexing: Bool, lines: Value) async throws -> Void {
+  func nvimBufSetLines(bufferID: References.Buffer, start: Int, end: Int, strictIndexing: Bool, lines: Value) async throws -> Void {
     try await call(APIFunctions.NvimBufSetLines(bufferID: bufferID, start: start, end: end, strictIndexing: strictIndexing, lines: lines))
   }
 
   @discardableResult
-  func nvimBufGetName(bufferID: Buffer.ID) async throws -> String {
+  func nvimBufGetName(bufferID: References.Buffer) async throws -> String {
     try await call(APIFunctions.NvimBufGetName(bufferID: bufferID))
   }
 
   @discardableResult
-  func nvimTabpageListWins(tabpageID: Tabpage.ID) async throws -> [References.Window] {
+  func nvimTabpageListWins(tabpageID: References.Tabpage) async throws -> [References.Window] {
     try await call(APIFunctions.NvimTabpageListWins(tabpageID: tabpageID))
   }
 
@@ -246,11 +242,11 @@ public extension API {
   }
 
   @discardableResult
-  func nvimWinGetCursor(windowID: Window.ID) async throws -> [Int] {
+  func nvimWinGetCursor(windowID: References.Window) async throws -> [Int] {
     try await call(APIFunctions.NvimWinGetCursor(windowID: windowID))
   }
 
-  func nvimWinSetHlNs(windowID: Window.ID, nsID: Int) async throws -> Void {
+  func nvimWinSetHlNs(windowID: References.Window, nsID: Int) async throws -> Void {
     try await call(APIFunctions.NvimWinSetHlNs(windowID: windowID, nsID: nsID))
   }
 }
