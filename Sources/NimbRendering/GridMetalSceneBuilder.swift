@@ -559,6 +559,9 @@ public final class GridMetalSceneBuilder {
         quadInstance(rect: rect, color: cursorBackgroundColor.metal, rowSlot: GridMetalScene.cursorSlot),
       )
     }
+    if !isHollow {
+      scene.cursor = .init(quad: scene.cursorQuads[scene.cursorQuads.count - 1])
+    }
 
     // A hollow cursor leaves the row's own text showing through, so there is
     // nothing to redraw in the swapped colour.

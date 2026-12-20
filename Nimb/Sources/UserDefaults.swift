@@ -95,6 +95,15 @@ extension UserDefaults {
     }
   }
 
+  var isCursorAnimationEnabled: Bool {
+    get {
+      object(forKey: "cursorAnimation") as? Bool ?? true
+    }
+    set {
+      set(newValue, forKey: "cursorAnimation")
+    }
+  }
+
   var isSmoothScrollingEnabled: Bool {
     get {
       object(forKey: "smoothScrolling") as? Bool ?? true

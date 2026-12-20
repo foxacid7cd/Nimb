@@ -42,11 +42,12 @@ struct SettingsGeneralView: View {
           }
         }
         Toggle("Smooth scrolling", isOn: $model.isSmoothScrollingEnabled)
+        Toggle("Animated cursor", isOn: $model.isCursorAnimationEnabled)
       } header: {
         Text("Editor")
       } footer: {
         footnote(
-          "The font sets 'guifont' for this session; set it in your config to keep it. An Option key acting as Meta sends <M-…> chords instead of the characters it types on your layout. On another layout, keys in Normal, Visual and Operator-pending mode act as on your English one through 'langmap', unless your config sets its own; typed text and the command line stay as typed. Ctrl, Command and Meta chords always use the English layout. At a scroll speed of 1×, text follows your fingers on the trackpad.",
+          "The font sets 'guifont' for this session; set it in your config to keep it. An Option key acting as Meta sends <M-…> chords instead of the characters it types on your layout. On another layout, keys in Normal, Visual and Operator-pending mode act as on your English one through 'langmap', unless your config sets its own; typed text and the command line stay as typed. Ctrl, Command and Meta chords always use the English layout. At a scroll speed of 1×, text follows your fingers on the trackpad. The cursor glides only while Reduce motion is off in Accessibility settings.",
         )
       }
 

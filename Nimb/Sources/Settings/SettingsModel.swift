@@ -45,6 +45,12 @@ final class SettingsModel {
     }
   }
 
+  var isCursorAnimationEnabled = UserDefaults.standard.isCursorAnimationEnabled {
+    didSet {
+      UserDefaults.standard.isCursorAnimationEnabled = isCursorAnimationEnabled
+    }
+  }
+
   var isSmoothScrollingEnabled = UserDefaults.standard.isSmoothScrollingEnabled {
     didSet {
       UserDefaults.standard.isSmoothScrollingEnabled = isSmoothScrollingEnabled

@@ -516,6 +516,9 @@ public class GridsView: NSView, Rendering {
     if updates.isAppearanceUpdated {
       surfaceView.surfaceLayer.setBackground(state.appearance.defaultBackgroundColor)
     }
+    surfaceView.surfaceLayer.setCursorAnimated(
+      UserDefaults.standard.isCursorAnimationEnabled && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+    )
     renderChildren(arrangedGridViews.values.lazy.map(\.self))
     surfaceView.surfaceLayer.flush()
 

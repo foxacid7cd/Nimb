@@ -87,6 +87,32 @@ public struct GridMetalGlyphs {
   }
 }
 
+/// The filled cursor, which the surface draws above every grid so it can glide
+/// between them. A hollow one stays in cursorQuads.
+public struct GridMetalCursor {
+  public var quad: GridMetalQuadInstance
+}
+
+/// The shader's CursorShape.
+public struct GridMetalCursorShape {
+  public var corners: (SIMD2<Float>, SIMD2<Float>, SIMD2<Float>, SIMD2<Float>)
+  public var color: SIMD4<Float>
+  public var textureSize: SIMD2<Float>
+
+  /// From corners in drawable pixels, in either winding.
+  public init(corners: [SIMD2<Float>], color: SIMD4<Float>, textureSize: SIMD2<Float>) {
+    var area: Float = 0
+    for index in corners.indices {
+      let (a, b) = (corners[index], corners[(index + 1) % corners.count])
+      area += a.x * b.y - b.x * a.y
+    }
+    let wound = area < 0 ? Array(corners.reversed()) : corners
+    self.corners = (wound[0], wound[1], wound[2], wound[3])
+    self.color = color
+    self.textureSize = textureSize
+  }
+}
+
 public struct GridMetalScene {
   public static let cursorSlot = 1
 
@@ -99,6 +125,7 @@ public struct GridMetalScene {
   public var glyphs = GridMetalGlyphs()
   public var cursorQuads: [GridMetalQuadInstance] = []
   public var cursorGlyphs = GridMetalGlyphs()
+  public var cursor: GridMetalCursor? = nil
 }
 
 /// How large each of a scene's arrays turned out to be. Carried from one frame
