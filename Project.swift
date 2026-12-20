@@ -240,6 +240,7 @@ let project = Project(
         .target(name: "NimbState"),
         .target(name: "NimbNeovim"),
         .target(name: "NimbCore"),
+        .target(name: "NimbGenerator"),
       ],
       settings: Nimb.settings(),
     ),
@@ -262,18 +263,32 @@ let project = Project(
 
     // ── Neovim API code generator ───────────────────────────────────────
     .target(
+      name: "NimbGenerator",
+      destinations: Nimb.destinations,
+      product: .staticFramework,
+      bundleId: "foxacid7cd.NimbGenerator",
+      deploymentTargets: Nimb.deploymentTargets,
+      infoPlist: .default,
+      sources: ["generate/Generator/**"],
+      dependencies: [
+        .target(name: "NimbCore"),
+        .package(product: "SwiftSyntax"),
+        .package(product: "SwiftSyntaxBuilder"),
+      ],
+      settings: Nimb.settings(),
+    ),
+    .target(
       name: "generate",
       destinations: Nimb.destinations,
       product: .commandLineTool,
       bundleId: "foxacid7cd.generate",
       deploymentTargets: Nimb.deploymentTargets,
       infoPlist: .default,
-      sources: ["generate/**"],
+      sources: ["generate/Generate.swift"],
       dependencies: [
+        .target(name: "NimbGenerator"),
         .target(name: "NimbCore"),
         .package(product: "ArgumentParser"),
-        .package(product: "SwiftSyntax"),
-        .package(product: "SwiftSyntaxBuilder"),
       ],
       settings: Nimb.settings(base: ["SKIP_INSTALL": "YES"]),
     ),

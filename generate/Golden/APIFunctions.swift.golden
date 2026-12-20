@@ -1,0 +1,225 @@
+import NimbCore
+public enum APIFunctions {
+    @PublicInit
+    public struct NvimBufSetLines: APIFunction {
+        public static let method = "nvim_buf_set_lines"
+        public var bufferID: Buffer.ID
+        public var start: Int
+        public var end: Int
+        public var strictIndexing: Bool
+        public var lines: Value
+        public var parameters: [Value] {
+            return [.ext(type: References.Buffer.type, data: bufferID.data), .integer(start), .integer(end), .boolean(strictIndexing), lines]
+        }
+        public static func decodeSuccess(from _: Value) throws -> Void {
+            return
+        }
+    }
+    @PublicInit
+    public struct NvimBufGetName: APIFunction {
+        public static let method = "nvim_buf_get_name"
+        public var bufferID: Buffer.ID
+        public var parameters: [Value] {
+            return [.ext(type: References.Buffer.type, data: bufferID.data)]
+        }
+        public static func decodeSuccess(from raw: Value) throws -> String {
+            guard case let .string(value) = raw else {
+              throw Failure("failed decoding success return value", raw)
+            }
+            return value
+        }
+    }
+    @available(*, deprecated, message: "since version 9")
+    @PublicInit
+    public struct NvimGetHlByName: APIFunction {
+        public static let method = "nvim_get_hl_by_name"
+        public var name: String
+        public var rgb: Bool
+        public var parameters: [Value] {
+            return [.string(name), .boolean(rgb)]
+        }
+        public static func decodeSuccess(from raw: Value) throws -> [Value: Value] {
+            guard case let .dictionary(value) = raw else {
+              throw Failure("failed decoding success return value", raw)
+            }
+            return value
+        }
+    }
+    @available(*, deprecated, message: "since version 11")
+    @PublicInit
+    public struct NvimGetOption: APIFunction {
+        public static let method = "nvim_get_option"
+        public var name: String
+        public var parameters: [Value] {
+            return [.string(name)]
+        }
+    }
+    @PublicInit
+    public struct NvimTabpageListWins: APIFunction {
+        public static let method = "nvim_tabpage_list_wins"
+        public var tabpageID: Tabpage.ID
+        public var parameters: [Value] {
+            return [.ext(type: References.Tabpage.type, data: tabpageID.data)]
+        }
+        public static func decodeSuccess(from raw: Value) throws -> [References.Window] {
+            guard let value = Value.decodeArray(raw, { $0.ext.flatMap { References.Window(type: $0.type, data: $0.data)
+                    }
+                }) else {
+              throw Failure("failed decoding success return value", raw)
+            }
+            return value
+        }
+    }
+    @PublicInit
+    public struct NvimUIAttach: APIFunction {
+        public static let method = "nvim_ui_attach"
+        public var width: Int
+        public var height: Int
+        public var options: [Value: Value]
+        public var parameters: [Value] {
+            return [.integer(width), .integer(height), .dictionary(options)]
+        }
+        public static func decodeSuccess(from _: Value) throws -> Void {
+            return
+        }
+    }
+    @PublicInit
+    public struct NvimInput: APIFunction {
+        public static let method = "nvim_input"
+        public var keys: String
+        public var parameters: [Value] {
+            return [.string(keys)]
+        }
+        public static func decodeSuccess(from raw: Value) throws -> Int {
+            guard case let .integer(value) = raw else {
+              throw Failure("failed decoding success return value", raw)
+            }
+            return value
+        }
+    }
+    @PublicInit
+    public struct NvimExecLua: APIFunction {
+        public static let method = "nvim_exec_lua"
+        public var code: String
+        public var args: [Value]
+        public var parameters: [Value] {
+            return [.string(code), .array(args)]
+        }
+    }
+    @PublicInit
+    public struct NvimListWins: APIFunction {
+        public static let method = "nvim_list_wins"
+        public var parameters: [Value] {
+            return []
+        }
+        public static func decodeSuccess(from raw: Value) throws -> [References.Window] {
+            guard let value = Value.decodeArray(raw, { $0.ext.flatMap { References.Window(type: $0.type, data: $0.data)
+                    }
+                }) else {
+              throw Failure("failed decoding success return value", raw)
+            }
+            return value
+        }
+    }
+    @PublicInit
+    public struct NvimGetMode: APIFunction {
+        public static let method = "nvim_get_mode"
+        public var parameters: [Value] {
+            return []
+        }
+        public static func decodeSuccess(from raw: Value) throws -> [Value: Value] {
+            guard case let .dictionary(value) = raw else {
+              throw Failure("failed decoding success return value", raw)
+            }
+            return value
+        }
+    }
+    @PublicInit
+    public struct NvimWinGetCursor: APIFunction {
+        public static let method = "nvim_win_get_cursor"
+        public var windowID: Window.ID
+        public var parameters: [Value] {
+            return [.ext(type: References.Window.type, data: windowID.data)]
+        }
+        public static func decodeSuccess(from raw: Value) throws -> [Int] {
+            guard let value = Value.decodeArray(raw, { $0.integer
+                }) else {
+              throw Failure("failed decoding success return value", raw)
+            }
+            return value
+        }
+    }
+    @PublicInit
+    public struct NvimWinSetHlNs: APIFunction {
+        public static let method = "nvim_win_set_hl_ns"
+        public var windowID: Window.ID
+        public var nsID: Int
+        public var parameters: [Value] {
+            return [.ext(type: References.Window.type, data: windowID.data), .integer(nsID)]
+        }
+        public static func decodeSuccess(from _: Value) throws -> Void {
+            return
+        }
+    }
+}
+public extension API {
+
+    func nvimBufSetLines(bufferID: Buffer.ID, start: Int, end: Int, strictIndexing: Bool, lines: Value) async throws -> Void {
+        try await call(APIFunctions.NvimBufSetLines(bufferID: bufferID, start: start, end: end, strictIndexing: strictIndexing, lines: lines))
+    }
+    @discardableResult
+
+    func nvimBufGetName(bufferID: Buffer.ID) async throws -> String {
+        try await call(APIFunctions.NvimBufGetName(bufferID: bufferID))
+    }
+    @available(*, deprecated, message: "since version 9")
+    @discardableResult
+
+    func nvimGetHlByName(name: String, rgb: Bool) async throws -> [Value: Value] {
+        try await call(APIFunctions.NvimGetHlByName(name: name, rgb: rgb))
+    }
+    @available(*, deprecated, message: "since version 11")
+    @discardableResult
+
+    func nvimGetOption(name: String) async throws -> Value {
+        try await call(APIFunctions.NvimGetOption(name: name))
+    }
+    @discardableResult
+
+    func nvimTabpageListWins(tabpageID: Tabpage.ID) async throws -> [References.Window] {
+        try await call(APIFunctions.NvimTabpageListWins(tabpageID: tabpageID))
+    }
+
+    func nvimUIAttach(width: Int, height: Int, options: [Value: Value]) async throws -> Void {
+        try await call(APIFunctions.NvimUIAttach(width: width, height: height, options: options))
+    }
+    @discardableResult
+
+    func nvimInput(keys: String) async throws -> Int {
+        try await call(APIFunctions.NvimInput(keys: keys))
+    }
+    @discardableResult
+
+    func nvimExecLua(code: String, args: [Value]) async throws -> Value {
+        try await call(APIFunctions.NvimExecLua(code: code, args: args))
+    }
+    @discardableResult
+
+    func nvimListWins() async throws -> [References.Window] {
+        try await call(APIFunctions.NvimListWins())
+    }
+    @discardableResult
+
+    func nvimGetMode() async throws -> [Value: Value] {
+        try await call(APIFunctions.NvimGetMode())
+    }
+    @discardableResult
+
+    func nvimWinGetCursor(windowID: Window.ID) async throws -> [Int] {
+        try await call(APIFunctions.NvimWinGetCursor(windowID: windowID))
+    }
+
+    func nvimWinSetHlNs(windowID: Window.ID, nsID: Int) async throws -> Void {
+        try await call(APIFunctions.NvimWinSetHlNs(windowID: windowID, nsID: nsID))
+    }
+}

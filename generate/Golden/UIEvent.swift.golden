@@ -1,0 +1,202 @@
+import NimbCore
+public enum UIEvent: Sendable, Equatable {
+    case modeInfoSet([ModeInfoSet])
+    case flush
+    case gridResize([GridResize])
+    case gridLine([GridLine])
+    case winPos([WinPos])
+    case winFloatPos([WinFloatPos])
+    case winViewport([WinViewport])
+    case tablineUpdate([TablineUpdate])
+    @PublicInit
+    public struct ModeInfoSet: Sendable, Hashable {
+        public var enabled: Bool
+        public var cursorStyles: [Value]
+    }
+    @PublicInit
+    public struct GridResize: Sendable, Hashable {
+        public var grid: Int
+        public var width: Int
+        public var height: Int
+    }
+    @PublicInit
+    public struct GridLine: Sendable, Hashable {
+        public var grid: Int
+        public var row: Int
+        public var colStart: Int
+        public var data: RawCellRuns
+        public var wrap: Bool
+    }
+    @PublicInit
+    public struct WinPos: Sendable, Hashable {
+        public var grid: Int
+        public var windowID: Window.ID
+        public var startrow: Int
+        public var startcol: Int
+        public var width: Int
+        public var height: Int
+    }
+    @PublicInit
+    public struct WinFloatPos: Sendable, Hashable {
+        public var grid: Int
+        public var windowID: Window.ID
+        public var anchor: String
+        public var anchorGrid: Int
+        public var anchorRow: Double
+        public var anchorCol: Double
+        public var mouseEnabled: Bool
+        public var zindex: Int
+        public var compindex: Int
+        public var screenRow: Int
+        public var screenCol: Int
+    }
+    @PublicInit
+    public struct WinViewport: Sendable, Hashable {
+        public var grid: Int
+        public var windowID: Window.ID
+        public var topline: Int
+        public var botline: Int
+        public var curline: Int
+        public var curcol: Int
+        public var lineCount: Int
+        public var scrollDelta: Int
+    }
+    @PublicInit
+    public struct TablineUpdate: Sendable, Hashable {
+        public var tabpageID: Tabpage.ID
+        public var tabs: [Value]
+        public var bufferID: Buffer.ID
+        public var buffers: [Value]
+    }
+}
+public extension Array<UIEvent> {
+    init(rawRedrawNotificationParameters: some Sequence<Value>) throws {
+        var accumulator = [UIEvent]()
+        for rawParameter in rawRedrawNotificationParameters {
+            guard case let .array(rawParameter) = rawParameter else {
+              throw Failure(rawRedrawNotificationParameters)
+            }
+            guard case let .string(uiEventName) = rawParameter.first else {
+              throw Failure(rawRedrawNotificationParameters)
+            }
+            switch uiEventName {
+            case "mode_info_set":
+                var localAccumulator = [UIEvent.ModeInfoSet]()
+                for rawUIEvent in rawParameter.dropFirst() {
+                    guard case let .array(rawUIEventParameters) = rawUIEvent else {
+                      throw Failure(rawRedrawNotificationParameters)
+                    }
+                    guard rawUIEventParameters.count == 2, case let .boolean(enabled) = rawUIEventParameters[0], case let .array(cursorStyles) = rawUIEventParameters[1] else {
+                      throw Failure(rawRedrawNotificationParameters)
+                    }
+                    localAccumulator.append(
+                      .init(enabled: enabled, cursorStyles: cursorStyles)
+                    )
+                }
+                accumulator.append(.modeInfoSet(localAccumulator))
+            case "flush":
+                for rawUIEvent in rawParameter.dropFirst() {
+                    guard case let .array(rawUIEventParameters) = rawUIEvent else {
+                      throw Failure(rawRedrawNotificationParameters)
+                    }
+                    guard rawUIEventParameters.count == 0 else {
+                      throw Failure(rawRedrawNotificationParameters)
+                    }
+                    accumulator.append(.flush)
+                }
+            case "grid_resize":
+                var localAccumulator = [UIEvent.GridResize]()
+                for rawUIEvent in rawParameter.dropFirst() {
+                    guard case let .array(rawUIEventParameters) = rawUIEvent else {
+                      throw Failure(rawRedrawNotificationParameters)
+                    }
+                    guard rawUIEventParameters.count == 3, case let .integer(grid) = rawUIEventParameters[0], case let .integer(width) = rawUIEventParameters[1], case let .integer(height) = rawUIEventParameters[2] else {
+                      throw Failure(rawRedrawNotificationParameters)
+                    }
+                    localAccumulator.append(
+                      .init(grid: grid, width: width, height: height)
+                    )
+                }
+                accumulator.append(.gridResize(localAccumulator))
+            case "grid_line":
+                var localAccumulator = [UIEvent.GridLine]()
+                for rawUIEvent in rawParameter.dropFirst() {
+                    guard case let .array(rawUIEventParameters) = rawUIEvent else {
+                      throw Failure(rawRedrawNotificationParameters)
+                    }
+                    guard rawUIEventParameters.count == 5, case let .integer(grid) = rawUIEventParameters[0], case let .integer(row) = rawUIEventParameters[1], case let .integer(colStart) = rawUIEventParameters[2], let data = RawCellRuns(rawUIEventParameters[3]), case let .boolean(wrap) = rawUIEventParameters[4] else {
+                      throw Failure(rawRedrawNotificationParameters)
+                    }
+                    localAccumulator.append(
+                      .init(grid: grid, row: row, colStart: colStart, data: data, wrap: wrap)
+                    )
+                }
+                accumulator.append(.gridLine(localAccumulator))
+            case "win_pos":
+                var localAccumulator = [UIEvent.WinPos]()
+                for rawUIEvent in rawParameter.dropFirst() {
+                    guard case let .array(rawUIEventParameters) = rawUIEvent else {
+                      throw Failure(rawRedrawNotificationParameters)
+                    }
+                    guard rawUIEventParameters.count == 6, case let .integer(grid) = rawUIEventParameters[0], case let .ext(rawWindowIDType, rawWindowIDData) = rawUIEventParameters[1],
+                    let windowID = References.Window(type: rawWindowIDType, data: rawWindowIDData), case let .integer(startrow) = rawUIEventParameters[2], case let .integer(startcol) = rawUIEventParameters[3], case let .integer(width) = rawUIEventParameters[4], case let .integer(height) = rawUIEventParameters[5] else {
+                      throw Failure(rawRedrawNotificationParameters)
+                    }
+                    localAccumulator.append(
+                      .init(grid: grid, windowID: windowID, startrow: startrow, startcol: startcol, width: width, height: height)
+                    )
+                }
+                accumulator.append(.winPos(localAccumulator))
+            case "win_float_pos":
+                var localAccumulator = [UIEvent.WinFloatPos]()
+                for rawUIEvent in rawParameter.dropFirst() {
+                    guard case let .array(rawUIEventParameters) = rawUIEvent else {
+                      throw Failure(rawRedrawNotificationParameters)
+                    }
+                    guard rawUIEventParameters.count == 11, case let .integer(grid) = rawUIEventParameters[0], case let .ext(rawWindowIDType, rawWindowIDData) = rawUIEventParameters[1],
+                    let windowID = References.Window(type: rawWindowIDType, data: rawWindowIDData), case let .string(anchor) = rawUIEventParameters[2], case let .integer(anchorGrid) = rawUIEventParameters[3], case let .float(anchorRow) = rawUIEventParameters[4], case let .float(anchorCol) = rawUIEventParameters[5], case let .boolean(mouseEnabled) = rawUIEventParameters[6], case let .integer(zindex) = rawUIEventParameters[7], case let .integer(compindex) = rawUIEventParameters[8], case let .integer(screenRow) = rawUIEventParameters[9], case let .integer(screenCol) = rawUIEventParameters[10] else {
+                      throw Failure(rawRedrawNotificationParameters)
+                    }
+                    localAccumulator.append(
+                      .init(grid: grid, windowID: windowID, anchor: anchor, anchorGrid: anchorGrid, anchorRow: anchorRow, anchorCol: anchorCol, mouseEnabled: mouseEnabled, zindex: zindex, compindex: compindex, screenRow: screenRow, screenCol: screenCol)
+                    )
+                }
+                accumulator.append(.winFloatPos(localAccumulator))
+            case "win_viewport":
+                var localAccumulator = [UIEvent.WinViewport]()
+                for rawUIEvent in rawParameter.dropFirst() {
+                    guard case let .array(rawUIEventParameters) = rawUIEvent else {
+                      throw Failure(rawRedrawNotificationParameters)
+                    }
+                    guard rawUIEventParameters.count == 8, case let .integer(grid) = rawUIEventParameters[0], case let .ext(rawWindowIDType, rawWindowIDData) = rawUIEventParameters[1],
+                    let windowID = References.Window(type: rawWindowIDType, data: rawWindowIDData), case let .integer(topline) = rawUIEventParameters[2], case let .integer(botline) = rawUIEventParameters[3], case let .integer(curline) = rawUIEventParameters[4], case let .integer(curcol) = rawUIEventParameters[5], case let .integer(lineCount) = rawUIEventParameters[6], case let .integer(scrollDelta) = rawUIEventParameters[7] else {
+                      throw Failure(rawRedrawNotificationParameters)
+                    }
+                    localAccumulator.append(
+                      .init(grid: grid, windowID: windowID, topline: topline, botline: botline, curline: curline, curcol: curcol, lineCount: lineCount, scrollDelta: scrollDelta)
+                    )
+                }
+                accumulator.append(.winViewport(localAccumulator))
+            case "tabline_update":
+                var localAccumulator = [UIEvent.TablineUpdate]()
+                for rawUIEvent in rawParameter.dropFirst() {
+                    guard case let .array(rawUIEventParameters) = rawUIEvent else {
+                      throw Failure(rawRedrawNotificationParameters)
+                    }
+                    guard rawUIEventParameters.count == 4, case let .ext(rawTabpageIDType, rawTabpageIDData) = rawUIEventParameters[0],
+                    let tabpageID = References.Tabpage(type: rawTabpageIDType, data: rawTabpageIDData), case let .array(tabs) = rawUIEventParameters[1], case let .ext(rawBufferIDType, rawBufferIDData) = rawUIEventParameters[2],
+                    let bufferID = References.Buffer(type: rawBufferIDType, data: rawBufferIDData), case let .array(buffers) = rawUIEventParameters[3] else {
+                      throw Failure(rawRedrawNotificationParameters)
+                    }
+                    localAccumulator.append(
+                      .init(tabpageID: tabpageID, tabs: tabs, bufferID: bufferID, buffers: buffers)
+                    )
+                }
+                accumulator.append(.tablineUpdate(localAccumulator))
+            default:
+                throw Failure(rawRedrawNotificationParameters)
+            }
+        }
+        self = accumulator
+    }
+}

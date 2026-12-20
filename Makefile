@@ -18,7 +18,7 @@ PROJECT_STAMP   := $(BUILD_DIR)/.project.stamp
 GENERATE_STAMP  := $(BUILD_DIR)/.generate.stamp
 TUIST_MANIFESTS := Project.swift Tuist.swift \
                    $(wildcard Tuist/ProjectDescriptionHelpers/*.swift)
-GENERATOR_SRCS  := $(wildcard generate/*.swift)
+GENERATOR_SRCS  := $(wildcard generate/*.swift generate/Generator/*.swift)
 
 # `app` installs to this machine, so it builds for this machine only. `archive`
 # is what ships, and stays universal.

@@ -27,16 +27,9 @@ struct LuaSpecTests {
       ["VIMRUNTIME": NeovimSession.vimRuntimeURL.path(percentEncoded: false)],
     ) { $1 }
     process.currentDirectoryURL = NeovimSession.repositoryURL
-    let output = Pipe()
-    process.standardOutput = output
     process.standardError = FileHandle.nullDevice
     process.standardInput = FileHandle.nullDevice
-    try process.run()
-    let data = await Task.detached {
-      let data = output.fileHandleForReading.readDataToEndOfFile()
-      process.waitUntilExit()
-      return data
-    }.value
+    let data = try await process.runForOutput()
 
     let report = String(decoding: data, as: UTF8.self)
       .split(separator: "\n")

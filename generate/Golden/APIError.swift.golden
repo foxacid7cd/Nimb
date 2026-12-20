@@ -1,0 +1,4 @@
+public enum APIError: Int, Sendable, Hashable {
+    case exception = 0
+    case validation = 1
+}

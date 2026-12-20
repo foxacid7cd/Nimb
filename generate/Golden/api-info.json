@@ -1,0 +1,444 @@
+{
+  "error_types": {
+    "Exception": {
+      "id": 0
+    },
+    "Validation": {
+      "id": 1
+    }
+  },
+  "functions": [
+    {
+      "method": true,
+      "name": "nvim_buf_set_lines",
+      "parameters": [
+        [
+          "Buffer",
+          "buf",
+          false
+        ],
+        [
+          "Integer",
+          "start",
+          false
+        ],
+        [
+          "Integer",
+          "end",
+          false
+        ],
+        [
+          "Boolean",
+          "strict_indexing",
+          false
+        ],
+        [
+          "Object",
+          "lines",
+          false
+        ]
+      ],
+      "return_type": "void",
+      "since": 1
+    },
+    {
+      "method": true,
+      "name": "nvim_buf_get_name",
+      "parameters": [
+        [
+          "Buffer",
+          "buf",
+          false
+        ]
+      ],
+      "return_type": "String",
+      "since": 1
+    },
+    {
+      "deprecated_since": 9,
+      "method": false,
+      "name": "nvim_get_hl_by_name",
+      "parameters": [
+        [
+          "String",
+          "name",
+          false
+        ],
+        [
+          "Boolean",
+          "rgb",
+          false
+        ]
+      ],
+      "return_type": "Dict",
+      "since": 3
+    },
+    {
+      "deprecated_since": 11,
+      "method": false,
+      "name": "nvim_get_option",
+      "parameters": [
+        [
+          "String",
+          "name",
+          false
+        ]
+      ],
+      "return_type": "Object",
+      "since": 1
+    },
+    {
+      "method": true,
+      "name": "nvim_tabpage_list_wins",
+      "parameters": [
+        [
+          "Tabpage",
+          "tabpage",
+          false
+        ]
+      ],
+      "return_type": "ArrayOf(Window)",
+      "since": 1
+    },
+    {
+      "method": false,
+      "name": "nvim_ui_attach",
+      "parameters": [
+        [
+          "Integer",
+          "width",
+          false
+        ],
+        [
+          "Integer",
+          "height",
+          false
+        ],
+        [
+          "Dict",
+          "options",
+          false
+        ]
+      ],
+      "return_type": "void",
+      "since": 1
+    },
+    {
+      "method": false,
+      "name": "nvim_input",
+      "parameters": [
+        [
+          "String",
+          "keys",
+          false
+        ]
+      ],
+      "return_type": "Integer",
+      "since": 1
+    },
+    {
+      "method": false,
+      "name": "nvim_exec_lua",
+      "parameters": [
+        [
+          "String",
+          "code",
+          false
+        ],
+        [
+          "Array",
+          "args",
+          false
+        ]
+      ],
+      "return_type": "Object",
+      "since": 7
+    },
+    {
+      "method": false,
+      "name": "nvim_list_wins",
+      "parameters": [],
+      "return_type": "ArrayOf(Window)",
+      "since": 1
+    },
+    {
+      "method": false,
+      "name": "nvim_get_mode",
+      "parameters": [],
+      "return_type": "Dict",
+      "since": 2
+    },
+    {
+      "method": true,
+      "name": "nvim_win_get_cursor",
+      "parameters": [
+        [
+          "Window",
+          "win",
+          false
+        ]
+      ],
+      "return_type": "ArrayOf(Integer, 2)",
+      "since": 1
+    },
+    {
+      "method": true,
+      "name": "nvim_win_set_hl_ns",
+      "parameters": [
+        [
+          "Window",
+          "win",
+          false
+        ],
+        [
+          "Integer",
+          "ns_id",
+          false
+        ]
+      ],
+      "return_type": "void",
+      "since": 10
+    }
+  ],
+  "types": {
+    "Buffer": {
+      "id": 0,
+      "prefix": "nvim_buf_"
+    },
+    "Tabpage": {
+      "id": 2,
+      "prefix": "nvim_tabpage_"
+    },
+    "Window": {
+      "id": 1,
+      "prefix": "nvim_win_"
+    }
+  },
+  "ui_events": [
+    {
+      "name": "mode_info_set",
+      "parameters": [
+        [
+          "Boolean",
+          "enabled"
+        ],
+        [
+          "Array",
+          "cursor_styles"
+        ]
+      ],
+      "since": 3
+    },
+    {
+      "name": "flush",
+      "parameters": [],
+      "since": 3
+    },
+    {
+      "name": "grid_resize",
+      "parameters": [
+        [
+          "Integer",
+          "grid"
+        ],
+        [
+          "Integer",
+          "width"
+        ],
+        [
+          "Integer",
+          "height"
+        ]
+      ],
+      "since": 5
+    },
+    {
+      "name": "grid_line",
+      "parameters": [
+        [
+          "Integer",
+          "grid"
+        ],
+        [
+          "Integer",
+          "row"
+        ],
+        [
+          "Integer",
+          "col_start"
+        ],
+        [
+          "Array",
+          "data"
+        ],
+        [
+          "Boolean",
+          "wrap"
+        ]
+      ],
+      "since": 5
+    },
+    {
+      "name": "win_pos",
+      "parameters": [
+        [
+          "Integer",
+          "grid"
+        ],
+        [
+          "Window",
+          "win"
+        ],
+        [
+          "Integer",
+          "startrow"
+        ],
+        [
+          "Integer",
+          "startcol"
+        ],
+        [
+          "Integer",
+          "width"
+        ],
+        [
+          "Integer",
+          "height"
+        ]
+      ],
+      "since": 6
+    },
+    {
+      "name": "win_float_pos",
+      "parameters": [
+        [
+          "Integer",
+          "grid"
+        ],
+        [
+          "Window",
+          "win"
+        ],
+        [
+          "String",
+          "anchor"
+        ],
+        [
+          "Integer",
+          "anchor_grid"
+        ],
+        [
+          "Float",
+          "anchor_row"
+        ],
+        [
+          "Float",
+          "anchor_col"
+        ],
+        [
+          "Boolean",
+          "mouse_enabled"
+        ],
+        [
+          "Integer",
+          "zindex"
+        ],
+        [
+          "Integer",
+          "compindex"
+        ],
+        [
+          "Integer",
+          "screen_row"
+        ],
+        [
+          "Integer",
+          "screen_col"
+        ]
+      ],
+      "since": 6
+    },
+    {
+      "name": "win_viewport",
+      "parameters": [
+        [
+          "Integer",
+          "grid"
+        ],
+        [
+          "Window",
+          "win"
+        ],
+        [
+          "Integer",
+          "topline"
+        ],
+        [
+          "Integer",
+          "botline"
+        ],
+        [
+          "Integer",
+          "curline"
+        ],
+        [
+          "Integer",
+          "curcol"
+        ],
+        [
+          "Integer",
+          "line_count"
+        ],
+        [
+          "Integer",
+          "scroll_delta"
+        ]
+      ],
+      "since": 7
+    },
+    {
+      "name": "tabline_update",
+      "parameters": [
+        [
+          "Tabpage",
+          "current"
+        ],
+        [
+          "Array",
+          "tabs"
+        ],
+        [
+          "Buffer",
+          "current_buffer"
+        ],
+        [
+          "Array",
+          "buffers"
+        ]
+      ],
+      "since": 3
+    }
+  ],
+  "ui_options": [
+    "rgb",
+    "ext_cmdline",
+    "ext_popupmenu",
+    "ext_tabline",
+    "ext_wildmenu",
+    "ext_messages",
+    "ext_linegrid",
+    "ext_multigrid",
+    "ext_hlstate",
+    "ext_termcolors"
+  ],
+  "version": {
+    "api_compatible": 0,
+    "api_level": 15,
+    "api_prerelease": false,
+    "build": "v0.13.0",
+    "major": 0,
+    "minor": 13,
+    "patch": 0,
+    "prerelease": false
+  }
+}

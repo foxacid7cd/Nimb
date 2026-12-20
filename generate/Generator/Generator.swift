@@ -5,7 +5,7 @@ import NimbCore
 import SwiftSyntax
 import SwiftSyntaxBuilder
 
-private let generatableFileTypes: [GeneratableFile.Type] = [
+private let generatableFileTypes: [any GeneratableFile.Type] = [
   APIFunctionsFile.self,
   UIEventFile.self,
   ReferencesFile.self,
@@ -32,12 +32,7 @@ public actor Generator {
         guard let value = accumulator.first else {
           throw GeneratorError.invalidData(details: "No MessagePack value.")
         }
-        dump(value)
-
-        let metadata = try Metadata(value)
-        dump(metadata)
-
-        return metadata
+        return try Metadata(value)
 
       } catch {
         throw GeneratorError.invalidData(details: "\(error)")
@@ -53,9 +48,7 @@ public actor Generator {
 
     let metadata = try await metadataTask.value
 
-    for type in generatableFileTypes {
-      let file = type.init(metadata: metadata)
-
+    for file in Self.files(for: metadata) {
       let fileURL = directoryURL.appending(
         path: "\(file.name).swift",
         directoryHint: .notDirectory,
@@ -66,6 +59,12 @@ public actor Generator {
           .write(to: fileURL, atomically: true, encoding: .utf8)
       } catch { throw GeneratorError.invalidData(details: "\(error)") }
     }
+  }
+}
+
+public extension Generator {
+  static func files(for metadata: Metadata) -> [any GeneratableFile] {
+    generatableFileTypes.map { $0.init(metadata: metadata) }
   }
 }
 

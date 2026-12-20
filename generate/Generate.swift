@@ -3,8 +3,7 @@
 import ArgumentParser
 import Foundation
 import NimbCore
-import SwiftSyntax
-import SwiftSyntaxBuilder
+import NimbGenerator
 
 @main
 struct Generate: AsyncParsableCommand {
