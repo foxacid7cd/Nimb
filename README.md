@@ -2,6 +2,7 @@
 
 A native macOS GUI for [Neovim](https://neovim.io), written in Swift and drawn with Metal.
 
+[![Release](https://img.shields.io/github/v/release/foxacid7cd/Nimb)](https://github.com/foxacid7cd/Nimb/releases/latest)
 [![Build](https://github.com/foxacid7cd/Nimb/actions/workflows/build.yml/badge.svg)](https://github.com/foxacid7cd/Nimb/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![macOS 15.6+](https://img.shields.io/badge/macOS-15.6%2B-black?logo=apple)
@@ -46,9 +47,27 @@ ships its own Neovim, so there is nothing else to install.
 
 ## Installation
 
-There are no prebuilt releases yet, so Nimb is built from source. You need
-macOS 15.6 or later, [Xcode 27](https://developer.apple.com/xcode/) and
-[Homebrew](https://brew.sh).
+Download `Nimb-<version>-arm64.zip` from the
+[latest release](https://github.com/foxacid7cd/Nimb/releases/latest), unzip it
+and move `Nimb.app` to `/Applications`. It runs on Apple Silicon Macs with
+macOS 15.6 or later.
+
+Nimb is not notarized yet, so macOS blocks it the first time you open it:
+
+1. Open Nimb, and when macOS says it could not verify it, click **Done**.
+2. Open **System Settings → Privacy & Security**, click **Open Anyway** next to
+   the message about Nimb, and confirm.
+
+Or clear the quarantine flag in a terminal instead:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Nimb.app
+```
+
+### Building from source
+
+You need macOS 15.6 or later, [Xcode 27](https://developer.apple.com/xcode/)
+and [Homebrew](https://brew.sh). The app is built for the Mac it is built on.
 
 ```sh
 brew install mise cmake ninja gettext
@@ -142,9 +161,9 @@ Lua specs and golden files for the code generator. CI runs it on every push to
 
 ### Contributing
 
-Issues and pull requests are welcome. Before opening a pull request, run the
-tests and `make format`. [AGENTS.md](AGENTS.md) has the conventions the code
-follows.
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers
+reporting bugs, the conventions the code follows and how releases are made.
+Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

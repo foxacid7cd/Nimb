@@ -1,0 +1,29 @@
+# Changelog
+
+Notable changes to Nimb. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-20
+
+The first release, for Apple Silicon Macs with macOS 15.6 or later. It bundles
+Neovim 0.13.0.
+
+### Added
+
+- Metal rendering of Neovim's multigrid UI, with smooth, pixel-precise
+  scrolling and a native tab bar for buffers and tab pages.
+- `'guifont'` and `'linespace'`, the clipboard through the macOS pasteboard, and
+  `vim.notify` messages as notifications while Nimb is in the background.
+- File, Edit and View menus that act on Neovim, Option as Meta, and Normal-mode
+  commands that keep working on non-English keyboard layouts.
+- ⌘-click on URLs and file paths, drag and drop of files and text, and several
+  windows, each with its own Neovim.
+- The `nimb` command, which opens files at a line and column, reads stdin and
+  waits for closed files as `$EDITOR`.
+- `:NimbSettings`, `:NimbNewWindow` and `:checkhealth nimb-gui`.
+
+[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/foxacid7cd/Nimb/releases/tag/v0.1.0

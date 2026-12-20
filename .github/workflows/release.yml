@@ -1,0 +1,88 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          # The build number counts commits.
+          fetch-depth: 0
+
+      - uses: jdx/mise-action@v5
+
+      - name: Install Neovim build dependencies
+        run: brew install cmake ninja gettext
+
+      - name: Resolve versions
+        id: version
+        run: |
+          version=$(make -s version)
+          if [[ $GITHUB_REF_TYPE == tag && $GITHUB_REF_NAME != "v$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match MARKETING_VERSION $version in Project.swift"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "neovim=$(git rev-parse HEAD:Third-Party/neovim)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v6
+        with:
+          path: .build/package
+          key: neovim-${{ runner.arch }}-${{ steps.version.outputs.neovim }}-${{ hashFiles('Makefile') }}
+
+      - name: Archive
+        run: make archive
+
+      - name: Check the app
+        run: |
+          app=.build/export/Nimb.app
+          codesign --verify --strict --deep "$app"
+          # Anything but system libraries would be missing on a Mac without Homebrew.
+          if otool -L "$app/Contents/MacOS/nvim" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/)'; then
+            echo "::error::nvim links libraries outside the system"
+            exit 1
+          fi
+          cd .build/export
+          shasum -a 256 Nimb-*.zip > SHA256SUMS
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Nimb-${{ steps.version.outputs.version }}
+          path: |
+            .build/export/Nimb-*.zip
+            .build/export/SHA256SUMS
+
+      - name: Publish
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          awk -v version="$VERSION" '
+            index($0, "## [" version "]") == 1 { found = 1; next }
+            found && (/^## / || /^\[[^]]*\]: /) { exit }
+            found { print }
+          ' CHANGELOG.md > .build/notes.md
+          cat >> .build/notes.md <<'EOF'
+
+          ### Installing
+
+          Download the zip below, unzip it and move Nimb.app to Applications. It runs on Apple Silicon Macs with macOS 15.6 or later.
+
+          Nimb is not notarized yet, so macOS blocks it the first time you open it. Click **Done**, then open **System Settings → Privacy & Security** and click **Open Anyway** next to the message about Nimb. Or clear the quarantine flag in a terminal: `xattr -dr com.apple.quarantine /Applications/Nimb.app`
+          EOF
+          gh release create "$GITHUB_REF_NAME" .build/export/Nimb-*.zip .build/export/SHA256SUMS \
+            --title "Nimb $VERSION" --notes-file .build/notes.md
