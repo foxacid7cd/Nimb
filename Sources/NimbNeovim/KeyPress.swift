@@ -72,7 +72,7 @@ public extension NSEvent.ModifierFlags {
 
 private let specialKeys = [
   NSEnterCharacter: "CR", NSDeleteCharacter: "BS", NSBackspaceCharacter: "BS",
-  NSDeleteCharFunctionKey: "Del", NSTabCharacter: "Tab",
+  NSDeleteFunctionKey: "Del", NSDeleteCharFunctionKey: "Del", NSTabCharacter: "Tab",
   NSBackTabCharacter: "Tab",
   NSCarriageReturnCharacter: "CR",
   NSUpArrowFunctionKey: "Up", NSDownArrowFunctionKey: "Down",
