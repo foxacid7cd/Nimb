@@ -60,6 +60,11 @@ public extension Actions {
           )
         }
         updates.isCursorUpdated = true
+        // A moved cursor shows at once, in the same frame as the move.
+        if !state.cursorBlinkingPhase {
+          state.cursorBlinkingPhase = true
+          updates.isCursorBlinkingPhaseUpdated = true
+        }
       }
 
       func updatedLayout(forGridWithID gridID: Grid.ID) {

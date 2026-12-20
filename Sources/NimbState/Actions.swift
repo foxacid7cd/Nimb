@@ -163,6 +163,9 @@ public enum Actions {
     public var value: Bool
 
     public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
+      guard state.cursorBlinkingPhase != value else {
+        return .init()
+      }
       state.cursorBlinkingPhase = value
       return .init(needFlush: true, isCursorBlinkingPhaseUpdated: true)
     }

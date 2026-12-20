@@ -184,15 +184,13 @@ final class EditorSession: Rendering {
       let blinkOff = style?.blinkOff, blinkOff > 0
     else {
       // Any of the three at zero turns blinking off, so the cursor stays on.
-      if !state.cursorBlinkingPhase {
-        store.dispatch(Actions.SetCursorBlinkingPhase(value: true))
-      }
+      store.dispatch(Actions.SetCursorBlinkingPhase(value: true))
       return
     }
 
-    if !state.cursorBlinkingPhase {
-      store.dispatch(Actions.SetCursorBlinkingPhase(value: true))
-    }
+    // Even when this state shows it on: a hide the cancelled cycle dispatched
+    // may still be queued, and this one lands after it.
+    store.dispatch(Actions.SetCursorBlinkingPhase(value: true))
     cursorBlinkTask = Task { @MainActor [weak self] in
       do {
         try await Task.sleep(for: .milliseconds(blinkWait))

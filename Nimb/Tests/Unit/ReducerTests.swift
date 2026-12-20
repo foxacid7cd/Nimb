@@ -37,6 +37,24 @@ struct ReducerTests {
     harness.expectClean()
   }
 
+  @Test func `a moved cursor shows in the same frame even mid-blink`() throws {
+    var harness = ReducerHarness()
+    try harness.redraw(Redraw.call("grid_resize", [1, 4, 2]), Redraw.call("grid_cursor_goto", [1, 0, 0]), Redraw.flush)
+    _ = try harness.frame(Actions.SetCursorBlinkingPhase(value: false))
+
+    let frame = try harness.frame(Redraw.call("grid_cursor_goto", [1, 1, 2]), Redraw.flush)
+
+    #expect(frame.isCursorBlinkingPhaseUpdated)
+    #expect(harness.state.cursorBlinkingPhase)
+  }
+
+  @Test func `showing a cursor already shown is no frame`() throws {
+    var harness = ReducerHarness()
+    try harness.redraw(Redraw.call("grid_resize", [1, 4, 2]), Redraw.flush)
+
+    #expect(harness.apply(Actions.SetCursorBlinkingPhase(value: true))?.needFlush != true)
+  }
+
   @Test func `action between frames renders at once`() throws {
     var harness = ReducerHarness()
 
