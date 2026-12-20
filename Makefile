@@ -6,7 +6,6 @@ DERIVED_DATA    := $(BUILD_DIR)/DerivedData
 # Release build recompile every package. SYMROOT and OBJROOT too, since a custom
 # build location in Xcode's workspace settings overrides -derivedDataPath.
 RELEASE_DERIVED_DATA := $(BUILD_DIR)/DerivedData-Release
-NEOVIM_DIR      := $(CURDIR)/Third-Party/neovim
 GENERATED_DIR   := $(CURDIR)/Sources/NimbNeovim/Generated
 EXPORT_OPTIONS  := $(CURDIR)/ExportOptions.plist
 INSTALL_DIR     := /Applications
@@ -23,8 +22,12 @@ TUIST_MANIFESTS := Project.swift Tuist.swift \
                    $(wildcard Tuist/ProjectDescriptionHelpers/*.swift)
 GENERATOR_SRCS  := $(wildcard generate/*.swift generate/Generator/*.swift)
 
-# Neovim is built for this machine only, so the app is too.
 NATIVE_ARCH     := $(shell uname -m)
+# What Neovim and `make archive` build for. "arm64 x86_64" builds universal
+# binaries, which needs Rosetta for the Intel half of Neovim's build.
+ARCHITECTURES   ?= $(NATIVE_ARCH)
+ARCH_LABEL      := $(if $(word 2,$(ARCHITECTURES)),universal,$(strip $(ARCHITECTURES)))
+NEOVIM_STAMP    := $(BUILD_DIR)/neovim/.built-$(subst $(eval) ,-,$(strip $(ARCHITECTURES)))
 
 # Signed with a self-signed local certificate when one is present, so TCC
 # grants survive a rebuild. Falls back to ad-hoc on a clean machine.
@@ -35,12 +38,7 @@ MISE            := mise
 TUIST           := $(MISE) exec -- tuist
 SWIFTFORMAT     := $(MISE) exec -- swiftformat
 
-# CMake configuration for the Neovim submodule build. Without libintl, as
-# Neovim's own macOS releases are, so nvim links nothing from Homebrew.
-export CMAKE_GENERATOR   := Ninja
-export CMAKE_BUILD_TYPE  := Release
 export MACOSX_DEPLOYMENT_TARGET := 15.6
-export CMAKE_EXTRA_FLAGS := -DCMAKE_OSX_DEPLOYMENT_TARGET=15.6 -DENABLE_LIBINTL=OFF -DCMAKE_FIND_FRAMEWORK=NEVER
 
 .PHONY: all bootstrap project neovim generate format test-lua app archive install \
         version clean clean-neovim
@@ -59,22 +57,23 @@ $(PROJECT_STAMP): $(TUIST_MANIFESTS)
 	@mkdir -p "$(BUILD_DIR)"
 	@touch $@
 
-## Build Neovim and install it into .build/package.
-neovim: $(NVIM_BIN)
+## Build Neovim for $(ARCHITECTURES) and install it into .build/package.
+neovim: $(NEOVIM_STAMP)
 
 # Not cleaned first: rebuilding Neovim is the longest step by far, and its own
 # build system tracks what changed. `make clean-neovim` forces it.
-$(NVIM_BIN):
-	@echo "Building Neovim..."
-	mkdir -p "$(PACKAGE_DIR)"
-	$(MAKE) -C "$(NEOVIM_DIR)" CMAKE_INSTALL_PREFIX="$(PACKAGE_DIR)" install
+$(NEOVIM_STAMP):
+	@echo "Building Neovim for $(ARCHITECTURES)..."
+	Scripts/build-neovim.sh "$(PACKAGE_DIR)" $(ARCHITECTURES)
+	rm -f "$(BUILD_DIR)"/neovim/.built-*
+	@touch $@
 
 ## Regenerate the Swift Neovim API bindings from `nvim --api-info`.
 generate: project $(GENERATE_STAMP)
 
 # The bindings depend on the Neovim binary they are read out of and on the
 # generator itself, so an unchanged pair regenerates nothing.
-$(GENERATE_STAMP): $(NVIM_BIN) $(GENERATOR_SRCS) | $(PROJECT_STAMP)
+$(GENERATE_STAMP): $(NEOVIM_STAMP) $(GENERATOR_SRCS) | $(PROJECT_STAMP)
 	@echo "Generating Swift Neovim API code..."
 	mkdir -p "$(GENERATED_DIR)"
 	xcodebuild -workspace "$(NAME).xcworkspace" -scheme generate \
@@ -86,7 +85,7 @@ $(GENERATE_STAMP): $(NVIM_BIN) $(GENERATOR_SRCS) | $(PROJECT_STAMP)
 	@touch $@
 
 ## Run the nimb-gui Lua specs against the Neovim from `make neovim`.
-test-lua: $(NVIM_BIN)
+test-lua: $(NEOVIM_STAMP)
 	VIMRUNTIME="$(PACKAGE_DIR)/share/nvim/runtime" "$(NVIM_BIN)" --clean \
 		-l NeovimRuntime/test/run.lua NeovimRuntime/test/*_spec.lua
 
@@ -118,13 +117,13 @@ archive: neovim generate
 	xcodebuild archive -workspace "$(NAME).xcworkspace" -scheme "$(NAME)" \
 		-configuration Release -destination "generic/platform=macOS" \
 		-archivePath "$(ARCHIVE)" -derivedDataPath "$(ARCHIVE_DERIVED_DATA)" \
-		NIMB_CODE_SIGN_IDENTITY="$(SIGN_IDENTITY)" ARCHS="$(NATIVE_ARCH)" \
+		NIMB_CODE_SIGN_IDENTITY="$(SIGN_IDENTITY)" ARCHS="$(ARCHITECTURES)" \
 		MARKETING_VERSION="$(VERSION)" CURRENT_PROJECT_VERSION="$(BUILD_NUMBER)"
 	rm -rf "$(EXPORT_DIR)"
 	xcodebuild -exportArchive -archivePath "$(ARCHIVE)" \
 		-exportOptionsPlist "$(EXPORT_OPTIONS)" -exportPath "$(EXPORT_DIR)"
 	ditto -c -k --keepParent "$(EXPORT_DIR)/$(NAME).app" \
-		"$(EXPORT_DIR)/$(NAME)-$(VERSION)-$(NATIVE_ARCH).zip"
+		"$(EXPORT_DIR)/$(NAME)-$(VERSION)-$(ARCH_LABEL).zip"
 
 ## Print the version Project.swift sets.
 version:
@@ -133,8 +132,7 @@ version:
 install: neovim generate app
 
 clean-neovim:
-	$(MAKE) -C "$(NEOVIM_DIR)" distclean
-	rm -rf "$(PACKAGE_DIR)"
+	rm -rf "$(BUILD_DIR)/neovim" "$(PACKAGE_DIR)"
 
 clean: clean-neovim
 	$(TUIST) clean

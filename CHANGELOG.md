@@ -6,6 +6,12 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-20
+
+### Added
+
+- Intel Macs: releases are universal binaries, Neovim included.
+
 ## [0.1.0] - 2026-12-20
 
 The first release, for Apple Silicon Macs with macOS 15.6 or later. It bundles
@@ -25,5 +31,6 @@ Neovim 0.13.0.
   waits for closed files as `$EDITOR`.
 - `:NimbSettings`, `:NimbNewWindow` and `:checkhealth nimb-gui`.
 
-[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/foxacid7cd/Nimb/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/foxacid7cd/Nimb/releases/tag/v0.1.0

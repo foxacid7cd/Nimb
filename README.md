@@ -47,10 +47,10 @@ ships its own Neovim, so there is nothing else to install.
 
 ## Installation
 
-Download `Nimb-<version>-arm64.zip` from the
+Download `Nimb-<version>-universal.zip` from the
 [latest release](https://github.com/foxacid7cd/Nimb/releases/latest), unzip it
-and move `Nimb.app` to `/Applications`. It runs on Apple Silicon Macs with
-macOS 15.6 or later.
+and move `Nimb.app` to `/Applications`. It runs on Apple silicon and Intel
+Macs with macOS 15.6 or later.
 
 Nimb is not notarized yet, so macOS blocks it the first time you open it:
 
@@ -66,8 +66,9 @@ xattr -dr com.apple.quarantine /Applications/Nimb.app
 
 ### Building from source
 
-You need macOS 15.6 or later, [Xcode 27](https://developer.apple.com/xcode/)
-and [Homebrew](https://brew.sh). The app is built for the Mac it is built on.
+You need a Mac with Apple silicon and macOS Tahoe 26.6 or later, for
+[Xcode 27](https://developer.apple.com/xcode/), and [Homebrew](https://brew.sh).
+Xcode 27 does not run on Intel Macs, but builds for them: see below.
 
 ```sh
 brew install mise cmake ninja gettext
@@ -80,6 +81,11 @@ make install
 first time), generates the Swift API bindings, builds a Release app for your
 Mac and copies it to `/Applications`.
 [mise](https://mise.jdx.dev) provides the pinned versions of Tuist and SwiftFormat.
+
+`make install` builds for the Mac it runs on. `make archive
+ARCHITECTURES="arm64 x86_64"` builds a universal zip into `.build/export`
+instead, as releases are; the Intel half of Neovim's build needs
+[Rosetta](https://support.apple.com/102527).
 
 The app is signed ad hoc, so macOS asks again for permissions such as file
 access after each rebuild. With a code signing certificate named
