@@ -137,15 +137,32 @@ struct ApplyUIEventsTests {
     harness.expectClean()
   }
 
-  @Test func `grid_resize drops a cursor the grid no longer holds`() throws {
+  @Test(arguments: [
+    (row: 4, column: 2, columns: 10, rows: 3),
+    (row: 1, column: 8, columns: 6, rows: 5),
+    (row: 4, column: 8, columns: 6, rows: 3),
+  ])
+  func `grid_resize drops a cursor the grid no longer holds`(
+    cursor: (row: Int, column: Int, columns: Int, rows: Int),
+  ) throws {
     var harness = try harness(columns: 10, rows: 5)
-    try harness.redraw(Redraw.call("grid_cursor_goto", [1, 4, 2]), Redraw.flush)
+    try harness.redraw(Redraw.call("grid_cursor_goto", [1, .integer(cursor.row), .integer(cursor.column)]), Redraw.flush)
 
-    try harness.redraw(Redraw.call("grid_resize", [1, 10, 3]), Redraw.flush)
+    let frame = try harness.frame(Redraw.call("grid_resize", [1, .integer(cursor.columns), .integer(cursor.rows)]), Redraw.flush)
 
-    withKnownIssue("Only a cursor past both the last row and the last column is dropped") {
-      #expect(harness.state.cursor == nil)
-    }
+    #expect(harness.state.cursor == nil)
+    #expect(frame.isCursorUpdated)
+    harness.expectClean()
+  }
+
+  @Test func `grid_resize keeps a cursor the grid still holds`() throws {
+    var harness = try harness(columns: 10, rows: 5)
+    try harness.redraw(Redraw.call("grid_cursor_goto", [1, 2, 3]), Redraw.flush)
+
+    try harness.redraw(Redraw.call("grid_resize", [1, 6, 3]), Redraw.flush)
+
+    #expect(harness.state.cursor?.position == IntegerPoint(column: 3, row: 2))
+    harness.expectClean()
   }
 
   @Test func `grid_destroy removes the grid`() throws {
@@ -208,6 +225,32 @@ struct ApplyUIEventsTests {
 
     #expect(harness.errors.messages.count == 1)
     #expect(harness.state.appearance.highlights[3] != nil)
+  }
+
+  @Test(arguments: ["altfont", "blink", "conceal", "dim", "nocombine", "overline", "standout", "url"])
+  func `hl_attr_define skips attributes Nimb does not draw`(attribute: String) throws {
+    var harness = try harness()
+
+    try harness.redraw(
+      Redraw.call("hl_attr_define", [3, [.string(attribute): true, "bold": true], [:], []]),
+      Redraw.flush,
+    )
+
+    #expect(harness.state.appearance.highlights[3]?.isBold == true)
+    harness.expectClean()
+  }
+
+  @Test func `hl_attr_define replaces the previous definition`() throws {
+    var harness = try harness()
+
+    try harness.redraw(Redraw.call("hl_attr_define", [3, ["foreground": 0x112233, "bold": true], [:], []]), Redraw.flush)
+    try harness.redraw(Redraw.call("hl_attr_define", [3, ["italic": true, "nocombine": true], [:], []]), Redraw.flush)
+
+    let highlight = try #require(harness.state.appearance.highlights[3])
+    #expect(highlight.isItalic)
+    #expect(!highlight.isBold)
+    #expect(highlight.foregroundColor == nil)
+    harness.expectClean()
   }
 
   @Test func `mode_change sets the mode`() throws {

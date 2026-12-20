@@ -225,8 +225,8 @@ public extension Actions {
               if
                 let cursor = state.cursor,
                 cursor.gridID == params.grid,
-                cursor.position.column >= size.columnsCount,
-                cursor.position.row >= size.rowsCount
+                cursor.position.column >= size.columnsCount
+                || cursor.position.row >= size.rowsCount
               {
                 state.cursor = nil
 
@@ -600,13 +600,8 @@ public extension Actions {
         case let .hlAttrDefine(batch):
           var updatedHighlightIDs = Set<Highlight.ID>()
           for params in batch {
-            let noCombine = params.rgbAttrs["noCombine"]
-              .flatMap(\.boolean) ?? false
-
-            var highlight = (
-              noCombine ? state.appearance
-                .highlights[params.id] : nil,
-            ) ?? .init(id: params.id)
+            // Each definition carries every attribute, so it replaces the last.
+            var highlight = Highlight(id: params.id)
 
             for (key, value) in params.rgbAttrs {
               guard case let .string(key) = key else {
@@ -679,9 +674,14 @@ public extension Actions {
                   highlight.blend = value
                 }
 
-              case "bg_indexed",
+              case "altfont",
+                   "bg_indexed",
+                   "blink",
+                   "conceal",
+                   "dim",
                    "fg_indexed",
                    "nocombine",
+                   "overline",
                    "standout",
                    "url":
                 continue
