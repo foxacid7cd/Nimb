@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: MIT
+
+import NimbState
+import Testing
+
+struct AppearanceTests {
+  private let foreground = Color(rgb: 0xEEEEEE)
+  private let background = Color(rgb: 0x111111)
+  private let special = Color(rgb: 0xFF0000)
+
+  @Test(arguments: [0, 42])
+  func `default and unknown highlights take the default colours`(id: Int) {
+    let appearance = appearance(Highlight(id: 0, foregroundColor: .init(rgb: 1), isBold: true))
+    #expect(appearance.foregroundColor(for: id) == foreground)
+    #expect(appearance.backgroundColor(for: id) == background)
+    #expect(appearance.specialColor(for: id) == special)
+    #expect(!appearance.isBold(for: id))
+  }
+
+  @Test func `reverse swaps the colours, defaults included`() {
+    let appearance = appearance(
+      Highlight(id: 1, foregroundColor: .init(rgb: 0x123456), isReverse: true),
+    )
+    #expect(appearance.foregroundColor(for: 1) == background)
+    #expect(appearance.backgroundColor(for: 1) == Color(rgb: 0x123456))
+  }
+
+  @Test(arguments: [(0, 1.0), (30, 0.7), (100, 0.0), (150, 0.0), (-10, 1.0)])
+  func `blend makes the background translucent`(blend: Int, alpha: Double) {
+    let appearance = appearance(Highlight(id: 1, backgroundColor: .init(rgb: 0x222222), blend: blend))
+    #expect(abs(appearance.backgroundColor(for: 1).alpha - alpha) < 1e-9)
+  }
+
+  @Test func `observed highlights resolve by name`() {
+    var appearance = appearance(Highlight(id: 4, foregroundColor: .init(rgb: 0xABCDEF), isItalic: true))
+    appearance.observedHighlights[.pmenu] = 4
+
+    #expect(appearance.observedHighlight(.pmenu)?.id == 4)
+    #expect(appearance.foregroundColor(for: .pmenu) == Color(rgb: 0xABCDEF))
+    #expect(appearance.isItalic(for: .pmenu))
+    #expect(appearance.foregroundColor(for: .tabLine) == foreground)
+  }
+
+  @Test func `highlight table grows only for definitions`() {
+    var table = HighlightTable()
+
+    table[5] = Highlight(id: 5)
+    table[9] = nil
+    table[-1] = Highlight(id: -1)
+
+    #expect(table[5]?.id == 5)
+    #expect(table[4] == nil)
+    #expect(table[9] == nil)
+    #expect(table[-1] == nil)
+  }
+
+  @Test func `colour components come from the rgb value`() {
+    let color = Color(rgb: 0x336699)
+    #expect(color.red == 0x33 / 255.0)
+    #expect(color.green == 0x66 / 255.0)
+    #expect(color.blue == 0x99 / 255.0)
+    #expect(color.with(alpha: 0.5).alpha == 0.5)
+  }
+
+  private func appearance(_ highlights: Highlight...) -> Appearance {
+    var appearance = Appearance()
+    appearance.defaultForegroundColor = foreground
+    appearance.defaultBackgroundColor = background
+    appearance.defaultSpecialColor = special
+    for highlight in highlights {
+      appearance.highlights[highlight.id] = highlight
+    }
+    return appearance
+  }
+}
