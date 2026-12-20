@@ -1,0 +1,20 @@
+name: Feature request
+description: An idea for Nimb
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would it help with
+      description: What you are trying to do, and what gets in the way now.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What Nimb could do
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Other ways around it
+      description: Workarounds, plugins, or how other Neovim GUIs or macOS editors handle it.

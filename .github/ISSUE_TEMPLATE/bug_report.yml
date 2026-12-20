@@ -1,0 +1,50 @@
+name: Bug report
+description: Something in Nimb does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what Nimb did instead. A screenshot helps with anything on screen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. nimb file.txt
+        2. :vsplit
+        3. ...
+  - type: dropdown
+    id: configuration
+    attributes:
+      label: Does it happen without your configuration?
+      description: Set Settings → Startup → Configuration to "Skip config and plugins (NONE)" and try again.
+      options:
+        - "Yes"
+        - "No, only with my configuration"
+        - "Not checked"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Nimb version
+      description: From Nimb → About Nimb, or the commit you built.
+      placeholder: 0.1.0 (1055)
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac
+      placeholder: macOS 15.6, MacBook Air M2
+    validations:
+      required: true
+  - type: textarea
+    id: health
+    attributes:
+      label: Output of :checkhealth nimb-gui
+      render: text

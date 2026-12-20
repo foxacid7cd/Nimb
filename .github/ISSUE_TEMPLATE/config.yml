@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Neovim issues
+    url: https://github.com/neovim/neovim/issues
+    about: Bugs that also happen in Neovim in a terminal belong to Neovim.
