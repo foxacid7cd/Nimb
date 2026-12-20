@@ -58,7 +58,7 @@ struct GeneratorTests {
     }
   }
 
-  @Test func `generates bindings for the whole API`() async throws {
+  @Test func `generates bindings for the whole API except what is deprecated`() async throws {
     let process = Process()
     process.executableURL = NeovimSession.executableURL
     process.arguments = ["--api-info"]
@@ -66,9 +66,10 @@ struct GeneratorTests {
     let functions = try #require(info["functions"]?.array)
 
     let source = try #require(await generate()["APIFunctions"])
-    for function in functions.compactMap(\.dictionary) where function["deprecated_since"] == nil {
+    for function in functions.compactMap(\.dictionary) {
       let name = try #require(function["name"]?.string)
-      #expect(source.contains("\"\(name)\""), "\(name) is missing")
+      let isDeprecated = function["deprecated_since"] != nil
+      #expect(source.contains("\"\(name)\"") != isDeprecated, "\(name) is \(isDeprecated ? "deprecated" : "missing")")
     }
   }
 }

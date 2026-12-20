@@ -38,36 +38,6 @@ public enum APIFunctions {
     }
   }
 
-  @available(*, deprecated, message: "since version 9")
-  @PublicInit
-  public struct NvimGetHlByName: APIFunction {
-    public static let method = "nvim_get_hl_by_name"
-    public var name: String
-    public var rgb: Bool
-
-    public var parameters: [Value] {
-      return [.string(name), .boolean(rgb)]
-    }
-
-    public static func decodeSuccess(from raw: Value) throws -> [Value: Value] {
-      guard case let .dictionary(value) = raw else {
-        throw Failure("failed decoding success return value", raw)
-      }
-      return value
-    }
-  }
-
-  @available(*, deprecated, message: "since version 11")
-  @PublicInit
-  public struct NvimGetOption: APIFunction {
-    public static let method = "nvim_get_option"
-    public var name: String
-
-    public var parameters: [Value] {
-      return [.string(name)]
-    }
-  }
-
   @PublicInit
   public struct NvimTabpageListWins: APIFunction {
     public static let method = "nvim_tabpage_list_wins"
@@ -202,18 +172,6 @@ public extension API {
   @discardableResult
   func nvimBufGetName(bufferID: Buffer.ID) async throws -> String {
     try await call(APIFunctions.NvimBufGetName(bufferID: bufferID))
-  }
-
-  @available(*, deprecated, message: "since version 9")
-  @discardableResult
-  func nvimGetHlByName(name: String, rgb: Bool) async throws -> [Value: Value] {
-    try await call(APIFunctions.NvimGetHlByName(name: name, rgb: rgb))
-  }
-
-  @available(*, deprecated, message: "since version 11")
-  @discardableResult
-  func nvimGetOption(name: String) async throws -> Value {
-    try await call(APIFunctions.NvimGetOption(name: name))
   }
 
   @discardableResult

@@ -176,12 +176,13 @@ local function load_metadata(info)
   local metadata = { types = types, error_types = sorted_by_id(info.error_types), functions = {}, ui_events = {} }
   for _, raw in ipairs(info.functions) do
     assert(type(raw.method) == "boolean" and type(raw.since) == "number", "Could not parse function " .. raw.name)
-    metadata.functions[#metadata.functions + 1] = {
-      name = raw.name,
-      parameters = parameters(raw.parameters, types),
-      return_type = resolve(raw.return_type),
-      deprecated_since = type(raw.deprecated_since) == "number" and raw.deprecated_since or nil,
-    }
+    if not raw.deprecated_since then
+      metadata.functions[#metadata.functions + 1] = {
+        name = raw.name,
+        parameters = parameters(raw.parameters, types),
+        return_type = resolve(raw.return_type),
+      }
+    end
   end
   for _, raw in ipairs(info.ui_events) do
     local event = { name = raw.name, parameters = parameters(raw.parameters, types) }
@@ -239,9 +240,6 @@ function files.APIFunctions(metadata)
   s.open "public enum APIFunctions"
   for index, fn in ipairs(metadata.functions) do
     if index > 1 then s.line() end
-    if fn.deprecated_since then
-      s.line(('@available(*, deprecated, message: "since version %d")'):format(fn.deprecated_since))
-    end
     s.line "@PublicInit"
     s.open(("public struct %s: APIFunction"):format(camel_case(fn.name, true)))
     s.line("public static let method = " .. literal(fn.name))
@@ -274,9 +272,6 @@ function files.APIFunctions(metadata)
   s.open "public extension API"
   for index, fn in ipairs(metadata.functions) do
     if index > 1 then s.line() end
-    if fn.deprecated_since then
-      s.line(('@available(*, deprecated, message: "since version %d")'):format(fn.deprecated_since))
-    end
     if fn.return_type.kind ~= "void" then s.line "@discardableResult" end
     local signature = names(fn.parameters, function(p) return p.name .. ": " .. p.type.signature end)
     s.open(("func %s(%s) async throws -> %s"):format(camel_case(fn.name, false), signature, fn.return_type.signature))
