@@ -11,17 +11,19 @@ GENERATED_DIR   := $(CURDIR)/Sources/NimbNeovim/Generated
 EXPORT_OPTIONS  := $(CURDIR)/ExportOptions.plist
 INSTALL_DIR     := /Applications
 ARCHIVE         := $(BUILD_DIR)/$(NAME).xcarchive
+ARCHIVE_DERIVED_DATA := $(BUILD_DIR)/DerivedData-Archive
 EXPORT_DIR      := $(BUILD_DIR)/export
 RELEASE_APP     := $(RELEASE_DERIVED_DATA)/Build/Products/Release/$(NAME).app
 NVIM_BIN        := $(PACKAGE_DIR)/bin/nvim
 PROJECT_STAMP   := $(BUILD_DIR)/.project.stamp
 GENERATE_STAMP  := $(BUILD_DIR)/.generate.stamp
+VERSION         := $(shell sed -n 's/.*"MARKETING_VERSION": "\(.*\)".*/\1/p' Project.swift)
+BUILD_NUMBER    := $(shell git rev-list --count HEAD 2>/dev/null || echo 1)
 TUIST_MANIFESTS := Project.swift Tuist.swift \
                    $(wildcard Tuist/ProjectDescriptionHelpers/*.swift)
 GENERATOR_SRCS  := $(wildcard generate/*.swift generate/Generator/*.swift)
 
-# `app` installs to this machine, so it builds for this machine only. `archive`
-# is what ships, and stays universal.
+# Neovim is built for this machine only, so the app is too.
 NATIVE_ARCH     := $(shell uname -m)
 
 # Signed with a self-signed local certificate when one is present, so TCC
@@ -33,13 +35,15 @@ MISE            := mise
 TUIST           := $(MISE) exec -- tuist
 SWIFTFORMAT     := $(MISE) exec -- swiftformat
 
-# CMake configuration for the Neovim submodule build.
+# CMake configuration for the Neovim submodule build. Without libintl, as
+# Neovim's own macOS releases are, so nvim links nothing from Homebrew.
 export CMAKE_GENERATOR   := Ninja
 export CMAKE_BUILD_TYPE  := Release
-export CMAKE_EXTRA_FLAGS := -DCMAKE_OSX_DEPLOYMENT_TARGET=15.6
+export MACOSX_DEPLOYMENT_TARGET := 15.6
+export CMAKE_EXTRA_FLAGS := -DCMAKE_OSX_DEPLOYMENT_TARGET=15.6 -DENABLE_LIBINTL=OFF -DCMAKE_FIND_FRAMEWORK=NEVER
 
 .PHONY: all bootstrap project neovim generate format test-lua app archive install \
-        clean clean-neovim
+        version clean clean-neovim
 
 all: install
 
@@ -74,7 +78,7 @@ $(GENERATE_STAMP): $(NVIM_BIN) $(GENERATOR_SRCS) | $(PROJECT_STAMP)
 	@echo "Generating Swift Neovim API code..."
 	mkdir -p "$(GENERATED_DIR)"
 	xcodebuild -workspace "$(NAME).xcworkspace" -scheme generate \
-		-configuration Debug -destination "platform=macOS,arch=arm64" \
+		-configuration Debug -destination "platform=macOS,arch=$(NATIVE_ARCH)" \
 		-derivedDataPath "$(DERIVED_DATA)" build
 	"$(NVIM_BIN)" --api-info | \
 		"$(DERIVED_DATA)/Build/Products/Debug/generate" "$(GENERATED_DIR)"
@@ -100,7 +104,7 @@ format:
 # one is, so nothing is lost by copying the product straight across.
 app: project
 	xcodebuild build -workspace "$(NAME).xcworkspace" -scheme "$(NAME)" \
-		-configuration Release -destination "platform=macOS,arch=arm64" \
+		-configuration Release -destination "platform=macOS,arch=$(NATIVE_ARCH)" \
 		-derivedDataPath "$(RELEASE_DERIVED_DATA)" \
 		SYMROOT="$(RELEASE_DERIVED_DATA)/Build/Products" \
 		OBJROOT="$(RELEASE_DERIVED_DATA)/Build/Intermediates.noindex" \
@@ -109,19 +113,28 @@ app: project
 	rm -rf "$(INSTALL_DIR)/$(NAME).app"
 	ditto "$(RELEASE_APP)" "$(INSTALL_DIR)/$(NAME).app"
 
-## Universal archive, exported to .build/export, for distributing.
-archive: project
+## Archive a release and zip it into .build/export.
+archive: neovim generate
 	xcodebuild archive -workspace "$(NAME).xcworkspace" -scheme "$(NAME)" \
-		-configuration Release -archivePath "$(ARCHIVE)" \
-		NIMB_CODE_SIGN_IDENTITY="$(SIGN_IDENTITY)"
+		-configuration Release -destination "generic/platform=macOS" \
+		-archivePath "$(ARCHIVE)" -derivedDataPath "$(ARCHIVE_DERIVED_DATA)" \
+		NIMB_CODE_SIGN_IDENTITY="$(SIGN_IDENTITY)" ARCHS="$(NATIVE_ARCH)" \
+		MARKETING_VERSION="$(VERSION)" CURRENT_PROJECT_VERSION="$(BUILD_NUMBER)"
 	rm -rf "$(EXPORT_DIR)"
 	xcodebuild -exportArchive -archivePath "$(ARCHIVE)" \
 		-exportOptionsPlist "$(EXPORT_OPTIONS)" -exportPath "$(EXPORT_DIR)"
+	ditto -c -k --keepParent "$(EXPORT_DIR)/$(NAME).app" \
+		"$(EXPORT_DIR)/$(NAME)-$(VERSION)-$(NATIVE_ARCH).zip"
 
-install: neovim generate format app
+## Print the version Project.swift sets.
+version:
+	@echo $(VERSION)
+
+install: neovim generate app
 
 clean-neovim:
 	$(MAKE) -C "$(NEOVIM_DIR)" distclean
+	rm -rf "$(PACKAGE_DIR)"
 
 clean: clean-neovim
 	$(TUIST) clean
