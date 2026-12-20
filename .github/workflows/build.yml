@@ -1,0 +1,50 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - uses: jdx/mise-action@v5
+
+      - name: Install Neovim build dependencies
+        run: brew install cmake ninja gettext
+
+      - name: Resolve Neovim revision
+        id: neovim
+        run: echo "sha=$(git rev-parse HEAD:Third-Party/neovim)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v6
+        with:
+          path: .build/package
+          key: neovim-${{ runner.arch }}-${{ steps.neovim.outputs.sha }}-${{ hashFiles('Makefile') }}
+
+      - name: Build Neovim
+        run: make neovim
+
+      - name: Generate project and Neovim bindings
+        run: make generate
+
+      - name: Build Nimb (Debug)
+        run: |
+          xcodebuild build -workspace Nimb.xcworkspace -scheme Nimb \
+            -configuration Debug -destination "platform=macOS,arch=arm64" \
+            -derivedDataPath .build/DerivedData
