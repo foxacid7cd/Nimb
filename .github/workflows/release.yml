@@ -74,7 +74,7 @@ jobs:
             fi
           done
           # Anything but system libraries would be missing on a Mac without Homebrew.
-          if otool -L "$app/Contents/MacOS/nvim" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/)'; then
+          if otool -L "$app/Contents/MacOS/nvim" | grep -E '^[[:space:]]' | grep -vE '^[[:space:]]+(/usr/lib/|/System/)'; then
             echo "::error::nvim links libraries outside the system"
             exit 1
           fi
