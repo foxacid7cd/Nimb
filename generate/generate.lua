@@ -336,10 +336,16 @@ function files.UIEvent(metadata)
       s.line(("var localAccumulator = [UIEvent.%s]()"):format(camel_case(event.name, true)))
     end
     s.open "for rawUIEvent in rawParameter.dropFirst()"
-    s.open "guard case let .array(rawUIEventParameters) = rawUIEvent else"
+    if #event.parameters == 0 then
+      s.open "guard case .array = rawUIEvent else"
+    else
+      s.open "guard case let .array(rawUIEventParameters) = rawUIEvent else"
+    end
     s.line "throw Failure(rawRedrawNotificationParameters)"
     s.close()
-    local conditions = { "rawUIEventParameters.count == " .. #event.parameters }
+    -- Parameters a newer Neovim appends are ignored, as ui-events asks.
+    local conditions = { "rawUIEventParameters.count >= " .. #event.parameters }
+    if #event.parameters == 0 then conditions = {} end
     for index, parameter in ipairs(event.parameters) do
       if parameter.type.kind ~= "value" then
         conditions[#conditions + 1] =
@@ -348,15 +354,17 @@ function files.UIEvent(metadata)
     end
     if #conditions == 1 then
       s.open(("guard %s else"):format(conditions[1]))
-    else
+    elseif #conditions > 1 then
       s.line "guard"
       s.indent()
       s.line(table.concat(conditions, ",\n"))
       s.dedent()
       s.open "else"
     end
-    s.line "throw Failure(rawRedrawNotificationParameters)"
-    s.close()
+    if #conditions > 0 then
+      s.line "throw Failure(rawRedrawNotificationParameters)"
+      s.close()
+    end
     for index, parameter in ipairs(event.parameters) do
       if parameter.type.kind == "value" then
         s.line(("let %s = rawUIEventParameters[%d]"):format(parameter.name, index - 1))
@@ -376,7 +384,8 @@ function files.UIEvent(metadata)
     s.dedent()
   end
   s.line "default:"
-  s.line "  throw Failure(rawRedrawNotificationParameters)"
+  s.line "  // An event of a newer Neovim."
+  s.line "  continue"
   s.close()
   s.close()
   s.line "self = accumulator"
