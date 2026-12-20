@@ -6,10 +6,18 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
 ### Added
 
 - Updates through Sparkle: release builds offer new versions as they come out,
-  and **Check for Updates...** in the Nimb menu looks right away.
+  and **Check for Updates...** in the Nimb menu looks right away. This version
+  has to be installed by hand once.
+
+### Fixed
+
+- UI events and event parameters that a newer Neovim adds, for instance after
+  `:connect` to one, are skipped instead of ending the session.
 
 ## [0.1.1] - 2026-12-20
 
@@ -36,6 +44,7 @@ Neovim 0.13.0.
   waits for closed files as `$EDITOR`.
 - `:NimbSettings`, `:NimbNewWindow` and `:checkhealth nimb-gui`.
 
-[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/foxacid7cd/Nimb/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/foxacid7cd/Nimb/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/foxacid7cd/Nimb/releases/tag/v0.1.0

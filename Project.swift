@@ -212,7 +212,7 @@ let project = Project(
       ],
       settings: Nimb.settings(
         base: [
-          "MARKETING_VERSION": "0.1.1",
+          "MARKETING_VERSION": "0.2.0",
           "CURRENT_PROJECT_VERSION": "1",
           "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
           "ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS": "NO",
