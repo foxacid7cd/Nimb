@@ -235,6 +235,7 @@ public extension Actions {
 
               updatedLayout(forGridWithID: params.grid)
               apply(update: .resize(size), toGridWithID: params.grid)
+              updates.gridScrolls.formUnion([params.grid: .discontinuous])
             }
 
             let parent = state.gridsHierarchy.allNodes[params.grid]?.parent ?? Grid.OuterID
@@ -257,11 +258,15 @@ public extension Actions {
               update: .scroll(rectangle: rectangle, offset: offset),
               toGridWithID: params.grid,
             )
+            updates.gridScrolls.formUnion([
+              params.grid: params.cols == 0 ? .init(rectangle: rectangle, rowsCount: params.rows) : .discontinuous,
+            ])
           }
 
         case let .gridClear(batch):
           for params in batch {
             apply(update: .clear, toGridWithID: params.grid)
+            updates.gridScrolls.formUnion([params.grid: .discontinuous])
           }
 
         case let .gridDestroy(batch):

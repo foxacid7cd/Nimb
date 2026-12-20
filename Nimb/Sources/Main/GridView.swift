@@ -548,6 +548,21 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     setNeedsDisplay(bounds)
   }
 
+  /// A window's text rows, between its margins. Side borders would scroll with
+  /// the text, so a window with them does not animate.
+  private func smoothScrollRows(of grid: Grid) -> Range<Int>? {
+    guard UserDefaults.standard.isSmoothScrollingEnabled, grid.associatedWindow != nil else {
+      return nil
+    }
+    let margins = renderContext.state.viewportMargins[gridID]
+    guard margins?.left ?? 0 == 0, margins?.right ?? 0 == 0 else {
+      return nil
+    }
+    let top = margins?.top ?? 0
+    let bottom = grid.rowsCount - (margins?.bottom ?? 0)
+    return top < bottom ? top ..< bottom : nil
+  }
+
   private func makeRenderInput() -> GridRenderInput? {
     guard let grid = renderContext.state.grids[gridID] else {
       return nil
@@ -566,6 +581,7 @@ public class GridView: NSView, CALayerDelegate, Rendering {
         cursorBlinkingPhase: renderContext.state.cursorBlinkingPhase,
         isBusy: renderContext.state.isBusy,
         isWindowKey: renderContext.state.isWindowKey,
+        scrollRows: smoothScrollRows(of: grid),
       ),
       updates: renderContext.updates,
       metalFrame: nil,

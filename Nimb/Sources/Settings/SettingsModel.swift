@@ -45,6 +45,12 @@ final class SettingsModel {
     }
   }
 
+  var isSmoothScrollingEnabled = UserDefaults.standard.isSmoothScrollingEnabled {
+    didSet {
+      UserDefaults.standard.isSmoothScrollingEnabled = isSmoothScrollingEnabled
+    }
+  }
+
   var keepsNeovimRunningWhenWindowCloses = UserDefaults.standard.keepsNeovimRunningWhenWindowCloses {
     didSet {
       UserDefaults.standard.keepsNeovimRunningWhenWindowCloses = keepsNeovimRunningWhenWindowCloses

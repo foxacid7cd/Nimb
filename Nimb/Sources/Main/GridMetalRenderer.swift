@@ -36,6 +36,9 @@ final nonisolated class GridMetalRenderer: @unchecked Sendable {
   struct Uniforms {
     float2 viewportSize;
     float2 origin;
+    float scrollOffset;
+    // 0 draws a grid at rest, 1 its scrolling region, 2 the margins around it.
+    float pass;
   };
 
   struct QuadOut {
@@ -59,18 +62,34 @@ final nonisolated class GridMetalRenderer: @unchecked Sendable {
     float2(1.0, 1.0)
   };
 
+  // A row's y offset for this pass. Hidden rows are left out of the pass.
+  static float rowOffset(
+    float rowSlot,
+    constant float2 *rowOffsets,
+    constant Uniforms &uniforms,
+    thread bool &isHidden
+  ) {
+    float2 row = rowOffsets[uint(rowSlot)];
+    float kind = row.y;
+    isHidden = (uniforms.pass == 0.0 && kind == 2.0) || (uniforms.pass == 2.0 && kind != 0.0);
+    return row.x + (uniforms.pass == 1.0 && kind != 0.0 ? uniforms.scrollOffset : 0.0);
+  }
+
+  constant float4 hiddenPosition = float4(2.0, 2.0, 0.0, 1.0);
+
   vertex QuadOut quadVertex(
     uint vertexID [[vertex_id]],
     uint instanceID [[instance_id]],
     constant QuadInstance *instances [[buffer(0)]],
     constant Uniforms &uniforms [[buffer(1)]],
-    constant float *rowOffsets [[buffer(2)]]
+    constant float2 *rowOffsets [[buffer(2)]]
   ) {
     QuadInstance instance = instances[instanceID];
     float2 corner = quadCorners[vertexID];
+    bool isHidden;
     float2 origin = float2(
       instance.origin.x,
-      instance.origin.y + rowOffsets[uint(instance.rowSlot)]
+      instance.origin.y + rowOffset(instance.rowSlot, rowOffsets, uniforms, isHidden)
     );
     float2 point = uniforms.origin + origin + corner * instance.size;
     float2 ndc = float2(
@@ -79,7 +98,7 @@ final nonisolated class GridMetalRenderer: @unchecked Sendable {
     );
 
     QuadOut out;
-    out.position = float4(ndc, 0.0, 1.0);
+    out.position = isHidden ? hiddenPosition : float4(ndc, 0.0, 1.0);
     out.color = instance.color;
     return out;
   }
@@ -93,13 +112,14 @@ final nonisolated class GridMetalRenderer: @unchecked Sendable {
     uint instanceID [[instance_id]],
     constant GlyphInstance *instances [[buffer(0)]],
     constant Uniforms &uniforms [[buffer(1)]],
-    constant float *rowOffsets [[buffer(2)]]
+    constant float2 *rowOffsets [[buffer(2)]]
   ) {
     GlyphInstance instance = instances[instanceID];
     float2 corner = quadCorners[vertexID];
+    bool isHidden;
     float2 origin = float2(
       instance.origin.x,
-      instance.origin.y + rowOffsets[uint(instance.rowSlot)]
+      instance.origin.y + rowOffset(instance.rowSlot, rowOffsets, uniforms, isHidden)
     );
     float2 point = uniforms.origin + origin + corner * instance.size;
     float2 ndc = float2(
@@ -108,7 +128,7 @@ final nonisolated class GridMetalRenderer: @unchecked Sendable {
     );
 
     GlyphOut out;
-    out.position = float4(ndc, 0.0, 1.0);
+    out.position = isHidden ? hiddenPosition : float4(ndc, 0.0, 1.0);
     out.uv = instance.uvOrigin + float2(
       corner.x * instance.uvSize.x,
       corner.y * instance.uvSize.y

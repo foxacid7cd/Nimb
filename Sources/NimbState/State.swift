@@ -69,6 +69,7 @@ public struct State: Sendable {
     public var updatedLayoutGridIDs: Set<Grid.ID> = []
     public var updatedViewportGridIDs: Set<Grid.ID> = []
     public var gridUpdates: [Grid.ID: Grid.UpdateResult] = [:]
+    public var gridScrolls: [Grid.ID: Grid.ScrollUpdate] = [:]
     @MergeCustom public var destroyedGridIDs: Set<Grid.ID> = []
     public var isGridsHierarchyUpdated: Bool = false
     public var isCursorBlinkingPhaseUpdated: Bool = false
@@ -98,6 +99,7 @@ public struct State: Sendable {
       for gridID in other.destroyedGridIDs {
         updatedLayoutGridIDs.remove(gridID)
         gridUpdates.removeValue(forKey: gridID)
+        gridScrolls.removeValue(forKey: gridID)
         destroyedGridIDs.insert(gridID)
       }
     }

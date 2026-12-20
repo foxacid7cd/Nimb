@@ -95,6 +95,15 @@ extension UserDefaults {
     }
   }
 
+  var isSmoothScrollingEnabled: Bool {
+    get {
+      object(forKey: "smoothScrolling") as? Bool ?? true
+    }
+    set {
+      set(newValue, forKey: "smoothScrolling")
+    }
+  }
+
   var keepsNeovimRunningWhenWindowCloses: Bool {
     get {
       object(forKey: "keepsNeovimRunningWhenWindowCloses") as? Bool ?? true

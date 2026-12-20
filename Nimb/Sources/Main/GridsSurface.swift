@@ -16,6 +16,8 @@ struct GridDrawSnapshot: Sendable {
   let cursorBlinkingPhase: Bool
   let isBusy: Bool
   let isWindowKey: Bool
+  /// The rows that scroll smoothly, or nil for none.
+  let scrollRows: Range<Int>?
 }
 
 struct GridRenderInput: Sendable {
@@ -90,6 +92,56 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   private struct MetalUniforms {
     var viewportSize: SIMD2<Float>
     var origin: SIMD2<Float>
+    var scrollOffset: Float = 0
+    var pass = Pass.atRest.rawValue
+  }
+
+  private enum Pass: Float {
+    case atRest = 0
+    case scrollRegion = 1
+    case margins = 2
+  }
+
+  /// Eases a grid's text from where it was to where a scroll put it: a
+  /// critically damped spring, so a scroll arriving mid-way carries on smoothly.
+  private struct ScrollSpring {
+    private static let frequency = 40.0
+
+    var offset: Double = 0
+    var velocity: Double = 0
+    var time: CFTimeInterval = 0
+
+    var isAtRest: Bool {
+      offset == 0 && velocity == 0
+    }
+
+    func sample(at now: CFTimeInterval) -> (offset: Double, velocity: Double) {
+      let elapsed = max(0, now - time)
+      let decay = exp(-Self.frequency * elapsed)
+      let drift = velocity + Self.frequency * offset
+      return ((offset + drift * elapsed) * decay, (velocity - Self.frequency * elapsed * drift) * decay)
+    }
+
+    mutating func move(by delta: Double, limit: Double, at now: CFTimeInterval) {
+      let current = sample(at: now)
+      offset = max(-limit, min(limit, current.offset + delta))
+      velocity = current.velocity
+      time = now
+    }
+
+    /// The offset to draw now, in whole pixels. Comes to rest once it rounds
+    /// to nothing and has slowed down.
+    mutating func offset(at now: CFTimeInterval, scale: Double) -> Double {
+      guard !isAtRest else {
+        return 0
+      }
+      let current = sample(at: now)
+      if abs(current.offset) * scale < 0.5, abs(current.velocity) * scale < 60 {
+        self = .init()
+        return 0
+      }
+      return (current.offset * scale).rounded() / scale
+    }
   }
 
   /// One buffer per (kind, in-flight frame), so a frame cannot rewrite instance
@@ -198,6 +250,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     var isActive = false
     var firstFrameGeneration = 0
     var hasSignalledFirstFrame = false
+    var scrollSpring = ScrollSpring()
   }
 
   private struct State {
@@ -215,6 +268,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     let metalFrame: GridPreparedMetalFrame
     let frame: CGRect
     let firstFrameGeneration: Int?
+    let scrollOffset: CGFloat
   }
 
   private static let metalRenderer = GridMetalRenderer.shared
@@ -311,6 +365,19 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
         return
       }
       entry.input = renderInput
+      if let metalFrame = renderInput?.metalFrame {
+        if let scrolledBy = metalFrame.scrolledBy, let region = metalFrame.scrollRegion {
+          if scrolledBy != 0 {
+            entry.scrollSpring.move(
+              by: -scrolledBy,
+              limit: region.upperBound - region.lowerBound,
+              at: CACurrentMediaTime(),
+            )
+          }
+        } else {
+          entry.scrollSpring = .init()
+        }
+      }
       state.grids[gridID] = entry
       if let redrawReceivedAt = renderInput?.redrawReceivedAt {
         state.redrawReceivedAt = min(state.redrawReceivedAt ?? redrawReceivedAt, redrawReceivedAt)
@@ -370,6 +437,8 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     if didRender {
       renderStats.count(.presentedMetalFrames)
       CATransaction.flush()
+      // Carries on a scroll animation this frame started.
+      schedulePresentation()
     } else {
       render()
     }
@@ -413,38 +482,43 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
 
   /// Presents as soon as a scene is ready rather than on a display link, which
   /// added several frames of latency. Scenes arriving meanwhile collapse into
-  /// the latest ones.
+  /// the latest ones. One frame per turn of the queue, so a synchronous
+  /// present can get in between the frames of a scroll animation.
   private func presentPendingFrames() {
-    while
-      state.withLock({ state in
-        guard state.isActive, state.hasPendingFrame else {
-          state.isPresenting = false
-          return false
-        }
-        state.hasPendingFrame = false
-        return true
-      })
-    {
-      guard
-        drawableSize.width > 0,
-        drawableSize.height > 0,
-        let renderer = Self.metalRenderer
-      else {
-        deferPresentation()
-        return
+    let hasPendingFrame = state.withLock { state in
+      guard state.isActive, state.hasPendingFrame else {
+        state.isPresenting = false
+        return false
       }
+      state.hasPendingFrame = false
+      return true
+    }
+    guard hasPendingFrame else {
+      return
+    }
+    guard
+      drawableSize.width > 0,
+      drawableSize.height > 0,
+      let renderer = Self.metalRenderer
+    else {
+      deferPresentation()
+      return
+    }
 
-      let didRender = measuringRenderStage("display", .display) {
-        guard let drawable = nextDrawable() else {
-          return false
-        }
-        return renderWithMetal(renderer: renderer, drawable: drawable)
+    let didRender = measuringRenderStage("display", .display) {
+      guard let drawable = nextDrawable() else {
+        return false
       }
-      guard didRender else {
-        deferPresentation()
-        return
-      }
-      renderStats.count(.presentedMetalFrames)
+      return renderWithMetal(renderer: renderer, drawable: drawable)
+    }
+    guard didRender else {
+      deferPresentation()
+      return
+    }
+    renderStats.count(.presentedMetalFrames)
+    nonisolated(unsafe) let layer = self
+    presentationQueue.async {
+      layer.presentPendingFrames()
     }
   }
 
@@ -475,23 +549,31 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   }
 
   /// The grids to draw, back to front, with the first frames this pass shows.
-  private func takeDrawnGrids() -> (grids: [DrawnGrid], redrawReceivedAt: CFTimeInterval?) {
-    state.withLock { state in
+  /// Asks for another frame while any of them is mid-scroll.
+  private func takeDrawnGrids(scale: CGFloat) -> (grids: [DrawnGrid], redrawReceivedAt: CFTimeInterval?) {
+    let now = CACurrentMediaTime()
+    return state.withLock { state in
       defer { state.redrawReceivedAt = nil }
       let grids = state.order.compactMap { id -> DrawnGrid? in
         guard
-          let entry = state.grids[id],
+          var entry = state.grids[id],
           entry.isActive,
           let metalFrame = entry.input?.metalFrame,
           !entry.frame.isEmpty
         else {
           return nil
         }
+        let scrollOffset = entry.scrollSpring.offset(at: now, scale: scale)
+        state.grids[id] = entry
+        if !entry.scrollSpring.isAtRest {
+          state.hasPendingFrame = true
+        }
         return .init(
           id: id,
           metalFrame: metalFrame,
           frame: entry.frame,
           firstFrameGeneration: entry.hasSignalledFirstFrame ? nil : entry.firstFrameGeneration,
+          scrollOffset: scrollOffset,
         )
       }
       return (grids, state.redrawReceivedAt)
@@ -512,7 +594,8 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       return false
     }
 
-    let (grids, redrawReceivedAt) = takeDrawnGrids()
+    let scale = max(contentsScale, 1)
+    let (grids, redrawReceivedAt) = takeDrawnGrids(scale: scale)
     let renderPassDescriptor = MTLRenderPassDescriptor()
     renderPassDescriptor.colorAttachments[0].texture = drawable.texture
     renderPassDescriptor.colorAttachments[0].loadAction = .clear
@@ -527,7 +610,6 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     // maps one point to exactly `scale` pixels. Taking bounds instead stretches
     // the scene by the rounded-up fraction, and every glyph quad the scene
     // builder snapped to the pixel grid lands off it, blurred by the sampler.
-    let scale = max(contentsScale, 1)
     let width = drawable.texture.width
     let height = drawable.texture.height
     let viewportSize = SIMD2<Float>(Float(CGFloat(width) / scale), Float(CGFloat(height) / scale))
@@ -606,7 +688,8 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   }
 
   /// Fills the grid's frame with its background, replacing whatever is below,
-  /// then draws its scene on top, clipped to the frame.
+  /// then draws its scene on top, clipped to the frame. Mid-scroll, the region
+  /// is drawn offset and clipped to itself, and the margins around it apart.
   private func encode(
     _ grid: DrawnGrid,
     viewportSize: SIMD2<Float>,
@@ -615,15 +698,10 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     renderer: GridMetalRenderer,
     encoder: MTLRenderCommandEncoder,
   ) {
-    let minX = max(0, Int((grid.frame.minX * scale).rounded()))
-    let maxX = min(textureSize.width, Int((grid.frame.maxX * scale).rounded()))
-    let surfaceHeight = CGFloat(textureSize.height) / scale
-    let minY = max(0, Int(((surfaceHeight - grid.frame.maxY) * scale).rounded()))
-    let maxY = min(textureSize.height, Int(((surfaceHeight - grid.frame.minY) * scale).rounded()))
-    guard maxX > minX, maxY > minY else {
+    guard let frameScissor = scissorRect(grid.frame, scale: scale, textureSize: textureSize) else {
       return
     }
-    encoder.setScissorRect(.init(x: minX, y: minY, width: maxX - minX, height: maxY - minY))
+    encoder.setScissorRect(frameScissor)
 
     let metalFrame = grid.metalFrame
     let uniforms = MetalUniforms(
@@ -633,8 +711,9 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     let bufferCache = bufferCache(for: grid.id, renderer: renderer)
     bufferCache.advance()
 
-    // One float per row slot; the shader adds it to every instance carrying
-    // that slot, so a scrolled row keeps the instances it already had.
+    // One offset and kind per row slot; the shader adds the offset to every
+    // instance carrying that slot, so a scrolled row keeps the instances it
+    // already had.
     guard let rowOffsetsBuffer = bufferCache.buffer(
       for: metalFrame.scene.rowOffsets,
       kind: .rowOffsets,
@@ -657,6 +736,69 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     encoder.setVertexBuffer(rowOffsetsBuffer, offset: 0, index: 2)
     encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
 
+    func encodeScene(_ pass: Pass) {
+      var uniforms = uniforms
+      uniforms.pass = pass.rawValue
+      uniforms.scrollOffset = Float(grid.scrollOffset)
+      encodeSceneInstances(
+        metalFrame,
+        uniforms: uniforms,
+        renderer: renderer,
+        bufferCache: bufferCache,
+        rowOffsetsBuffer: rowOffsetsBuffer,
+        encoder: encoder,
+      )
+    }
+
+    guard grid.scrollOffset != 0, let region = metalFrame.scrollRegion else {
+      encodeScene(.atRest)
+      return
+    }
+    let frame = grid.frame
+    let slices: [(Pass, CGRect)] = [
+      (.scrollRegion, .init(x: frame.minX, y: frame.minY + region.lowerBound, width: frame.width, height: region.upperBound - region.lowerBound)),
+      (.margins, .init(x: frame.minX, y: frame.minY, width: frame.width, height: region.lowerBound)),
+      (.margins, .init(x: frame.minX, y: frame.minY + region.upperBound, width: frame.width, height: frame.height - region.upperBound)),
+    ]
+    for (pass, rect) in slices {
+      guard let scissor = scissorRect(rect.intersection(frame), scale: scale, textureSize: textureSize) else {
+        continue
+      }
+      encoder.setScissorRect(scissor)
+      encodeScene(pass)
+    }
+  }
+
+  /// A rect in the surface's points, origin at the bottom left, as a scissor in
+  /// the drawable's pixels, origin at the top left.
+  private func scissorRect(
+    _ rect: CGRect,
+    scale: CGFloat,
+    textureSize: (width: Int, height: Int),
+  )
+  -> MTLScissorRect? {
+    guard !rect.isNull else {
+      return nil
+    }
+    let surfaceHeight = CGFloat(textureSize.height) / scale
+    let minX = max(0, Int((rect.minX * scale).rounded()))
+    let maxX = min(textureSize.width, Int((rect.maxX * scale).rounded()))
+    let minY = max(0, Int(((surfaceHeight - rect.maxY) * scale).rounded()))
+    let maxY = min(textureSize.height, Int(((surfaceHeight - rect.minY) * scale).rounded()))
+    guard maxX > minX, maxY > minY else {
+      return nil
+    }
+    return .init(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+  }
+
+  private func encodeSceneInstances(
+    _ metalFrame: GridPreparedMetalFrame,
+    uniforms: MetalUniforms,
+    renderer: GridMetalRenderer,
+    bufferCache: MetalBufferCache,
+    rowOffsetsBuffer: MTLBuffer,
+    encoder: MTLRenderCommandEncoder,
+  ) {
     encodeQuadInstances(
       metalFrame.scene.backgroundQuads,
       kind: .backgroundQuads,

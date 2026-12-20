@@ -41,6 +41,7 @@ struct SettingsGeneralView: View {
               .frame(width: 44, alignment: .trailing)
           }
         }
+        Toggle("Smooth scrolling", isOn: $model.isSmoothScrollingEnabled)
       } header: {
         Text("Editor")
       } footer: {

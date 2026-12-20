@@ -15,6 +15,8 @@ final nonisolated class GridMetalSceneBuilder {
   private struct CachedRow {
     var slot: Int
     var originY: CGFloat
+    /// Where the row was last shown.
+    var y: CGFloat
     var backgroundQuads: [GridMetalQuadInstance] = []
     var decorationQuads: [GridMetalQuadInstance] = []
     var glyphs = GridMetalGlyphs()
@@ -41,10 +43,16 @@ final nonisolated class GridMetalSceneBuilder {
   private var cachedStaticScene: GridMetalScene? = nil
   private var cachedStaticBounds: CGRect? = nil
   private var staticRevision: UInt64 = 0
+  /// Rows that scrolled out of the region, kept past its edge so an animated
+  /// scroll has something to show where they were.
+  private var ghostRows: [CachedRow] = []
+  private var ghostRegion: Range<CGFloat>? = nil
+  private var frameScroll: (region: Range<CGFloat>?, scrolledBy: CGFloat?) = (nil, nil)
 
   /// Row slots handed out to cached rows, and the ones going spare. A slot is
-  /// baked into the row's instances, so it outlives scrolling. Zero is reserved.
-  private var nextSlot = 1
+  /// baked into the row's instances, so it outlives scrolling. Zero and the
+  /// cursor's are reserved.
+  private var nextSlot = GridMetalScene.cursorSlot + 1
   private var freeSlots: [Int] = []
 
   init(renderer: GridMetalRenderer) {
@@ -80,6 +88,8 @@ final nonisolated class GridMetalSceneBuilder {
         staticRevision: staticRevision,
         atlasTextures: atlasTextures,
         clearColor: snapshot.appearance.defaultBackgroundColor.metalClearColor,
+        scrollRegion: frameScroll.region,
+        scrolledBy: frameScroll.scrolledBy,
       )
     }
   }
@@ -117,6 +127,17 @@ final nonisolated class GridMetalSceneBuilder {
       scale: scale,
       columns: boundingRect.columns,
     )
+    let cellHeight = snapshot.font.cellHeight
+    let scrollRegion = snapshot.scrollRows.map { rows in
+      let rect = CGRect(
+        x: 0,
+        y: CGFloat(rows.lowerBound) * cellHeight,
+        width: 0,
+        height: CGFloat(rows.count) * cellHeight,
+      )
+      .applying(snapshot.upsideDownTransform)
+      return rect.minY ..< rect.maxY
+    }
 
     if
       cacheContext == context,
@@ -130,6 +151,7 @@ final nonisolated class GridMetalSceneBuilder {
       glyphAtlas.usePages(scene.glyphs.pages)
     {
       renderStats.count(.staticScenesReused)
+      frameScroll = (scrollRegion, scrollRegion == nil ? nil : 0)
       appendCursorIfVisible(
         snapshot: snapshot,
         boundingRect: boundingRect,
@@ -139,6 +161,34 @@ final nonisolated class GridMetalSceneBuilder {
       )
       previousSceneCounts = .init(scene: scene)
       return scene
+    }
+
+    var scrolledRows: Int? = 0
+    if let scroll = updates.gridScrolls[gridID] {
+      if
+        let rectangle = scroll.rectangle,
+        let rows = snapshot.scrollRows,
+        rectangle.rows == rows,
+        rectangle.columns == 0 ..< snapshot.size.columnsCount,
+        abs(scroll.rowsCount) < rows.count
+      {
+        scrolledRows = scroll.rowsCount
+      } else {
+        scrolledRows = nil
+      }
+    }
+    if
+      scrollRegion == nil
+      || scrollRegion != ghostRegion
+      || cacheContext != context
+      || cachedStaticBounds != bounds
+      || updates.isAppearanceUpdated
+    {
+      scrolledRows = nil
+    }
+    if scrolledRows == nil {
+      releaseSlots(of: ghostRows)
+      ghostRows.removeAll()
     }
 
     var scene = GridMetalScene()
@@ -171,12 +221,14 @@ final nonisolated class GridMetalSceneBuilder {
       )
       .applying(snapshot.upsideDownTransform)
       .origin.y
+      let row = Int((rowOrigin.y / cellHeight).rounded())
+      let kind: GridMetalRowKind = snapshot.scrollRows?.contains(row) == true ? .scrolling : .fixed
 
       // Taken out once, so the slot is still in hand if the reuse check below
       // declines, rather than stranding it and allocating a fresh one.
       let carried = carriedRows.removeValue(forKey: rowDrawRun.id)
 
-      if let carried {
+      if var carried {
         let delta = rowOriginY - carried.originY
         // Cached glyph origins are snapped to whole device pixels, so the row
         // can only shift by a whole number of them and keep that snapping.
@@ -186,7 +238,8 @@ final nonisolated class GridMetalSceneBuilder {
           glyphAtlas.usePages(carried.glyphs.pages)
         {
           renderStats.count(.rowsReused)
-          setRowOffset(Float(delta), forSlot: carried.slot, in: &scene)
+          carried.y = rowOriginY
+          setRowOffset(Float(delta), kind: kind, forSlot: carried.slot, in: &scene)
           append(carried, to: &scene)
           cachedRows[rowDrawRun.id] = carried
           return
@@ -204,10 +257,30 @@ final nonisolated class GridMetalSceneBuilder {
         glyphAtlas: glyphAtlas,
         scale: scale,
       )
-      setRowOffset(0, forSlot: built.slot, in: &scene)
+      setRowOffset(0, kind: kind, forSlot: built.slot, in: &scene)
       append(built, to: &scene)
       cachedRows[rowDrawRun.id] = built
     }
+
+    if let scrolledRows, let scrollRegion {
+      appendGhostRows(
+        scrolledBy: CGFloat(scrolledRows) * cellHeight,
+        region: scrollRegion,
+        cellHeight: cellHeight,
+        glyphAtlas: glyphAtlas,
+        to: &scene,
+      )
+    }
+    ghostRegion = scrollRegion
+    frameScroll = (scrollRegion, scrolledRows.map { CGFloat($0) * cellHeight })
+
+    let cursorRow = snapshot.drawRuns.cursorDrawRun?.origin.row
+    setRowOffset(
+      0,
+      kind: cursorRow.flatMap { snapshot.scrollRows?.contains($0) } == true ? .scrolling : .fixed,
+      forSlot: GridMetalScene.cursorSlot,
+      in: &scene,
+    )
 
     cachedStaticScene = scene
     cachedStaticBounds = bounds
@@ -262,7 +335,7 @@ final nonisolated class GridMetalSceneBuilder {
     scale: CGFloat,
   )
   -> CachedRow {
-    var row = CachedRow(slot: slot, originY: rowOriginY)
+    var row = CachedRow(slot: slot, originY: rowOriginY, y: rowOriginY)
     row.glyphs.instances.reserveCapacity(rowDrawRun.drawRuns.reduce(0) { count, drawRun in
       count + (drawRun.glyphRuns?.reduce(0) { $0 + $1.glyphs.count } ?? 0)
     })
@@ -330,11 +403,55 @@ final nonisolated class GridMetalSceneBuilder {
     scene.glyphs.append(contentsOf: row.glyphs)
   }
 
-  private func setRowOffset(_ offset: Float, forSlot slot: Int, in scene: inout GridMetalScene) {
+  private func setRowOffset(
+    _ offset: Float,
+    kind: GridMetalRowKind,
+    forSlot slot: Int,
+    in scene: inout GridMetalScene,
+  ) {
     if scene.rowOffsets.count <= slot {
-      scene.rowOffsets.append(contentsOf: repeatElement(0, count: slot + 1 - scene.rowOffsets.count))
+      scene.rowOffsets.append(contentsOf: repeatElement(.zero, count: slot + 1 - scene.rowOffsets.count))
     }
-    scene.rowOffsets[slot] = offset
+    scene.rowOffsets[slot] = .init(offset, kind.rawValue)
+  }
+
+  /// Moves last frame's ghosts and the region's rows that just left it along
+  /// with the text, and keeps those that ended up within a region's height
+  /// past its edge.
+  private func appendGhostRows(
+    scrolledBy delta: CGFloat,
+    region: Range<CGFloat>,
+    cellHeight: CGFloat,
+    glyphAtlas: GridMetalGlyphAtlas,
+    to scene: inout GridMetalScene,
+  ) {
+    let tolerance = 0.5
+    var candidates = ghostRows
+    ghostRows.removeAll()
+    if delta != 0 {
+      for (id, row) in carriedRows
+        where row.y >= region.lowerBound - tolerance && row.y + cellHeight <= region.upperBound + tolerance
+      {
+        candidates.append(row)
+        carriedRows.removeValue(forKey: id)
+      }
+    }
+
+    let reach = region.upperBound - region.lowerBound
+    for var row in candidates {
+      row.y += delta
+      let isOutside = row.y + cellHeight <= region.lowerBound + tolerance
+        || row.y >= region.upperBound - tolerance
+      let isNear = row.y + cellHeight > region.lowerBound - reach
+        && row.y < region.upperBound + reach
+      guard isOutside, isNear, glyphAtlas.usePages(row.glyphs.pages) else {
+        freeSlots.append(row.slot)
+        continue
+      }
+      setRowOffset(Float(row.y - row.originY), kind: .ghost, forSlot: row.slot, in: &scene)
+      append(row, to: &scene)
+      ghostRows.append(row)
+    }
   }
 
   private func appendGlyphInstances(
@@ -437,13 +554,12 @@ final nonisolated class GridMetalSceneBuilder {
 
     let isHollow = !snapshot.isWindowKey && cursorDrawRun.isHollowWhenInactive
 
-    // Slot zero: the cursor belongs to no row and never needs re-basing.
     let cursorRects = isHollow
       ? cursorDrawRun.outlineRects(of: cursorRect, thickness: 1 / max(scale, 1))
       : [cursorRect]
     for rect in cursorRects {
       scene.cursorQuads.append(
-        quadInstance(rect: rect, color: cursorBackgroundColor.metal, rowSlot: 0),
+        quadInstance(rect: rect, color: cursorBackgroundColor.metal, rowSlot: GridMetalScene.cursorSlot),
       )
     }
 
@@ -469,7 +585,7 @@ final nonisolated class GridMetalSceneBuilder {
         cellWidth: snapshot.font.cellWidth,
         glyphAtlas: glyphAtlas,
         scale: scale,
-        rowSlot: 0,
+        rowSlot: GridMetalScene.cursorSlot,
         clipRect: cursorRect,
         to: &scene.cursorGlyphs,
       )

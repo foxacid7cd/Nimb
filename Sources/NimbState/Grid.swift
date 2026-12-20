@@ -19,6 +19,30 @@ public struct Grid: Sendable, Identifiable {
     case clearCursor
   }
 
+  /// How far a grid's rows moved over a frame, for renderers that animate it.
+  public struct ScrollUpdate: Sendable, Equatable {
+    /// The rectangle that moved, or nil once anything else moved or redrew
+    /// the rows, so the motion cannot be followed.
+    public var rectangle: IntegerRectangle?
+    /// Positive when the text moved up.
+    public var rowsCount: Int
+
+    public static let discontinuous = Self(rectangle: nil, rowsCount: 0)
+
+    public init(rectangle: IntegerRectangle?, rowsCount: Int) {
+      self.rectangle = rectangle
+      self.rowsCount = rowsCount
+    }
+
+    public mutating func formUnion(_ other: Self) {
+      if rectangle != nil, rectangle == other.rectangle {
+        rowsCount += other.rowsCount
+      } else {
+        self = .discontinuous
+      }
+    }
+  }
+
   public enum UpdateResult: Sendable {
     case dirtyRectangles([IntegerRectangle])
     case needsDisplay
@@ -463,6 +487,19 @@ public struct Grid: Sendable, Identifiable {
       )
     }
     return didRefresh
+  }
+}
+
+public extension [Grid.ID: Grid.ScrollUpdate] {
+  mutating func formUnion(_ other: Self) {
+    for (gridID, scroll) in other {
+      if var accumulator = self[gridID] {
+        accumulator.formUnion(scroll)
+        self[gridID] = accumulator
+      } else {
+        self[gridID] = scroll
+      }
+    }
   }
 }
 

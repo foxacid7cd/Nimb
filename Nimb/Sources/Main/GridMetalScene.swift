@@ -14,6 +14,20 @@ nonisolated struct GridPreparedMetalFrame: @unchecked Sendable {
   let staticRevision: UInt64
   let atlasTextures: [Int: MTLTexture]
   let clearColor: MTLClearColor
+  /// The rows that scroll, in the scene's coordinates. nil when none animate.
+  var scrollRegion: Range<CGFloat>? = nil
+  /// How far the text in the region moved up since the previous frame. nil
+  /// when it jumped in a way that cannot be animated.
+  var scrolledBy: CGFloat? = nil
+}
+
+/// How a row slot reacts to an animated scroll.
+nonisolated enum GridMetalRowKind: Float {
+  /// Margins such as a winbar, which stay put.
+  case fixed = 0
+  case scrolling = 1
+  /// A row that just scrolled out of the region, shown only mid-animation.
+  case ghost = 2
 }
 
 struct GridMetalQuadInstance {
@@ -69,10 +83,13 @@ nonisolated struct GridMetalGlyphs {
   }
 }
 
-struct GridMetalScene {
-  /// How far each row slot has moved since its instances were built. The shader
-  /// adds it, so scrolling a row costs one float. Slot zero is reserved.
-  var rowOffsets: [Float] = [0]
+nonisolated struct GridMetalScene {
+  static let cursorSlot = 1
+
+  /// How far each row slot has moved since its instances were built, and its
+  /// GridMetalRowKind. The shader adds the offset, so scrolling a row costs one
+  /// float. Slot zero is reserved, slot one is the cursor's.
+  var rowOffsets: [SIMD2<Float>] = [.zero, .zero]
   var backgroundQuads: [GridMetalQuadInstance] = []
   var decorationQuads: [GridMetalQuadInstance] = []
   var glyphs = GridMetalGlyphs()
