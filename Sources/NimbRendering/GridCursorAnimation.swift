@@ -35,9 +35,11 @@ public struct GridCursorAnimation: Sendable {
     }
   }
 
-  /// Seconds for the cursor, and for the end of its trail, to settle.
-  public static let leadingDuration = 0.04
-  public static let trailingDuration = 0.15
+  /// Seconds for the cursor, and for the end of its trail, to settle after a
+  /// long move. A short one, like typing, takes `shortDuration` for both.
+  public static let leadingDuration = 0.1
+  public static let trailingDuration = 0.2
+  public static let shortDuration = 0.04
   /// The same, once moves come in a quick stream, so it glides instead of stepping.
   public static let streamLeadingDuration = 0.1
   public static let streamTrailingDuration = 0.14
@@ -104,9 +106,10 @@ public struct GridCursorAnimation: Sendable {
     let reach = min(1, distance / (2 * max(rect.width, rect.height, 1)))
     // 0 for moves 100 ms or more apart, 1 for 40 ms or less, like key repeat or a fast scroll.
     let streaming = min(1, max(0, (0.1 - moveInterval) / 0.06))
-    let leadingDuration = Self.leadingDuration + (Self.streamLeadingDuration - Self.leadingDuration) * streaming
-    let reachDuration = Self.leadingDuration + (Self.trailingDuration - Self.leadingDuration) * reach
-    let trailingDuration = reachDuration + (Self.streamTrailingDuration - reachDuration) * streaming
+    let reachLeading = Self.shortDuration + (Self.leadingDuration - Self.shortDuration) * reach
+    let reachTrailing = Self.shortDuration + (Self.trailingDuration - Self.shortDuration) * reach
+    let leadingDuration = reachLeading + (Self.streamLeadingDuration - reachLeading) * streaming
+    let trailingDuration = reachTrailing + (Self.streamTrailingDuration - reachTrailing) * streaming
     for index in corners.indices {
       corners[index].frequency = 4 / leadingDuration
     }
