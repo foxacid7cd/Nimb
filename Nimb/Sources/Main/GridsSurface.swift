@@ -252,6 +252,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     var cursorAnimation = GridCursorAnimation()
     var cursorGridID: Grid.ID? = nil
     var isCursorAnimated = true
+    var cursorShader = CursorShader.glide
   }
 
   private struct DrawnCursor {
@@ -262,11 +263,13 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     let color: SIMD4<Float>
     /// Where its trail ends, and how thick the trail is, in the same points.
     let tail: SIMD2<Double>
-    let trailRadius: Double
+    let effectRadius: Double
     /// Mid-scroll, the offset it rides along with its text, and the scrolling
     /// rows it stays inside.
     let scrollOffset: CGFloat
     let scrollClip: CGRect?
+    let shader: CursorShader
+    let shaderTime: Float
   }
 
   private struct DrawnGrid {
@@ -319,6 +322,10 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   /// Off, the cursor jumps straight to where it goes.
   func setCursorAnimated(_ isAnimated: Bool) {
     state.withLock { $0.isCursorAnimated = isAnimated }
+  }
+
+  func setCursorShader(_ shader: CursorShader) {
+    state.withLock { $0.cursorShader = shader }
   }
 
   @MainActor
@@ -647,10 +654,11 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
           corners: corners,
           color: quad.color,
           tail: tail,
-          // As thick as the cursor is, across its narrower side, so it never sticks out.
-          trailRadius: min(rect.width, rect.height) / 2,
+          effectRadius: min(rect.width, rect.height) / 2,
           scrollOffset: scrollClip == nil ? 0 : grid.scrollOffset,
           scrollClip: scrollClip,
+          shader: state.cursorShader,
+          shaderTime: Float(now.truncatingRemainder(dividingBy: 4096)),
         )
       }
       return (grids, cursor, state.redrawReceivedAt)
@@ -868,14 +876,18 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     renderer: GridMetalRenderer,
     encoder: MTLRenderCommandEncoder,
   ) {
+    func drawablePoint(_ point: SIMD2<Double>) -> SIMD2<Float> {
+      .init(Float(point.x * scale), Float((Double(viewportSize.y) - point.y) * scale))
+    }
+    let corners = cursor.corners
     var shape = GridMetalCursorShape(
-      corners: cursor.corners.map { corner in
-        .init(Float(corner.x * scale), Float((Double(viewportSize.y) - corner.y) * scale))
-      },
+      corners: (drawablePoint(corners[0]), drawablePoint(corners[1]), drawablePoint(corners[2]), drawablePoint(corners[3])),
       color: cursor.color,
       textureSize: .init(Float(textureSize.width), Float(textureSize.height)),
-      tail: .init(Float(cursor.tail.x * scale), Float((Double(viewportSize.y) - cursor.tail.y) * scale)),
-      trailRadius: Float(cursor.trailRadius * scale),
+      tail: drawablePoint(cursor.tail),
+      effectRadius: Float(cursor.effectRadius * scale),
+      shader: cursor.shader,
+      time: cursor.shaderTime,
     )
     var clipScissor: MTLScissorRect? = nil
     if let scrollClip = cursor.scrollClip {

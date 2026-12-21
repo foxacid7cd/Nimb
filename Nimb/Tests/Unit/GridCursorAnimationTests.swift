@@ -128,6 +128,10 @@ struct GridCursorAnimationTests {
     #expect(corners[1].x > 2 && corners[1].x < 8)
   }
 
+  @Test func `cursor shaders keep their stored names`() {
+    #expect(CursorShader.allCases.map(\.rawValue) == ["glide", "warp", "comet", "blaze", "rainbow"])
+  }
+
   private func moving() -> GridCursorAnimation {
     var animation = GridCursorAnimation()
     animation.move(to: Self.start, at: 0, isAnimated: true)

@@ -6,6 +6,11 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Settings → Cursor shader** chooses the cursor's rounded trail: Glide, Warp,
+  Comet, Blaze or Rainbow. Comet adds a soft glow around the cursor and its trail.
+
 ## [0.3.0] - 2026-12-21
 
 ### Added

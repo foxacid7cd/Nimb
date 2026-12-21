@@ -73,6 +73,8 @@ public final class GridMetalRenderer: @unchecked Sendable {
   }
 
   constant float4 hiddenPosition = float4(2.0, 2.0, 0.0, 1.0);
+  constant float cursorTrailOpacity = 0.82;
+  constant float cometGlowReach = 4.0;
 
   vertex QuadOut quadVertex(
     uint vertexID [[vertex_id]],
@@ -163,23 +165,35 @@ public final class GridMetalRenderer: @unchecked Sendable {
     return glyphColor(in, atlasTexture, atlasSampler, isColor);
   }
 
-  // The animated cursor: the quadrilateral of its corners, in drawable pixels
-  // with y down, wound so the inside is left of every edge.
+  enum class CursorShader : uint {
+    glide = 0,
+    warp = 1,
+    comet = 2,
+    blaze = 3,
+    rainbow = 4,
+  };
+
+  // The animated cursor's corners, in drawable pixels, wound so the inside is left of each edge.
   struct CursorShape {
     float2 corners[4];
     float4 color;
     float2 textureSize;
     float2 tail;
-    float trailRadius;
+    float2 trailAxis;
+    float effectRadius;
+    float trailHalfWidth;
+    CursorShader shader;
+    float time;
   };
 
   struct CursorOut {
     float4 position [[position]];
+    float3 trailJoin [[flat]];
+    float trailHalfWidth [[flat]];
+    float trailVisibility [[flat]];
   };
 
-  // How much of the pixel at p the shape covers, from the distance to its
-  // nearest edge, so a slanted edge comes out antialiased.
-  static float cursorCoverage(float2 p, constant CursorShape &shape) {
+  static float cursorEdgeDistance(float2 p, constant CursorShape &shape) {
     float distance = INFINITY;
     for (uint i = 0; i < 4; i++) {
       float2 a = shape.corners[i];
@@ -189,32 +203,108 @@ public final class GridMetalRenderer: @unchecked Sendable {
         distance = min(distance, dot(p - a, float2(-edge.y, edge.x)) / edgeLength);
       }
     }
-    return saturate(distance + 0.5);
+    return distance;
   }
 
-  // The cursor, and behind it a trail of even thickness from its centre back
-  // to the tail, opaque for the first quarter, then fading out.
-  static float cursorOpacity(float2 p, constant CursorShape &shape) {
-    float2 center = (shape.corners[0] + shape.corners[1] + shape.corners[2] + shape.corners[3]) * 0.25;
-    float2 axis = center - shape.tail;
-    float axisLengthSquared = dot(axis, axis);
-    float trail = 0.0;
-    if (axisLengthSquared > 0.25 && shape.trailRadius > 0.0) {
-      float along = saturate(dot(p - shape.tail, axis) / axisLengthSquared);
-      float distance = length(p - shape.tail - axis * along);
-      trail = saturate(shape.trailRadius - distance + 0.5) * saturate(along / 0.75);
+  static float cometHeadDistance(float2 p, constant CursorShape &shape) {
+    float2 center = shape.tail + shape.trailAxis;
+    float2 halfSize = float2(0.0);
+    for (uint i = 0; i < 4; i++) {
+      halfSize = max(halfSize, abs(shape.corners[i] - center));
     }
-    return max(cursorCoverage(p, shape), trail);
+    float rounding = 0.35 * min(halfSize.x, halfSize.y);
+    float2 scale = 1.0 - rounding / max(halfSize, 0.001);
+    float squaredDistance = INFINITY;
+    for (uint i = 0; i < 4; i++) {
+      float2 a = (shape.corners[i] - center) * scale;
+      float2 edge = (shape.corners[(i + 1) % 4] - shape.corners[i]) * scale;
+      float edgeLengthSquared = dot(edge, edge);
+      if (edgeLengthSquared > 0.000001) {
+        float2 offset = p - center - a;
+        float along = saturate(dot(offset, edge) / edgeLengthSquared);
+        offset -= edge * along;
+        squaredDistance = min(squaredDistance, dot(offset, offset));
+      }
+    }
+    return sqrt(squaredDistance) - rounding;
+  }
+
+  static float3 hueColor(float hue) {
+    float3 channels = abs(fract(float3(hue) + float3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+    return clamp(channels - 1.0, 0.0, 1.0);
+  }
+
+  static float cometGlow(float distance, float radius) {
+    float outside = max(distance, 0.0) / radius;
+    return 0.55 * exp(-(outside * outside) / 5.0) * (1.0 - smoothstep(3.0, cometGlowReach, outside));
+  }
+
+  static float3 cursorRearFace(constant CursorShape &shape, float2 direction) {
+    float2 center = shape.tail + shape.trailAxis;
+    float rearDepth = INFINITY;
+    float2 rearNormal = direction;
+    for (uint i = 0; i < 4; i++) {
+      float2 a = shape.corners[i];
+      float2 edge = shape.corners[(i + 1) % 4] - a;
+      float2 normal = float2(-edge.y, edge.x);
+      float alignment = dot(direction, normal);
+      if (alignment > 0.0001) {
+        float depth = dot(center - a, normal) / alignment;
+        if (depth < rearDepth) {
+          rearDepth = depth;
+          rearNormal = normalize(normal);
+        }
+      }
+    }
+    return float3(rearNormal, rearDepth);
   }
 
   vertex CursorOut cursorVertex(
     uint vertexID [[vertex_id]],
     constant CursorShape &shape [[buffer(0)]]
   ) {
-    float2 minimum = min(min(min(shape.corners[0], shape.corners[1]), min(shape.corners[2], shape.corners[3])), shape.tail - shape.trailRadius) - 1.0;
-    float2 maximum = max(max(max(shape.corners[0], shape.corners[1]), max(shape.corners[2], shape.corners[3])), shape.tail + shape.trailRadius) + 1.0;
-    float2 point = mix(minimum, maximum, quadCorners[vertexID]);
+    float axisLength = length(shape.trailAxis);
+    float2 direction = axisLength > 0.0 ? shape.trailAxis / axisLength : float2(1.0, 0.0);
+    float2x2 basis = float2x2(direction, float2(-direction.y, direction.x));
+    float2x2 inverseBasis = transpose(basis);
+    float2 origin = shape.corners[0];
+    float2 minimum = float2(0.0);
+    float2 maximum = float2(0.0);
+    for (uint i = 1; i < 4; i++) {
+      float2 corner = inverseBasis * (shape.corners[i] - origin);
+      minimum = min(minimum, corner);
+      maximum = max(maximum, corner);
+    }
+    float trailHalfWidth = shape.trailHalfWidth;
+    float trailVisibility = 0.0;
+    float3 trailJoin = float3(0.0);
+    bool comet = shape.shader == CursorShader::comet;
+    if (trailHalfWidth > 0.0) {
+      float3 rearFace = cursorRearFace(shape, direction);
+      float visibleLength = max(0.0, axisLength - rearFace.z);
+      float minimumLength = comet ? max(1.0, trailHalfWidth * 0.45) : max(0.5, trailHalfWidth * 0.4);
+      float fadeLength = comet
+        ? max(3.0, max(shape.effectRadius * 2.0, trailHalfWidth))
+        : max(1.0, trailHalfWidth * 0.75);
+      float motion = saturate((visibleLength - minimumLength) / fadeLength);
+      trailVisibility = motion * motion * motion * (motion * (motion * 6.0 - 15.0) + 10.0);
+      float exposedHalfWidth = comet ? min(trailHalfWidth, visibleLength) : trailHalfWidth;
+      float tipHalfWidth = min(shape.effectRadius, exposedHalfWidth);
+      trailHalfWidth = mix(tipHalfWidth, exposedHalfWidth, trailVisibility);
+      trailJoin = float3(rearFace.xy, visibleLength * dot(direction, rearFace.xy));
+    }
+    if (trailVisibility > 0.0) {
+      float2 tail = inverseBasis * (shape.tail - origin);
+      minimum = min(minimum, tail - trailHalfWidth);
+      maximum = max(maximum, tail + float2(axisLength, 0.0) + trailHalfWidth);
+    }
+    float glow = comet && trailVisibility > 0.0 ? shape.effectRadius * cometGlowReach : 0.0;
+    float padding = 1.0 + glow;
+    float2 point = origin + basis * mix(minimum - padding, maximum + padding, quadCorners[vertexID]);
     CursorOut out;
+    out.trailJoin = trailJoin;
+    out.trailHalfWidth = trailHalfWidth;
+    out.trailVisibility = trailVisibility;
     out.position = float4(
       point.x / shape.textureSize.x * 2.0 - 1.0,
       1.0 - point.y / shape.textureSize.y * 2.0,
@@ -224,11 +314,77 @@ public final class GridMetalRenderer: @unchecked Sendable {
     return out;
   }
 
+  static float4 cursorEffect(CursorOut in, constant CursorShape &shape) {
+    float2 p = in.position.xy;
+    float edgeDistance = cursorEdgeDistance(p, shape);
+    float cursorAlpha = saturate(edgeDistance + 0.5) * shape.color.a;
+    if (cursorAlpha >= 1.0 || in.trailVisibility <= 0.0) {
+      return float4(shape.color.rgb * cursorAlpha, cursorAlpha);
+    }
+
+    float2 axis = shape.trailAxis;
+    float lengthSquared = dot(axis, axis);
+    float2 offset = p - shape.tail;
+    float along = saturate(dot(offset, axis) / lengthSquared);
+    float radius = shape.effectRadius;
+    float distance = length(offset - axis * along);
+    float trailDistance = distance - in.trailHalfWidth;
+    float body = saturate(0.5 - trailDistance);
+    float joinDistance = dot(offset, in.trailJoin.xy) - in.trailJoin.z;
+    float join = 1.0 - smoothstep(-0.5, max(0.5, radius * 0.5), joinDistance);
+    float trailAlpha = body * (0.35 + 0.65 * smoothstep(0.0, 0.75, along));
+    float3 trailColor = shape.color.rgb;
+    float headGlow = 0.0;
+    float trailGlow = 0.0;
+    if (shape.shader == CursorShader::warp) {
+      float fade = 0.35 + 0.65 * smoothstep(0.0, 0.25, along);
+      trailAlpha = body * fade;
+    } else if (shape.shader == CursorShader::comet) {
+      float fade = 0.25 + 0.75 * smoothstep(0.0, 0.85, along);
+      float core = 1.0 - smoothstep(-0.4 * radius, 0.5, trailDistance);
+      float headRadius = radius * 0.84;
+      float trailGlowRadius = mix(radius, headRadius, smoothstep(0.55, 1.0, along));
+      float glowJoin = 1.0 - smoothstep(0.0, max(1.0, radius), joinDistance);
+      trailAlpha = 0.5 * core * fade;
+      trailGlow = 0.75 * cometGlow(trailDistance, trailGlowRadius) * fade * glowJoin;
+      trailColor = mix(shape.color.rgb, float3(1.0), 0.25 * core);
+      if (edgeDistance > -headRadius * cometGlowReach) {
+        float headDistance = edgeDistance < 0.0 ? cometHeadDistance(p, shape) : 0.0;
+        headGlow = cometGlow(headDistance, headRadius);
+      }
+    } else if (shape.shader == CursorShader::blaze) {
+      float fade = 0.35 + 0.65 * smoothstep(0.0, 0.75, along);
+      float edge = min(radius * 0.3, 3.0);
+      float inner = saturate(0.5 - trailDistance - edge) * fade;
+      trailColor = mix(shape.color.rgb * 0.6, shape.color.rgb, saturate(inner / max(trailAlpha, 0.001)));
+    } else if (shape.shader == CursorShader::rainbow) {
+      float fade = 0.3 + 0.7 * smoothstep(0.0, 0.35, along);
+      float radial = distance / max(radius, 1.0);
+      float hue = fract(along * 1.3 + shape.time * 0.35 + sin(radial * 5.0 - shape.time * 2.0) * 0.06);
+      float pulse = 0.5 + 0.5 * sin(shape.time * 3.0 + along * 8.0);
+      trailColor = mix(hueColor(hue), float3(1.0), 0.15 * (1.0 - saturate(radial)) * pulse);
+      trailAlpha = body * fade * (0.82 + 0.18 * pulse);
+    }
+
+    float opacity = in.trailVisibility * shape.color.a * cursorTrailOpacity;
+    trailAlpha = (trailAlpha * join + trailGlow) * opacity;
+    if (shape.shader == CursorShader::glide) {
+      float alpha = max(cursorAlpha, trailAlpha);
+      return float4(shape.color.rgb * alpha, alpha);
+    }
+    float visibleTrailAlpha = trailAlpha * (1.0 - cursorAlpha);
+    float visibleHeadGlow = max(headGlow * opacity - trailAlpha, 0.0) * (1.0 - cursorAlpha);
+    return float4(
+      shape.color.rgb * (cursorAlpha + visibleHeadGlow) + trailColor * visibleTrailAlpha,
+      cursorAlpha + visibleTrailAlpha + visibleHeadGlow
+    );
+  }
+
   fragment float4 cursorFragment(
     CursorOut in [[stage_in]],
     constant CursorShape &shape [[buffer(0)]]
   ) {
-    return float4(shape.color.rgb, shape.color.a * cursorOpacity(in.position.xy, shape));
+    return cursorEffect(in, shape);
   }
 
   // The text under the cursor, in its swapped colour, only where the shape is.
@@ -239,7 +395,7 @@ public final class GridMetalRenderer: @unchecked Sendable {
     constant uint &isColor [[buffer(0)]],
     constant CursorShape &shape [[buffer(1)]]
   ) {
-    return glyphColor(in, atlasTexture, atlasSampler, isColor) * cursorCoverage(in.position.xy, shape);
+    return glyphColor(in, atlasTexture, atlasSampler, isColor) * saturate(cursorEdgeDistance(in.position.xy, shape) + 0.5);
   }
   """#
 
@@ -329,6 +485,7 @@ public final class GridMetalRenderer: @unchecked Sendable {
         device: device,
         vertexFunction: cursorVertex,
         fragmentFunction: cursorFragment,
+        premultiplied: true,
       )
       cursorGlyphPipelineState = try Self.makePipelineState(
         device: device,

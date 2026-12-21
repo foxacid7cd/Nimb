@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 
+import NimbRendering
 import NimbState
 import SwiftUI
 
@@ -43,11 +44,17 @@ struct SettingsGeneralView: View {
         }
         Toggle("Smooth scrolling", isOn: $model.isSmoothScrollingEnabled)
         Toggle("Animated cursor", isOn: $model.isCursorAnimationEnabled)
+        Picker("Cursor shader", selection: $model.cursorShader) {
+          ForEach(CursorShader.allCases, id: \.self) { shader in
+            Text(shader.title)
+          }
+        }
+        .disabled(!model.isCursorAnimationEnabled)
       } header: {
         Text("Editor")
       } footer: {
         footnote(
-          "The font sets 'guifont' for this session; set it in your config to keep it. An Option key acting as Meta sends <M-…> chords instead of the characters it types on your layout. On another layout, keys in Normal, Visual and Operator-pending mode act as on your English one through 'langmap', unless your config sets its own; typed text and the command line stay as typed. Ctrl, Command and Meta chords always use the English layout. At a scroll speed of 1×, text follows your fingers on the trackpad. The cursor glides only while Reduce motion is off in Accessibility settings.",
+          "The font sets 'guifont' for this session; set it in your config to keep it. An Option key acting as Meta sends <M-…> chords instead of the characters it types on your layout. On another layout, keys in Normal, Visual and Operator-pending mode act as on your English one through 'langmap', unless your config sets its own; typed text and the command line stay as typed. Ctrl, Command and Meta chords always use the English layout. At a scroll speed of 1×, text follows your fingers on the trackpad. Glide fades the cursor's whole trail, Warp makes it a solid smear, Comet adds a glow around the cursor and its trail, Blaze outlines it and Rainbow colours it. The cursor glides only while Reduce motion is off in Accessibility settings.",
         )
       }
 
@@ -216,6 +223,18 @@ private extension SettingsModel {
         }
       },
     )
+  }
+}
+
+private extension CursorShader {
+  var title: String {
+    switch self {
+    case .glide: "Glide"
+    case .warp: "Warp"
+    case .comet: "Comet"
+    case .blaze: "Blaze"
+    case .rainbow: "Rainbow"
+    }
   }
 }
 

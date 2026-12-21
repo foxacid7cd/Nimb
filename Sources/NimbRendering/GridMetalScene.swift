@@ -112,31 +112,58 @@ public struct GridMetalCursor {
 
 /// The shader's CursorShape.
 public struct GridMetalCursorShape {
-  public var corners: (SIMD2<Float>, SIMD2<Float>, SIMD2<Float>, SIMD2<Float>)
-  public var color: SIMD4<Float>
-  public var textureSize: SIMD2<Float>
-  public var tail: SIMD2<Float>
-  public var trailRadius: Float
+  public typealias Corners = (SIMD2<Float>, SIMD2<Float>, SIMD2<Float>, SIMD2<Float>)
 
-  /// From corners in drawable pixels, in any order: it covers their convex
-  /// hull. Behind it, a trail `trailRadius` pixels thick runs back to `tail`,
-  /// fading out on the way.
+  public let corners: Corners
+  public let color: SIMD4<Float>
+  public let textureSize: SIMD2<Float>
+  public let tail: SIMD2<Float>
+  public let trailAxis: SIMD2<Float>
+  public let effectRadius: Float
+  public let trailHalfWidth: Float
+  public let shader: UInt32
+  public let time: Float
+
+  /// Corners in drawable pixels. The trail spans the cursor's silhouette across its path.
   public init(
-    corners: [SIMD2<Float>],
+    corners: Corners,
     color: SIMD4<Float>,
     textureSize: SIMD2<Float>,
     tail: SIMD2<Float>? = nil,
-    trailRadius: Float = 0,
+    effectRadius: Float = 0,
+    shader: CursorShader = .glide,
+    time: Float = 0,
   ) {
-    var hull = Self.convexHull(of: corners)
+    var hull = Self.convexHull(of: [corners.0, corners.1, corners.2, corners.3])
+    let center = hull.reduce(.zero, +) / Float(max(hull.count, 1))
+    let tail = tail ?? center
+    let axis = center - tail
+    let axisLengthSquared = (axis * axis).sum()
+    if effectRadius > 0, axisLengthSquared > 0.0001 {
+      let normal = SIMD2(-axis.y, axis.x) / axisLengthSquared.squareRoot()
+      var minimum: Float = 0
+      var maximum: Float = 0
+      for corner in hull {
+        let across = ((corner - center) * normal).sum()
+        minimum = min(minimum, across)
+        maximum = max(maximum, across)
+      }
+      trailHalfWidth = (maximum - minimum) / 2
+      trailAxis = trailHalfWidth > 0 ? axis : .zero
+    } else {
+      trailHalfWidth = 0
+      trailAxis = .zero
+    }
     while hull.count < 4 {
       hull.append(hull.last ?? .zero)
     }
     self.corners = (hull[0], hull[1], hull[2], hull[3])
     self.color = color
     self.textureSize = textureSize
-    self.tail = tail ?? corners.reduce(.zero, +) / Float(max(corners.count, 1))
-    self.trailRadius = trailRadius
+    self.tail = tail
+    self.effectRadius = effectRadius
+    self.shader = shader.effectID
+    self.time = time
   }
 
   /// Andrew's monotone chain, wound so the shoelace area is positive.

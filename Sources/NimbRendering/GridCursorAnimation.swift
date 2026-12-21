@@ -3,6 +3,25 @@
 import CoreGraphics
 import QuartzCore
 
+public enum CursorShader: String, CaseIterable, Sendable {
+  case glide
+  case warp
+  case comet
+  case blaze
+  case rainbow
+
+  /// Matches the Metal CursorShader.
+  var effectID: UInt32 {
+    switch self {
+    case .glide: 0
+    case .warp: 1
+    case .comet: 2
+    case .blaze: 3
+    case .rainbow: 4
+    }
+  }
+}
+
 /// Eases the cursor to where Neovim put it on critically damped springs: its
 /// four corners quickly, so it flies as a whole and changes shape smoothly,
 /// and a tail point slowly, so a trail stretches behind it and catches up.

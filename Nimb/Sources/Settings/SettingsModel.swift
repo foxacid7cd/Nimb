@@ -2,6 +2,7 @@
 
 import AppKit
 import NimbNeovim
+import NimbRendering
 import NimbState
 import Observation
 
@@ -48,6 +49,12 @@ final class SettingsModel {
   var isCursorAnimationEnabled = UserDefaults.standard.isCursorAnimationEnabled {
     didSet {
       UserDefaults.standard.isCursorAnimationEnabled = isCursorAnimationEnabled
+    }
+  }
+
+  var cursorShader = UserDefaults.standard.cursorShader {
+    didSet {
+      UserDefaults.standard.cursorShader = cursorShader
     }
   }
 

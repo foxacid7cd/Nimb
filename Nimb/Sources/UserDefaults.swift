@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 import AppKit
+import NimbRendering
 import NimbState
 
 /// Which Option keys type Meta chords instead of the layout's characters, so
@@ -101,6 +102,15 @@ extension UserDefaults {
     }
     set {
       set(newValue, forKey: "cursorAnimation")
+    }
+  }
+
+  var cursorShader: CursorShader {
+    get {
+      string(forKey: "cursorShader").flatMap(CursorShader.init(rawValue:)) ?? .glide
+    }
+    set {
+      set(newValue.rawValue, forKey: "cursorShader")
     }
   }
 

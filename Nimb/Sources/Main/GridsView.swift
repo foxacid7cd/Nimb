@@ -519,6 +519,7 @@ public class GridsView: NSView, Rendering {
     surfaceView.surfaceLayer.setCursorAnimated(
       UserDefaults.standard.isCursorAnimationEnabled && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
     )
+    surfaceView.surfaceLayer.setCursorShader(UserDefaults.standard.cursorShader)
     renderChildren(arrangedGridViews.values.lazy.map(\.self))
     surfaceView.surfaceLayer.flush()
 
