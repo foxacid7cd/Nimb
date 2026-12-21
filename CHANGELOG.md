@@ -6,6 +6,23 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-21
+
+### Added
+
+- The cursor glides to where it moves, with a trail that fades behind it.
+  **Settings → Animated cursor** turns it off, and so does Reduce motion.
+
+### Changed
+
+- The title bar shows the current buffer; clicking it lists every buffer in a
+  popover to filter by typing, switch to, or close one at a time.
+
+### Fixed
+
+- A cursor that moves mid-blink shows at once instead of staying hidden.
+- The title bar names the current buffer in `:help` and other unlisted buffers.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added
@@ -44,7 +61,8 @@ Neovim 0.13.0.
   waits for closed files as `$EDITOR`.
 - `:NimbSettings`, `:NimbNewWindow` and `:checkhealth nimb-gui`.
 
-[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/foxacid7cd/Nimb/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/foxacid7cd/Nimb/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/foxacid7cd/Nimb/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/foxacid7cd/Nimb/releases/tag/v0.1.0
