@@ -35,11 +35,13 @@ public struct GridCursorAnimation: Sendable {
     }
   }
 
-  /// Seconds for the cursor, and for the end of its trail, to settle after a
-  /// long move. A short one, like typing, takes `shortDuration` for both.
+  /// Seconds for the cursor, and for the end of its trail, to settle: after a
+  /// short move, after a long one, and after a step of one cell as in typing.
+  public static let shortLeadingDuration = 0.07
   public static let leadingDuration = 0.1
-  public static let trailingDuration = 0.2
-  public static let shortDuration = 0.04
+  public static let shortTrailingDuration = 0.15
+  public static let trailingDuration = 0.22
+  public static let typingDuration = 0.04
   /// The same, once moves come in a quick stream, so it glides instead of stepping.
   public static let streamLeadingDuration = 0.1
   public static let streamTrailingDuration = 0.14
@@ -87,6 +89,9 @@ public struct GridCursorAnimation: Sendable {
     guard rect != target else {
       return
     }
+    // Catches up toward the old target first: at rest no frames come, and the
+    // time since the last one would otherwise go to the new target at once.
+    advance(to: now)
     let previousTarget = target
     target = rect
     moveInterval += (min(now - lastMoveTime, 1) - moveInterval) / 2
@@ -99,15 +104,19 @@ public struct GridCursorAnimation: Sendable {
       return
     }
 
-    advance(to: now)
     let travel = targetCenter - corners.map(\.position).reduce(.zero, +) / 4
     let distance = (travel * travel).sum().squareRoot()
-    // Short of two cursor heights, the trail shortens too, so typing stays crisp.
+    // Short of two cursor heights, it moves quicker, and a step of one cell is all but instant.
     let reach = min(1, distance / (2 * max(rect.width, rect.height, 1)))
     // 0 for moves 100 ms or more apart, 1 for 40 ms or less, like key repeat or a fast scroll.
     let streaming = min(1, max(0, (0.1 - moveInterval) / 0.06))
-    let reachLeading = Self.shortDuration + (Self.leadingDuration - Self.shortDuration) * reach
-    let reachTrailing = Self.shortDuration + (Self.trailingDuration - Self.shortDuration) * reach
+    let isTyping = abs(travel.y) < 0.5 && abs(travel.x) <= rect.height * 0.75
+    let reachLeading = isTyping
+      ? Self.typingDuration
+      : Self.shortLeadingDuration + (Self.leadingDuration - Self.shortLeadingDuration) * reach
+    let reachTrailing = isTyping
+      ? Self.typingDuration
+      : Self.shortTrailingDuration + (Self.trailingDuration - Self.shortTrailingDuration) * reach
     let leadingDuration = reachLeading + (Self.streamLeadingDuration - reachLeading) * streaming
     let trailingDuration = reachTrailing + (Self.streamTrailingDuration - reachTrailing) * streaming
     for index in corners.indices {

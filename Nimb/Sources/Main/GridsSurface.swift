@@ -647,8 +647,8 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
           corners: corners,
           color: quad.color,
           tail: tail,
-          // As wide as a block, for a bar too; no thicker than an underline.
-          trailRadius: min(rect.height, max(rect.width, rect.height / 2)) / 2,
+          // Over half a line high, for a bar too; no thicker than an underline.
+          trailRadius: max(min(rect.width, rect.height), rect.height * 0.6) / 2,
           scrollOffset: scrollClip == nil ? 0 : grid.scrollOffset,
           scrollClip: scrollClip,
         )

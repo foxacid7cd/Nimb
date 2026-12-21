@@ -38,6 +38,16 @@ struct GridCursorAnimationTests {
     #expect(animation.tail.y == 8)
   }
 
+  @Test func `a move after a long rest still animates`() {
+    var animation = moving()
+    #expect(animation.corners(at: 2) == Self.corners(of: Self.end))
+    // No frames between 2 and 10, as while the cursor sits still.
+    animation.move(to: Self.start, at: 10, isAnimated: true)
+    #expect(animation.corners(at: 10) == Self.corners(of: Self.end))
+    let midway = animation.corners(at: 10.03)
+    #expect(midway[0].x > Self.start.minX && midway[0].x < Self.end.minX)
+  }
+
   @Test func `it settles exactly on the target`() {
     var animation = moving()
     #expect(animation.corners(at: 2) == Self.corners(of: Self.end))
