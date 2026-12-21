@@ -6,6 +6,13 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Settings → Ligatures** turns off a font's ligatures, such as `->` or `!=`
+  drawn as one glyph.
+- Ligatures now cross highlight boundaries: adjacent text in one font is shaped
+  together even when its colours differ.
+
 ## [0.4.0] - 2026-12-21
 
 ### Added

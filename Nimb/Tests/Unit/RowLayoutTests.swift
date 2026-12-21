@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 
+import AppKit
 import NimbState
 import XCTest
 
@@ -52,6 +53,88 @@ final class RowLayoutTests: XCTestCase {
       }
     }
     XCTAssertEqual(summary(updated), summary(fresh))
+  }
+
+  @MainActor
+  func testTurningLigaturesOffDrawsSeparateGlyphs() throws {
+    let font = try Font(XCTUnwrap(NSFont(name: "Baskerville", size: 16)))
+    XCTAssertTrue(font.isLigaturesEnabled)
+    let text = "fi ffl office"
+    let appearance = Appearance()
+    func glyphCount(_ font: Font) -> Int {
+      let row = RowDrawRun(
+        row: 0,
+        layout: RowLayout(rowCells: cells(text, highlightIDs: nil)[...]),
+        font: font,
+        appearance: appearance,
+        old: nil,
+      )
+      return row.drawRuns.reduce(0) { count, drawRun in
+        count + (drawRun.glyphRuns?.reduce(0) { $0 + $1.glyphs.count } ?? 0)
+      }
+    }
+
+    let withLigatures = glyphCount(font)
+    let withoutLigatures = glyphCount(font.withLigaturesEnabled(false))
+    XCTAssertLessThan(withLigatures, withoutLigatures)
+    XCTAssertEqual(withoutLigatures, text.filter { !$0.isWhitespace }.count)
+    XCTAssertEqual(glyphCount(font.withLigaturesEnabled(false)), withoutLigatures)
+    XCTAssertEqual(glyphCount(font.withLigaturesEnabled(true)), withLigatures)
+  }
+
+  @MainActor
+  func testLigatureCrossesHighlightBoundary() throws {
+    let font = try Font(XCTUnwrap(NSFont(name: "Baskerville", size: 16)))
+    let layout = RowLayout(rowCells: cells("fi", highlightIDs: [0, 1])[...])
+    func glyphCounts(_ font: Font) -> [Int] {
+      let row = RowDrawRun(row: 0, layout: layout, font: font, appearance: Appearance(), old: nil)
+      return row.drawRuns.map { drawRun in
+        drawRun.glyphRuns?.reduce(0) { $0 + $1.glyphs.count } ?? 0
+      }
+    }
+    XCTAssertEqual(glyphCounts(font), [1, 0])
+    XCTAssertEqual(glyphCounts(font.withLigaturesEnabled(false)), [1, 1])
+  }
+
+  @MainActor
+  func testReuseDoesNotKeepAGlyphShapedWithARemovedNeighbour() throws {
+    let font = try Font(XCTUnwrap(NSFont(name: "Baskerville", size: 16)))
+    let appearance = Appearance()
+    let joined = RowDrawRun(
+      row: 0,
+      layout: RowLayout(rowCells: cells("fi", highlightIDs: [0, 1])[...]),
+      font: font,
+      appearance: appearance,
+      old: nil,
+    )
+    let layout = RowLayout(rowCells: cells("f", highlightIDs: [0])[...])
+    let reused = RowDrawRun(row: 0, layout: layout, font: font, appearance: appearance, old: joined)
+    let fresh = RowDrawRun(row: 0, layout: layout, font: font, appearance: appearance, old: nil)
+    func glyphs(_ row: RowDrawRun) -> [CGGlyph] {
+      row.drawRuns.flatMap { $0.glyphRuns?.flatMap(\.glyphs) ?? [] }
+    }
+    XCTAssertEqual(glyphs(reused), glyphs(fresh))
+  }
+
+  @MainActor
+  func testCrossBoundaryShapingKeepsGlyphsInPlaceWithinTheirPart() throws {
+    let font = try Font(XCTUnwrap(NSFont(name: "Baskerville", size: 16)))
+    let text = "log(day)"
+    func positions(_ highlightIDs: [Int]) -> [CGPoint] {
+      let layout = RowLayout(rowCells: cells(text, highlightIDs: highlightIDs)[...])
+      let row = RowDrawRun(row: 0, layout: layout, font: font, appearance: Appearance(), old: nil)
+      return row.drawRuns.flatMap { drawRun in
+        (drawRun.glyphRuns ?? []).flatMap { glyphRun in
+          glyphRun.positions.map {
+            CGPoint(x: $0.x + CGFloat(drawRun.originColumn) * font.cellWidth, y: $0.y)
+          }
+        }
+      }
+    }
+    XCTAssertEqual(
+      positions(Array(repeating: 0, count: text.count)),
+      positions([0, 0, 0, 1, 1, 1, 1, 1]),
+    )
   }
 
   private func cells(_ text: String, highlightIDs: [Int]?) -> [Cell] {

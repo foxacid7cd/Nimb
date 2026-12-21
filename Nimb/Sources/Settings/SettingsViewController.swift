@@ -8,8 +8,8 @@ public final class SettingsViewController: NSTabViewController, Rendering {
 
   private let model: SettingsModel
 
-  init(store: Store) {
-    model = .init(store: store)
+  init(store: Store, setLigaturesEnabled: @escaping (Bool) -> Void) {
+    model = .init(store: store, setLigaturesEnabled: setLigaturesEnabled)
     super.init(nibName: nil, bundle: nil)
 
     tabStyle = .toolbar

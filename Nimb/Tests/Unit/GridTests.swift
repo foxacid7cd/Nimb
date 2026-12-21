@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 
+import AppKit
 import NimbCore
 import NimbState
 import XCTest
@@ -82,6 +83,34 @@ final class GridTests: XCTestCase {
     )
 
     XCTAssertTrue(dirtyRectangles.isEmpty)
+  }
+
+  func testPartialRedrawIncludesBothPartsOfLigature() throws {
+    let font = try Font(XCTUnwrap(NSFont(name: "Baskerville", size: 16)))
+    let appearance = Appearance()
+    var grid = Grid(id: Grid.OuterID, size: .init(columnsCount: 4, rowsCount: 1), font: font, appearance: appearance)
+    let f = Cell(character: "f", isDoubleWidth: false, highlightID: 0)
+    let i = Cell(character: "i", isDoubleWidth: false, highlightID: 1)
+    _ = grid.applyLineUpdate(originColumn: 0, cells: [f], row: 0, font: font, appearance: appearance)
+
+    let joined = grid.applyLineUpdate(originColumn: 1, cells: [i], row: 0, font: font, appearance: appearance)
+    XCTAssertEqual(joined.columns, 0 ..< 2)
+
+    let visible = grid.drawRuns.visibleRowDrawRuns(
+      boundingRect: .init(origin: .init(column: 1, row: 0), size: .init(columnsCount: 1, rowsCount: 1)),
+      font: font,
+      upsideDownTransform: .identity,
+    )
+    XCTAssertEqual(visible.first?.drawRuns.map(\.drawRun.originColumn), [0, 1])
+
+    let split = grid.applyLineUpdate(
+      originColumn: 1,
+      cells: [.whitespace],
+      row: 0,
+      font: font,
+      appearance: appearance,
+    )
+    XCTAssertEqual(split.columns, 0 ..< 2)
   }
 
   func testHighlightRefreshOnlyRebuildsRowsUsingIt() {

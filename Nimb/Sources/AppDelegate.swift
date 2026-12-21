@@ -181,7 +181,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     let session = EditorSession(
       initialState: State(
         debug: UserDefaults.standard.debug,
-        font: font,
+        font: font.withLigaturesEnabled(UserDefaults.standard.isLigaturesEnabled),
         isApplicationActive: NSApplication.shared.isActive,
       ),
       placement: placement ?? .following(activeSession?.windowController),
@@ -205,7 +205,9 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
   private func showSettings(session: EditorSession, tab: String? = nil) {
     if settingsWindowController == nil || settingsSession !== session {
       settingsWindowController?.close()
-      settingsWindowController = .init(store: session.store)
+      settingsWindowController = .init(store: session.store) { [weak self] isEnabled in
+        self?.sessions.forEach { $0.store.dispatch(Actions.SetLigaturesEnabled(value: isEnabled)) }
+      }
       settingsSession = session
       if let renderContext = session.renderContext {
         settingsWindowController!.update(renderContext: renderContext)

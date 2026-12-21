@@ -105,6 +105,15 @@ extension UserDefaults {
     }
   }
 
+  var isLigaturesEnabled: Bool {
+    get {
+      object(forKey: "ligatures") as? Bool ?? true
+    }
+    set {
+      set(newValue, forKey: "ligatures")
+    }
+  }
+
   var cursorShader: CursorShader {
     get {
       string(forKey: "cursorShader").flatMap(CursorShader.init(rawValue:)) ?? .glide

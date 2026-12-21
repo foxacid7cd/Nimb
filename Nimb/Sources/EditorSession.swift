@@ -237,6 +237,7 @@ final class EditorSession: Rendering {
     } else {
       font = font.withLineSpace(state.font.lineSpace)
     }
+    font = font.withLigaturesEnabled(UserDefaults.standard.isLigaturesEnabled)
     if font != state.font {
       store.dispatch(Actions.SetFont(value: font))
     }

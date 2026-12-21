@@ -8,6 +8,8 @@ public struct Font: Sendable, Hashable {
   /// 'linespace': points added to every cell's height, centred around the text.
   public private(set) var lineSpace: Double = 0
 
+  public private(set) var isLigaturesEnabled = true
+
   private var wrapped: FontBridge.WrappedFont
 
   public var id: Int {
@@ -37,17 +39,26 @@ public struct Font: Sendable, Hashable {
   }
 
   public static func == (lhs: Font, rhs: Font) -> Bool {
-    lhs.id == rhs.id && lhs.lineSpace == rhs.lineSpace
+    lhs.id == rhs.id
+      && lhs.lineSpace == rhs.lineSpace
+      && lhs.isLigaturesEnabled == rhs.isLigaturesEnabled
   }
 
   public func hash(into hasher: inout Hasher) {
     hasher.combine(id)
     hasher.combine(lineSpace)
+    hasher.combine(isLigaturesEnabled)
   }
 
   public func withLineSpace(_ lineSpace: Double) -> Font {
     var font = self
     font.lineSpace = lineSpace
+    return font
+  }
+
+  public func withLigaturesEnabled(_ isLigaturesEnabled: Bool) -> Font {
+    var font = self
+    font.isLigaturesEnabled = isLigaturesEnabled
     return font
   }
 
@@ -66,7 +77,8 @@ public struct Font: Sendable, Hashable {
   /// The CoreText attribute dictionary for one trait combination, built once
   /// per font so no Swift dictionary is bridged per shaped run.
   public func attributes(isBold: Bool = false, isItalic: Bool = false) -> CFDictionary {
-    wrapped.attributes[FontBridge.WrappedFont.variantIndex(isBold: isBold, isItalic: isItalic)]
+    let attributes = isLigaturesEnabled ? wrapped.attributes : wrapped.disabledLigatureAttributes
+    return attributes[FontBridge.WrappedFont.variantIndex(isBold: isBold, isItalic: isItalic)]
   }
 }
 
@@ -154,6 +166,7 @@ final class FontBridge {
     /// Indexed by `variantIndex`, so the four trait combinations line up with
     /// the four fonts above.
     let attributes: [CFDictionary]
+    let disabledLigatureAttributes: [CFDictionary]
 
     init(index: Int, appKit: NSFont) {
       self.index = index
@@ -177,13 +190,31 @@ final class FontBridge {
       cellWidth = appKit.makeCellWidth()
       cellHeight = appKit.makeCellHeight()
 
-      attributes = [regular, bold, italic, boldItalic].map { font in
+      let variants = [regular, bold, italic, boldItalic]
+      attributes = variants.map { font in
         [kCTFontAttributeName as String: font] as CFDictionary
+      }
+      disabledLigatureAttributes = variants.map { font in
+        [
+          kCTFontAttributeName as String: Self.disablingLigatures(font),
+          kCTLigatureAttributeName as String: 0,
+        ] as CFDictionary
       }
     }
 
     static func variantIndex(isBold: Bool, isItalic: Bool) -> Int {
       (isBold ? 1 : 0) | (isItalic ? 2 : 0)
+    }
+
+    private static func disablingLigatures(_ font: NSFont) -> NSFont {
+      let settings: [[String: Any]] = ["calt", "clig", "dlig", "hlig", "liga"].map { tag in
+        [kCTFontOpenTypeFeatureTag as String: tag, kCTFontOpenTypeFeatureValue as String: 0]
+      }
+      let descriptor = CTFontDescriptorCreateCopyWithAttributes(
+        CTFontCopyFontDescriptor(font as CTFont),
+        [kCTFontFeatureSettingsAttribute: settings] as CFDictionary,
+      )
+      return CTFontCreateCopyWithAttributes(font as CTFont, 0, nil, descriptor) as NSFont
     }
   }
 

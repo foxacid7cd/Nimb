@@ -225,6 +225,15 @@ public struct Grid: Sendable, Identifiable {
     isHidden = false
   }
 
+  private static func sharedShapingColumns(changed columns: Range<Int>, old: RowDrawRun, new: RowDrawRun) -> Range<Int>? {
+    let oldColumns = old.sharedShapingColumns(overlapping: columns)
+    let newColumns = new.sharedShapingColumns(overlapping: columns)
+    if let oldColumns, let newColumns {
+      return min(oldColumns.lowerBound, newColumns.lowerBound) ..< max(oldColumns.upperBound, newColumns.upperBound)
+    }
+    return oldColumns ?? newColumns
+  }
+
   public mutating func apply(
     update: Update,
     font: Font,
@@ -301,23 +310,30 @@ public struct Grid: Sendable, Identifiable {
         disturbedRows = lower ..< upper
       }
 
+      var dirtyColumns = toRectangle.columns
       for toRow in toRectangle.rows {
         let fromRow = toRow + offset.rowsCount
 
         if !isFullWidth {
+          let oldRow = drawRuns.rowDrawRuns[toRow]
           layout.cells.replaceRow(
             toRow,
             columns: rectangle.columns,
             with: cellsCopy!.rowSlice(fromRow, columns: rectangle.columns),
           )
           layout.rowLayouts[toRow] = .init(rowCells: layout.cells.rowSlice(toRow))
-          drawRuns.rowDrawRuns[toRow] = .init(
+          let newRow = RowDrawRun(
             row: toRow,
             layout: layout.rowLayouts[toRow],
             font: font,
             appearance: appearance,
-            old: drawRuns.rowDrawRuns[toRow],
+            old: oldRow,
           )
+          drawRuns.rowDrawRuns[toRow] = newRow
+          if let sharedColumns = Self.sharedShapingColumns(changed: toRectangle.columns, old: oldRow, new: newRow) {
+            dirtyColumns = min(dirtyColumns.lowerBound, sharedColumns.lowerBound)
+              ..< max(dirtyColumns.upperBound, sharedColumns.upperBound)
+          }
         }
       }
 
@@ -328,8 +344,13 @@ public struct Grid: Sendable, Identifiable {
         _ = rebuildCursorDrawRun(font: font, appearance: appearance)
       }
 
-      // Recycled rows changed too when the cells rotated.
-      return .dirtyRectangles([isFullWidth ? rectangle : toRectangle])
+      if isFullWidth {
+        return .dirtyRectangles([rectangle])
+      }
+      return .dirtyRectangles([.init(
+        origin: .init(column: dirtyColumns.lowerBound, row: toRectangle.minRow),
+        size: .init(columnsCount: dirtyColumns.count, rowsCount: toRectangle.size.rowsCount),
+      )])
 
     case .clear:
       layout.cells = .init(size: layout.cells.size, repeatingElement: .whitespace)
@@ -420,18 +441,36 @@ public struct Grid: Sendable, Identifiable {
       ))
     }
 
+    var sharedDirtyColumnsByRow: [Int: Range<Int>] = [:]
     for row in changedRows {
+      let columns = changedColumnsByRow[row]!
+      let oldRow = drawRuns.rowDrawRuns[row]
       layout.rowLayouts[row].replaceCells(
-        columns: changedColumnsByRow[row]!,
+        columns: columns,
         rowCells: layout.cells.rowSlice(row),
       )
-      drawRuns.rowDrawRuns[row] = RowDrawRun(
+      let newRow = RowDrawRun(
         row: row,
         layout: layout.rowLayouts[row],
         font: font,
         appearance: appearance,
-        old: drawRuns.rowDrawRuns[row],
+        old: oldRow,
       )
+      drawRuns.rowDrawRuns[row] = newRow
+      sharedDirtyColumnsByRow[row] = Self.sharedShapingColumns(changed: columns, old: oldRow, new: newRow)
+    }
+    if !sharedDirtyColumnsByRow.isEmpty {
+      for index in dirtyRectangles.indices {
+        let rect = dirtyRectangles[index]
+        if let columns = sharedDirtyColumnsByRow[rect.minRow] {
+          let start = min(rect.minColumn, columns.lowerBound)
+          let end = max(rect.maxColumn, columns.upperBound)
+          dirtyRectangles[index] = .init(
+            origin: .init(column: start, row: rect.minRow),
+            size: .init(columnsCount: end - start, rowsCount: 1),
+          )
+        }
+      }
     }
 
     if
@@ -486,6 +525,7 @@ public struct Grid: Sendable, Identifiable {
       drawRuns.cursorDrawRun!.updateParent(
         with: layout,
         rowDrawRuns: drawRuns.rowDrawRuns,
+        font: font,
       )
     }
     return didRefresh

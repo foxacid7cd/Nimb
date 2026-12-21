@@ -150,6 +150,13 @@ public struct RowDrawRun: Sendable {
     fileprivate var rawValue: UInt64
   }
 
+  private struct PartGlyphs {
+    var glyphs: [CGGlyph] = []
+    var positions: [CGPoint] = []
+    var advances: [CGSize] = []
+    var cellSymbols: [Int: GlyphRun.CellSymbol] = [:]
+  }
+
   private static let nextRawID = Atomic<UInt64>(1)
 
   private static let reuseWindow = 3
@@ -166,22 +173,46 @@ public struct RowDrawRun: Sendable {
     appearance: Appearance,
     old: RowDrawRun?,
   ) {
-    var drawRuns = [DrawRun]()
-    drawRuns.reserveCapacity(layout.parts.count)
+    var drawRuns = layout.parts.map { part in
+      DrawRun(
+        rowPartContent: part.content,
+        highlightID: part.highlightID,
+        originColumn: part.originColumn,
+        isBold: appearance.isBold(for: part.highlightID),
+        isItalic: appearance.isItalic(for: part.highlightID),
+      )
+    }
 
     var oldIndex = 0
-    for partIndex in layout.parts.indices {
-      let highlightID = layout.parts[partIndex].highlightID
-      let originColumn = layout.parts[partIndex].originColumn
-      let isBold = appearance.isBold(for: highlightID)
-      let isItalic = appearance.isItalic(for: highlightID)
+    var start = 0
+    while start < drawRuns.count {
+      let part = drawRuns[start]
+      var end = start + 1
+      if font.isLigaturesEnabled, part.canShareGlyphShaping {
+        while
+          end < drawRuns.count,
+          drawRuns[end].canShareGlyphShaping,
+          drawRuns[end].isBold == part.isBold,
+          drawRuns[end].isItalic == part.isItalic
+        {
+          end += 1
+        }
+      }
+      defer { start = end }
+      if end - start > 1 {
+        Self.shapeTextParts(&drawRuns, range: start ..< end, font: font)
+        continue
+      }
+      guard !part.rowPartContent.isWhitespace else {
+        continue
+      }
 
       // Parts keep their order, so an unchanged part sits at or just past the
       // previous match: an edit earlier in the row shifts it by a part or two.
       var reusedIndex: Int?
-      if let old, !layout.parts[partIndex].content.isWhitespace {
+      if let old {
         for candidate in oldIndex ..< min(oldIndex + Self.reuseWindow, old.drawRuns.endIndex)
-          where old.drawRuns[candidate].shouldBeReused(for: layout.parts[partIndex], isBold: isBold, isItalic: isItalic)
+          where old.drawRuns[candidate].shouldBeReused(for: layout.parts[start], isBold: part.isBold, isItalic: part.isItalic)
         {
           reusedIndex = candidate
           oldIndex = candidate + 1
@@ -189,26 +220,98 @@ public struct RowDrawRun: Sendable {
         }
       }
       if let reusedIndex, let old {
-        drawRuns.append(old.drawRuns[reusedIndex])
+        drawRuns[start].glyphRuns = old.drawRuns[reusedIndex].glyphRuns
       } else {
-        drawRuns.append(DrawRun(
-          rowPartContent: layout.parts[partIndex].content,
-          originColumn: originColumn,
-          highlightID: highlightID,
+        drawRuns[start].glyphRuns = DrawRun(
+          rowPartContent: part.rowPartContent,
+          originColumn: part.originColumn,
+          highlightID: part.highlightID,
           font: font,
-          isBold: isBold,
-          isItalic: isItalic,
-        ))
+          isBold: part.isBold,
+          isItalic: part.isItalic,
+        ).glyphRuns
       }
-      drawRuns[drawRuns.count - 1].originColumn = originColumn
-      drawRuns[drawRuns.count - 1].highlightID = highlightID
     }
-
     self.drawRuns = drawRuns
   }
 
   public static func makeID() -> ID {
     .init(rawValue: nextRawID.wrappingAdd(1, ordering: .relaxed).oldValue)
+  }
+
+  private static func shapeTextParts(_ drawRuns: inout [DrawRun], range: Range<Int>, font: Font) {
+    let parts = Array(drawRuns[range])
+    let text = parts.reduce(into: "") { text, part in
+      if case let .text(partText, _, _) = part.rowPartContent {
+        text += partText
+      }
+    }
+    let columnsCount = parts.reduce(0) { $0 + $1.columnsCount }
+    let shaped = DrawRun(
+      rowPartContent: .text(text, cellsCount: columnsCount, isDoubleWidth: false),
+      originColumn: 0,
+      highlightID: 0,
+      font: font,
+      isBold: parts[0].isBold,
+      isItalic: parts[0].isItalic,
+      recordsStringIndices: true,
+    )
+    guard let glyphRuns = shaped.glyphRuns else {
+      return
+    }
+
+    var partAndColumnByUTF16: [(part: Int, column: Int)] = []
+    partAndColumnByUTF16.reserveCapacity(text.utf16.count)
+    for (offset, part) in parts.enumerated() {
+      if case let .text(partText, _, _) = part.rowPartContent {
+        for (column, character) in partText.enumerated() {
+          partAndColumnByUTF16.append(
+            contentsOf: repeatElement((offset, column), count: character.utf16.count),
+          )
+        }
+      }
+    }
+
+    var glyphRunsByPart = [[GlyphRun]](repeating: [], count: parts.count)
+    for glyphRun in glyphRuns {
+      var byPart = [PartGlyphs](repeating: .init(), count: parts.count)
+      for (index, stringIndex) in glyphRun.stringIndices.enumerated()
+        where partAndColumnByUTF16.indices.contains(stringIndex)
+      {
+        let (partIndex, localColumn) = partAndColumnByUTF16[stringIndex]
+        let columnOffset = parts[partIndex].originColumn - parts[0].originColumn
+        byPart[partIndex].glyphs.append(glyphRun.glyphs[index])
+        byPart[partIndex].positions.append(.init(
+          x: glyphRun.positions[index].x - CGFloat(columnOffset) * font.cellWidth,
+          y: glyphRun.positions[index].y,
+        ))
+        byPart[partIndex].advances.append(glyphRun.advances[index])
+        if let symbol = glyphRun.cellSymbols?[index] {
+          byPart[partIndex].cellSymbols[byPart[partIndex].glyphs.count - 1] = .init(
+            scalar: symbol.scalar,
+            column: localColumn,
+            columnsCount: symbol.columnsCount,
+          )
+        }
+      }
+      for partIndex in parts.indices where !byPart[partIndex].glyphs.isEmpty {
+        let glyphs = byPart[partIndex]
+        glyphRunsByPart[partIndex].append(.init(
+          appKitFont: glyphRun.appKitFont,
+          textMatrix: glyphRun.textMatrix,
+          glyphs: glyphs.glyphs,
+          positions: glyphs.positions,
+          advances: glyphs.advances,
+          cellSymbols: glyphs.cellSymbols.isEmpty ? nil : glyphs.cellSymbols,
+        ))
+      }
+    }
+    let firstColumn = parts[0].originColumn
+    let shapingColumns = firstColumn ..< firstColumn + columnsCount
+    for offset in parts.indices {
+      drawRuns[range.lowerBound + offset].glyphRuns = glyphRunsByPart[offset]
+      drawRuns[range.lowerBound + offset].shapingColumns = shapingColumns
+    }
   }
 
   public func drawBackground(
@@ -245,7 +348,7 @@ public struct RowDrawRun: Sendable {
     appearance: Appearance,
     upsideDownTransform: CGAffineTransform,
   ) {
-    for drawRun in drawRuns where drawRun.columnsRange.overlaps(columnsRange) {
+    for drawRun in drawRuns where drawRun.overlapsForDrawing(columnsRange) {
       let rect = CGRect(
         x: Double(drawRun.columnsRange.lowerBound) * font.cellWidth + origin.x,
         y: origin.y,
@@ -272,11 +375,24 @@ public struct RowDrawRun: Sendable {
   ) {
     for index in drawRuns.indices {
       let drawRun = drawRuns[index]
-      guard drawRun.columnsRange.overlaps(columnsRange) else {
+      guard drawRun.overlapsForDrawing(columnsRange) else {
         continue
       }
       body(drawRun, drawRun.rect(at: origin, font: font, upsideDownTransform: upsideDownTransform))
     }
+  }
+
+  func sharedShapingColumns(overlapping columns: Range<Int>) -> Range<Int>? {
+    var sharedColumns: Range<Int>?
+    for drawRun in drawRuns {
+      guard let shapingColumns = drawRun.shapingColumns, shapingColumns.overlaps(columns) else {
+        continue
+      }
+      sharedColumns = sharedColumns.map {
+        min($0.lowerBound, shapingColumns.lowerBound) ..< max($0.upperBound, shapingColumns.upperBound)
+      } ?? shapingColumns
+    }
+    return sharedColumns
   }
 
   func visibleDrawRuns(
@@ -287,7 +403,7 @@ public struct RowDrawRun: Sendable {
   )
   -> [GridDrawRuns.VisibleDrawRun] {
     drawRuns.compactMap { drawRun in
-      guard drawRun.columnsRange.overlaps(columnsRange) else {
+      guard drawRun.overlapsForDrawing(columnsRange) else {
         return nil
       }
 
@@ -314,12 +430,21 @@ public struct DrawRun: Sendable {
   public var isBold: Bool = false
   public var isItalic: Bool = false
 
+  var shapingColumns: Range<Int>? = nil
+
   public var columnsCount: Int {
     rowPartContent.columnsCount
   }
 
   public var columnsRange: Range<Int> {
     originColumn ..< originColumn + columnsCount
+  }
+
+  fileprivate var canShareGlyphShaping: Bool {
+    if case let .text(_, _, isDoubleWidth) = rowPartContent {
+      return !isDoubleWidth
+    }
+    return false
   }
 
   public init(
@@ -329,6 +454,7 @@ public struct DrawRun: Sendable {
     font: Font,
     isBold: Bool,
     isItalic: Bool,
+    recordsStringIndices: Bool = false,
   ) {
     // Cache any run that fits. The miss path below runs CoreText typesetting,
     // and a code buffer repeats the same identifiers constantly.
@@ -337,7 +463,13 @@ public struct DrawRun: Sendable {
         case let .text(_, cellsCount, _) = rowPartContent,
         cellsCount <= Self.maxCachedCellsCount
       {
-        .init(content: rowPartContent, font: font, isBold: isBold, isItalic: isItalic)
+        .init(
+          content: rowPartContent,
+          font: font,
+          isBold: isBold,
+          isItalic: isItalic,
+          recordsStringIndices: recordsStringIndices,
+        )
       } else {
         nil
       }
@@ -418,6 +550,9 @@ public struct DrawRun: Sendable {
           to: CTRun.self,
         )
         let glyphCount = CTRunGetGlyphCount(ctRun)
+        guard glyphCount > 0 else {
+          continue
+        }
 
         let glyphs =
           [CGGlyph](unsafeUninitializedCapacity: glyphCount)
@@ -453,12 +588,15 @@ public struct DrawRun: Sendable {
         )
         .map { Unmanaged<NSFont>.fromOpaque($0).takeUnretainedValue() }
 
-        var symbols: [Int: GlyphRun.CellSymbol]? = nil
-        if !cellSymbols.isEmpty {
-          let stringIndices = [CFIndex](unsafeUninitializedCapacity: glyphCount) { buffer, count in
+        var stringIndices: [CFIndex] = []
+        if recordsStringIndices || !cellSymbols.isEmpty {
+          stringIndices = [CFIndex](unsafeUninitializedCapacity: glyphCount) { buffer, count in
             CTRunGetStringIndices(ctRun, .init(), buffer.baseAddress!)
             count = glyphCount
           }
+        }
+        var symbols: [Int: GlyphRun.CellSymbol]? = nil
+        if !cellSymbols.isEmpty {
           for (index, stringIndex) in stringIndices.enumerated() {
             if let symbol = cellSymbols[stringIndex] {
               if symbols == nil {
@@ -477,6 +615,7 @@ public struct DrawRun: Sendable {
             positions: positions,
             advances: advances,
             cellSymbols: symbols,
+            stringIndices: recordsStringIndices ? stringIndices : [],
           ),
         )
       }
@@ -627,11 +766,16 @@ public struct DrawRun: Sendable {
   public func shouldBeReused(for rowPart: RowPart, isBold: Bool, isItalic: Bool) -> Bool {
     // Glyphs are shaped for a specific weight and slant, so unchanged text
     // still has to be reshaped when its highlight turns bold or italic.
-    rowPart.columnsCount == columnsCount
+    shapingColumns == nil
+      && rowPart.columnsCount == columnsCount
       && self.isBold == isBold
       && self.isItalic == isItalic
       && !rowPart.content.isWhitespace
       && rowPart.content == rowPartContent
+  }
+
+  fileprivate func overlapsForDrawing(_ columns: Range<Int>) -> Bool {
+    (shapingColumns ?? columnsRange).overlaps(columns)
   }
 }
 
@@ -651,6 +795,8 @@ public struct GlyphRun: @unchecked Sendable {
   public var positions: [CGPoint]
   public var advances: [CGSize]
   public var cellSymbols: [Int: CellSymbol]? = nil
+
+  fileprivate var stringIndices: [Int] = []
 }
 
 @PublicInit
@@ -663,6 +809,9 @@ public struct CursorDrawRun: Sendable {
   public var parentOrigin: IntegerPoint
   public var parentDrawRun: DrawRun
   public var shouldDrawParentText: Bool
+  /// The glyphs of the whole shaped group under the cursor, relative to
+  /// `parentOrigin`. A ligature can extend into a neighbouring part.
+  public var parentGlyphRuns: [GlyphRun]? = nil
 
   public var rectangle: IntegerRectangle {
     .init(
@@ -757,12 +906,52 @@ public struct CursorDrawRun: Sendable {
       parentOrigin: parentOrigin,
       parentDrawRun: parentDrawRun,
       shouldDrawParentText: style.shouldDrawParentText,
+      parentGlyphRuns: style.shouldDrawParentText ? Self.glyphRunsUnderCursor(
+        in: rowDrawRuns[origin.row].drawRuns,
+        parent: parentDrawRun,
+        cellWidth: font.cellWidth,
+      ) : nil,
     )
+  }
+
+  private static func glyphRunsUnderCursor(
+    in drawRuns: [DrawRun],
+    parent: DrawRun,
+    cellWidth: Double,
+  )
+  -> [GlyphRun]? {
+    guard let shapingColumns = parent.shapingColumns else {
+      return nil
+    }
+    var glyphRuns: [GlyphRun] = []
+    for drawRun in drawRuns where shapingColumns.contains(drawRun.originColumn) {
+      let columnOffset = drawRun.originColumn - parent.originColumn
+      guard let runs = drawRun.glyphRuns else {
+        continue
+      }
+      for run in runs {
+        var run = run
+        if columnOffset != 0 {
+          let shift = CGFloat(columnOffset) * cellWidth
+          run.positions = run.positions.map { CGPoint(x: $0.x + shift, y: $0.y) }
+          run.cellSymbols = run.cellSymbols?.mapValues { symbol in
+            .init(
+              scalar: symbol.scalar,
+              column: symbol.column + columnOffset,
+              columnsCount: symbol.columnsCount,
+            )
+          }
+        }
+        glyphRuns.append(run)
+      }
+    }
+    return glyphRuns
   }
 
   public mutating func updateParent(
     with layout: GridLayout,
     rowDrawRuns: [RowDrawRun],
+    font: Font,
   ) {
     // Same trap as in init: this is reached from a scroll, whose rectangle can
     // name rows the grid no longer has.
@@ -778,6 +967,11 @@ public struct CursorDrawRun: Sendable {
       }
       currentColumn += drawRun.columnsCount
     }
+    parentGlyphRuns = shouldDrawParentText ? Self.glyphRunsUnderCursor(
+      in: rowDrawRuns[origin.row].drawRuns,
+      parent: parentDrawRun,
+      cellWidth: font.cellWidth,
+    ) : nil
   }
 
   /// attr_id 0 means "swap the foreground and background colors", and the
@@ -833,7 +1027,7 @@ public struct CursorDrawRun: Sendable {
 
     // A hollow cursor leaves the row's own text showing through, so there is
     // nothing to redraw in the swapped colour.
-    if !isHollow, shouldDrawParentText, let glyphRuns = parentDrawRun.glyphRuns {
+    if !isHollow, shouldDrawParentText, let glyphRuns = parentGlyphRuns ?? parentDrawRun.glyphRuns {
       context.clip(to: [rect])
 
       context.setFillColor(cursorForegroundColor.cg)
@@ -876,16 +1070,27 @@ public final class GlobalDrawRunsCache: Sendable {
     public var lineSpace: Double
     public var isBold: Bool
     public var isItalic: Bool
+    public var isLigaturesEnabled: Bool
+
+    private var recordsStringIndices: Bool
 
     /// Computed once, so a lookup hashes one word instead of the whole text.
     private var contentHash: UInt64
 
-    public init(content: RowPartContent, font: Font, isBold: Bool, isItalic: Bool) {
+    public init(
+      content: RowPartContent,
+      font: Font,
+      isBold: Bool,
+      isItalic: Bool,
+      recordsStringIndices: Bool = false,
+    ) {
       self.content = content
       fontID = font.id
       lineSpace = font.lineSpace
       self.isBold = isBold
       self.isItalic = isItalic
+      isLigaturesEnabled = font.isLigaturesEnabled
+      self.recordsStringIndices = recordsStringIndices
       contentHash = content.fnv1aHash
     }
 
@@ -894,6 +1099,8 @@ public final class GlobalDrawRunsCache: Sendable {
         && lhs.fontID == rhs.fontID
         && lhs.isBold == rhs.isBold
         && lhs.isItalic == rhs.isItalic
+        && lhs.isLigaturesEnabled == rhs.isLigaturesEnabled
+        && lhs.recordsStringIndices == rhs.recordsStringIndices
         && lhs.lineSpace == rhs.lineSpace
         && lhs.content.isIdentical(to: rhs.content)
     }
@@ -901,6 +1108,8 @@ public final class GlobalDrawRunsCache: Sendable {
     public func hash(into hasher: inout Hasher) {
       hasher.combine(contentHash)
       hasher.combine(fontID)
+      hasher.combine(isLigaturesEnabled)
+      hasher.combine(recordsStringIndices)
     }
   }
 

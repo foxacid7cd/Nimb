@@ -183,6 +183,18 @@ public enum Actions {
   }
 
   @PublicInit
+  public struct SetLigaturesEnabled: Action {
+    public var value: Bool
+
+    public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
+      guard state.font.isLigaturesEnabled != value else {
+        return .init()
+      }
+      return SetFont(value: state.font.withLigaturesEnabled(value)).apply(to: &state, handleError: handleError)
+    }
+  }
+
+  @PublicInit
   public struct SetApplicationActive: Action {
     public var value: Bool
 

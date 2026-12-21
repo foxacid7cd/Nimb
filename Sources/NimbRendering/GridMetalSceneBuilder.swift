@@ -584,7 +584,7 @@ public final class GridMetalSceneBuilder {
     if
       !isHollow,
       cursorDrawRun.shouldDrawParentText,
-      let glyphRuns = cursorDrawRun.parentDrawRun.glyphRuns
+      let glyphRuns = cursorDrawRun.parentGlyphRuns ?? cursorDrawRun.parentDrawRun.glyphRuns
     {
       let parentRectangle = IntegerRectangle(
         origin: .init(column: cursorDrawRun.parentOrigin.column, row: cursorDrawRun.parentOrigin.row),

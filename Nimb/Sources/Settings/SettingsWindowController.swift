@@ -15,8 +15,8 @@ public class SettingsWindowController: NSWindowController, Rendering {
   )
   private let viewController: SettingsViewController
 
-  init(store: Store) {
-    viewController = .init(store: store)
+  init(store: Store, setLigaturesEnabled: @escaping (Bool) -> Void) {
+    viewController = .init(store: store, setLigaturesEnabled: setLigaturesEnabled)
     customWindow.contentViewController = viewController
     customWindow.title = "Settings"
     customWindow.toolbarStyle = .preference

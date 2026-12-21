@@ -64,6 +64,13 @@ final class SettingsModel {
     }
   }
 
+  var isLigaturesEnabled = UserDefaults.standard.isLigaturesEnabled {
+    didSet {
+      UserDefaults.standard.isLigaturesEnabled = isLigaturesEnabled
+      setLigaturesEnabled(isLigaturesEnabled)
+    }
+  }
+
   var keepsNeovimRunningWhenWindowCloses = UserDefaults.standard.keepsNeovimRunningWhenWindowCloses {
     didSet {
       UserDefaults.standard.keepsNeovimRunningWhenWindowCloses = keepsNeovimRunningWhenWindowCloses
@@ -82,6 +89,7 @@ final class SettingsModel {
   private(set) var duplicateEnvironmentNames = Set<String>()
 
   @ObservationIgnored private let store: Store
+  @ObservationIgnored private let setLigaturesEnabled: (Bool) -> Void
   @ObservationIgnored private var font = Font()
   @ObservationIgnored private lazy var fontPanelTarget = FontPanelTarget(
     currentFont: { [weak self] in self?.font.appKit() },
@@ -106,8 +114,9 @@ final class SettingsModel {
     return (url.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
   }
 
-  init(store: Store) {
+  init(store: Store, setLigaturesEnabled: @escaping (Bool) -> Void) {
     self.store = store
+    self.setLigaturesEnabled = setLigaturesEnabled
   }
 
   func update(state: State) {
