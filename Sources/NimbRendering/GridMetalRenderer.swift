@@ -202,7 +202,9 @@ public final class GridMetalRenderer: @unchecked Sendable {
     if (axisLengthSquared > 0.25 && shape.trailRadius > 0.0) {
       float along = saturate(dot(p - shape.tail, axis) / axisLengthSquared);
       float distance = length(p - shape.tail - axis * along);
-      trail = saturate(shape.trailRadius - distance + 0.5) * saturate(along / 0.75);
+      // Gone by the time the tail reaches the cursor, so it never shows past a thin one.
+      float shortening = saturate((sqrt(axisLengthSquared) - shape.trailRadius) / (2.0 * shape.trailRadius));
+      trail = saturate(shape.trailRadius - distance + 0.5) * saturate(along / 0.75) * shortening;
     }
     return max(cursorCoverage(p, shape), trail);
   }
