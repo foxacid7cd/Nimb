@@ -103,6 +103,79 @@ public extension Actions {
         updates.isBusyUpdated = true
       }
 
+      func commandLineChunks(raw: Value) throws -> [CommandLine.Chunk] {
+        guard case let .array(chunks) = raw else {
+          throw Failure("invalid cmdline block line", raw)
+        }
+        return try chunks.map(CommandLine.Chunk.init(raw:))
+      }
+
+      func show(_ panel: CommandLine.Panel?, inGridWithID gridID: Grid.ID, compositingIndex: Int) {
+        guard let panel else {
+          if state.grids[gridID]?.isHidden == false {
+            state.grids[gridID]!.isHidden = true
+            state.gridsHierarchy.removeNode(id: gridID)
+            updates.isGridsHierarchyUpdated = true
+            updatedLayout(forGridWithID: gridID)
+          }
+          return
+        }
+
+        let font = state.font
+        let appearance = state.appearance
+        let size = panel.rectangle.size
+        if state.grids[gridID] == nil {
+          state.grids[gridID] = .init(id: gridID, size: size, font: font, appearance: appearance)
+          mergeGridUpdate(.needsDisplay, forGridWithID: gridID)
+        } else if state.grids[gridID]!.size != size {
+          apply(update: .resize(size), toGridWithID: gridID)
+        }
+        let dirtyRectangles = state.grids[gridID]!.applyLineUpdates(
+          panel.rows.enumerated().map { .init(originColumn: 0, cells: $1, row: $0) },
+          font: font,
+          appearance: appearance,
+        )
+        if !dirtyRectangles.isEmpty {
+          mergeGridUpdate(.dirtyRectangles(dirtyRectangles), forGridWithID: gridID)
+        }
+
+        state.grids[gridID]!.associatedWindow = .floating(.init(
+          id: .current,
+          anchorGridID: Grid.OuterID,
+          screenRow: panel.rectangle.minRow,
+          screenColumn: panel.rectangle.minColumn,
+          isFocusable: false,
+          zIndex: compositingIndex,
+          compositingIndex: compositingIndex,
+        ))
+        state.grids[gridID]!.isHidden = false
+        state.gridsHierarchy.addNode(id: gridID, parent: Grid.OuterID)
+        updates.isGridsHierarchyUpdated = true
+        updatedLayout(forGridWithID: gridID)
+      }
+
+      func layoutCommandLine() {
+        guard let outerSize = state.outerGrid?.size else {
+          return
+        }
+        let commandLine = state.commandLine
+        let panel = commandLine.isVisible ? commandLine.panel(outerSize: outerSize, appearance: state.appearance) : nil
+        let completionsPanel = panel.flatMap {
+          commandLine.completionsPanel(below: $0, outerSize: outerSize, appearance: state.appearance)
+        }
+        show(panel, inGridWithID: Grid.CommandLineID, compositingIndex: .max - 1)
+        show(completionsPanel, inGridWithID: Grid.CompletionsID, compositingIndex: .max)
+
+        let cursor = panel?.cursor.map { Cursor(gridID: Grid.CommandLineID, position: $0) }
+          ?? state.neovimCursor.flatMap { state.grids[$0.gridID] == nil ? nil : $0 }
+        if cursor != state.cursor {
+          let oldCursor = state.cursor
+          state.cursor = cursor
+          cursorUpdated(oldCursor: oldCursor)
+        }
+      }
+
+      var needsCommandLineLayout = false
       var lastUIEvent: UIEvent?
 
       for uiEvent in uiEvents {
@@ -134,6 +207,10 @@ public extension Actions {
               forKey: params.name,
               insertingAt: state.rawOptions.count,
             )
+            if params.name == UIOption.extCmdline.rawValue, state.commandLine.isVisible, params.value == .boolean(false) {
+              state.commandLine = .init()
+              needsCommandLineLayout = true
+            }
           }
           updates.isRawOptionsUpdated = true
 
@@ -215,15 +292,20 @@ public extension Actions {
                 )
               }
 
-              if
-                let cursor = state.cursor,
-                cursor.gridID == params.grid,
-                cursor.position.column >= size.columnsCount
-                || cursor.position.row >= size.rowsCount
-              {
+              func isCutOff(_ cursor: Cursor) -> Bool {
+                cursor.gridID == params.grid
+                  && (cursor.position.column >= size.columnsCount || cursor.position.row >= size.rowsCount)
+              }
+              if let cursor = state.neovimCursor, isCutOff(cursor) {
+                state.neovimCursor = nil
+              }
+              if let cursor = state.cursor, isCutOff(cursor) {
                 state.cursor = nil
 
                 cursorUpdated(oldCursor: cursor)
+              }
+              if params.grid == Grid.OuterID, state.commandLine.isVisible {
+                needsCommandLineLayout = true
               }
 
               updatedLayout(forGridWithID: params.grid)
@@ -283,10 +365,15 @@ public extension Actions {
               column: params.col,
               row: params.row,
             )
-            state.cursor = .init(
+            let cursor = Cursor(
               gridID: params.grid,
               position: cursorPosition,
             )
+            state.neovimCursor = cursor
+            guard !state.commandLine.isVisible else {
+              continue
+            }
+            state.cursor = cursor
 
             cursorUpdated(oldCursor: oldCursor)
           }
@@ -477,6 +564,78 @@ public extension Actions {
             }
           }
 
+        case let .cmdlineShow(batch):
+          for params in batch {
+            do {
+              state.commandLine.levels[params.level] = try .init(params)
+            } catch {
+              handleError(error)
+            }
+          }
+          needsCommandLineLayout = true
+
+        case let .cmdlinePos(batch):
+          for params in batch {
+            state.commandLine.levels[params.level]?.cursorOffset = params.pos
+          }
+          needsCommandLineLayout = true
+
+        case let .cmdlineSpecialChar(batch):
+          for params in batch {
+            state.commandLine.levels[params.level]?.pendingCharacter = params.c.isEmpty ? nil : (params.c, params.shift)
+          }
+          needsCommandLineLayout = true
+
+        case let .cmdlineHide(batch):
+          for params in batch {
+            state.commandLine.levels[params.level] = nil
+          }
+          if state.commandLine.levels.isEmpty {
+            state.commandLine.completions = []
+          }
+          needsCommandLineLayout = true
+
+        case let .cmdlineBlockShow(batch):
+          do {
+            for params in batch {
+              state.commandLine.blockLines = try params.lines.map(commandLineChunks(raw:))
+            }
+          } catch {
+            handleError(error)
+          }
+          needsCommandLineLayout = true
+
+        case let .cmdlineBlockAppend(batch):
+          do {
+            for params in batch {
+              try state.commandLine.blockLines.append(params.lines.map(CommandLine.Chunk.init(raw:)))
+            }
+          } catch {
+            handleError(error)
+          }
+          needsCommandLineLayout = true
+
+        case .cmdlineBlockHide:
+          state.commandLine.blockLines = []
+          needsCommandLineLayout = true
+
+        case let .wildmenuShow(batch):
+          for params in batch {
+            state.commandLine.completions = params.items.compactMap(\.string)
+            state.commandLine.selectedCompletion = -1
+          }
+          needsCommandLineLayout = true
+
+        case let .wildmenuSelect(batch):
+          for params in batch {
+            state.commandLine.selectedCompletion = params.selected
+          }
+          needsCommandLineLayout = true
+
+        case .wildmenuHide:
+          state.commandLine.completions = []
+          needsCommandLineLayout = true
+
         case let .restart(batch):
           for params in batch {
             state.pendingReattach = .init(address: params.listenAddr, channelConfig: params.chanConfig)
@@ -527,6 +686,9 @@ public extension Actions {
             }
             state.appearance.observedHighlights[name] = params.id
             updates.updatedObservedHighlightNames.insert(name)
+          }
+          if state.commandLine.isVisible {
+            needsCommandLineLayout = true
           }
 
         case let .hlAttrDefine(batch):
@@ -745,6 +907,10 @@ public extension Actions {
         }
 
         lastUIEvent = uiEvent
+      }
+
+      if needsCommandLineLayout {
+        layoutCommandLine()
       }
 
       updates.isFromRedrawBatch = true

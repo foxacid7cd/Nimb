@@ -299,6 +299,23 @@ function M.set_langmap(value)
   vim.g.nimb_langmap = value
 end
 
+---Whether Nimb may draw the command line. noice.nvim draws its own, and gives
+---up under a UI that does.
+function M.allows_external_cmdline()
+  local lazy = package.loaded["lazy.core.config"]
+  local has_noice = package.loaded.noice ~= nil
+    or (lazy and lazy.plugins and lazy.plugins["noice.nvim"] ~= nil)
+    or #vim.api.nvim_get_runtime_file("lua/noice/init.lua", false) > 0
+  return r.success(not has_noice)
+end
+
+---Where completion plugins look for a command line outside the last row.
+---@param row integer? 1-based; nothing once Neovim draws it again
+---@param column integer?
+function M.set_cmdline_position(row, column)
+  vim.g.ui_cmdline_pos = row and { row, column } or nil
+end
+
 function M.write()
   return run({ cmd = "write" })
 end

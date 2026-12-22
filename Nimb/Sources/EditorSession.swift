@@ -55,6 +55,8 @@ final class EditorSession: Rendering {
   /// again on every app switch. nil for a server not told anything yet.
   private var reportedFocus: Bool? = nil
   private var appliedLangmap: String? = nil
+  private var isCommandLineFloating = false
+  private var reportedCommandLinePosition: IntegerPoint? = nil
   private var keyboardLayoutObserver: NSObjectProtocol? = nil
 
   private var cursorBlinkTask: Task<Void, Never>? = nil
@@ -133,6 +135,24 @@ final class EditorSession: Rendering {
     store.dispatch(Actions.SetApplicationActive(value: isActive))
   }
 
+  /// After VimEnter, once the plugins that may draw the command line are known.
+  func applyCommandLineSetting() {
+    let isFloating = UserDefaults.standard.isCommandLineFloating
+    guard isNeovimAttached, isVimEntered, isFloating != isCommandLineFloating else {
+      return
+    }
+    isCommandLineFloating = isFloating
+    guard isFloating else {
+      store.api.setCommandLineExternal(false)
+      return
+    }
+    Task {
+      if try await store.api.allowsExternalCommandLine(), isCommandLineFloating {
+        store.api.setCommandLineExternal(true)
+      }
+    }
+  }
+
   /// Drives FocusGained and FocusLost, which Neovim fires only when told. Only
   /// the key window's Neovim has focus.
   private func reportFocus() {
@@ -155,6 +175,15 @@ final class EditorSession: Rendering {
     }
     appliedLangmap = langmap
     store.api.nimbFast(method: "set_langmap", parameters: [.string(langmap)])
+  }
+
+  private func reportCommandLinePosition(state: State) {
+    let position = state.rawOptions[UIOption.extCmdline.rawValue] == .boolean(true) ? state.commandLinePosition : nil
+    guard isNeovimAttached, position != reportedCommandLinePosition else {
+      return
+    }
+    reportedCommandLinePosition = position
+    store.api.setCommandLinePosition(position)
   }
 
   private func openPendingURLs() {
@@ -276,9 +305,12 @@ final class EditorSession: Rendering {
     }
     if isVimEntered != state.isVimEntered {
       isVimEntered = state.isVimEntered
+      isCommandLineFloating = false
       openPendingURLs()
     }
     applyLangmapIfNeeded()
+    applyCommandLineSetting()
+    reportCommandLinePosition(state: state)
     if updates.isRawOptionsUpdated || updates.isVimEnteredUpdated {
       applyFontOptionsIfNeeded(state: state)
     }

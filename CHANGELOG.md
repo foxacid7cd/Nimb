@@ -14,6 +14,9 @@ Notable changes to Nimb. The format follows
 - Floating windows are frosted glass, and fade in and out as they open and
   close. **Settings → Frosted floating windows** turns this off; Reduce motion
   turns off the fades, and Reduce transparency the glass.
+- **Settings → Floating command line** shows the command line near the top of the
+  window, with its completions below it, instead of in the last row. It is off
+  unless you turn it on, and steps aside for noice.nvim.
 
 ### Changed
 

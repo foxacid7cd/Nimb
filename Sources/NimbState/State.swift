@@ -319,6 +319,11 @@ public struct State: Sendable {
   /// Whether Neovim has finished starting up, its config included.
   public var isVimEntered = false
 
+  /// Where Neovim last put the cursor, which `cursor` leaves for the command
+  /// line while that shows.
+  var neovimCursor: Cursor? = nil
+  var commandLine = CommandLine()
+
   /// The font last asked for, whether or not it shows yet.
   public var latestFont: Font {
     pendingFonts.last?.font ?? font

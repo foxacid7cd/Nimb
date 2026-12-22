@@ -101,6 +101,27 @@ public extension API {
       APIFunctions.NvimCommand(cmd: "noautocmd let &showtabline = &showtabline"),
     ] as [any APIFunction])
   }
+
+  /// Whether Nimb may draw the command line, which a plugin may do instead.
+  func allowsExternalCommandLine() async throws -> Bool {
+    try await nimb(method: "allows_external_cmdline") == .boolean(true)
+  }
+
+  /// Hands the command line and its completions to Nimb, or back to Neovim.
+  func setCommandLineExternal(_ isExternal: Bool) {
+    fastCallsTransaction(with: [
+      APIFunctions.NvimUISetOption(name: UIOption.extCmdline.rawValue, value: .boolean(isExternal)),
+      APIFunctions.NvimUISetOption(name: UIOption.extWildmenu.rawValue, value: .boolean(isExternal)),
+    ] as [any APIFunction])
+  }
+
+  /// nil once Neovim draws the command line again.
+  func setCommandLinePosition(_ position: IntegerPoint?) {
+    nimbFast(
+      method: "set_cmdline_position",
+      parameters: position.map { [.integer($0.row), .integer($0.column)] } ?? [],
+    )
+  }
 }
 
 public struct NimbNeovimError: Error, Sendable {

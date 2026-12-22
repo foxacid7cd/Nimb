@@ -186,6 +186,9 @@ public struct Grid: Sendable, Identifiable {
   }
 
   public static let OuterID = 1
+  /// Nimb's own grids. Neovim numbers its from 1.
+  public static let CommandLineID = -1
+  public static let CompletionsID = -2
 
   public var id: Int
   public var layout: GridLayout

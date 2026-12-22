@@ -51,6 +51,27 @@ describe("attach", function()
   end)
 end)
 
+describe("command line", function()
+  it("is left to noice.nvim when that is installed", function()
+    eq({ success = true }, M.allows_external_cmdline())
+
+    package.loaded["lazy.core.config"] = { plugins = { ["noice.nvim"] = {} } }
+    eq(nil, M.allows_external_cmdline())
+    package.loaded["lazy.core.config"] = nil
+
+    package.loaded.noice = {}
+    eq(nil, M.allows_external_cmdline())
+    package.loaded.noice = nil
+  end)
+
+  it("tells completion plugins where it is", function()
+    M.set_cmdline_position(7, 12)
+    eq({ 7, 12 }, vim.g.ui_cmdline_pos)
+    M.set_cmdline_position()
+    eq(nil, vim.g.ui_cmdline_pos)
+  end)
+end)
+
 describe("tabline", function()
   local function attach()
     vim.api.nvim_list_uis = function()

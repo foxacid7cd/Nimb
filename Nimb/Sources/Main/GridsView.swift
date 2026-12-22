@@ -465,7 +465,7 @@ public class GridsView: NSView, Rendering {
         orderedGridViews.append(gridView)
         orderedGridIDs.append(id)
         if case let .floating(window) = state.grids[id]?.associatedWindow {
-          floats[id] = window.id == .current ? .messages : .window
+          floats[id] = window.id == .current && id > 0 ? .messages : .window
         }
       }
       surfaceView.surfaceLayer.setOrder(orderedGridIDs, floats: floats, cellSize: state.font.cellSize)

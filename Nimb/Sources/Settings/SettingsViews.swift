@@ -44,6 +44,7 @@ struct SettingsGeneralView: View {
         }
         Toggle("Smooth scrolling", isOn: $model.isSmoothScrollingEnabled)
         Toggle("Frosted floating windows", isOn: $model.isFloatingWindowEffectsEnabled)
+        Toggle("Floating command line", isOn: $model.isCommandLineFloating)
         Toggle("Ligatures", isOn: $model.isLigaturesEnabled)
         Toggle("Animated cursor", isOn: $model.isCursorAnimationEnabled)
         Picker("Cursor shader", selection: $model.cursorShader) {
@@ -56,7 +57,7 @@ struct SettingsGeneralView: View {
         Text("Editor")
       } footer: {
         footnote(
-          "The font sets 'guifont' for this session; set it in your config to keep it. Ligatures controls whether the font combines sequences like -> or !=. An Option key acting as Meta sends <M-…> chords instead of the characters it types on your layout. On another layout, keys in Normal, Visual and Operator-pending mode act as on your English one through 'langmap', unless your config sets its own; typed text and the command line stay as typed. Ctrl, Command and Meta chords always use the English layout. At a scroll speed of 1×, text follows your fingers on the trackpad. Glide fades the cursor's whole trail, Warp makes it a solid smear, Comet adds a glow around the cursor and its trail, Blaze outlines it and Rainbow colours it. The cursor glides only while Reduce motion is off in Accessibility settings. Frosted floating windows blur what is behind them and fade in and out; off, they are opaque and show at once.",
+          "The font sets 'guifont' for this session; set it in your config to keep it. Ligatures controls whether the font combines sequences like -> or !=. An Option key acting as Meta sends <M-…> chords instead of the characters it types on your layout. On another layout, keys in Normal, Visual and Operator-pending mode act as on your English one through 'langmap', unless your config sets its own; typed text and the command line stay as typed. Ctrl, Command and Meta chords always use the English layout. At a scroll speed of 1×, text follows your fingers on the trackpad. Glide fades the cursor's whole trail, Warp makes it a solid smear, Comet adds a glow around the cursor and its trail, Blaze outlines it and Rainbow colours it. The cursor glides only while Reduce motion is off in Accessibility settings. Frosted floating windows blur what is behind them and fade in and out; off, they are opaque and show at once. Floating command line shows it near the top of the window instead of in the last row, unless noice.nvim is there to draw it.",
         )
       }
 

@@ -205,9 +205,15 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
   private func showSettings(session: EditorSession, tab: String? = nil) {
     if settingsWindowController == nil || settingsSession !== session {
       settingsWindowController?.close()
-      settingsWindowController = .init(store: session.store) { [weak self] isEnabled in
-        self?.sessions.forEach { $0.store.dispatch(Actions.SetLigaturesEnabled(value: isEnabled)) }
-      }
+      settingsWindowController = .init(
+        store: session.store,
+        setLigaturesEnabled: { [weak self] isEnabled in
+          self?.sessions.forEach { $0.store.dispatch(Actions.SetLigaturesEnabled(value: isEnabled)) }
+        },
+        applyCommandLineSetting: { [weak self] in
+          self?.sessions.forEach { $0.applyCommandLineSetting() }
+        },
+      )
       settingsSession = session
       if let renderContext = session.renderContext {
         settingsWindowController!.update(renderContext: renderContext)

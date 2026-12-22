@@ -486,6 +486,30 @@ struct NeovimIntegrationTests {
     session.harness.expectClean()
   }
 
+  @Test func `the command line shows in Nimb's own grid once asked for`() async throws {
+    let session = NeovimSession(size: .init(columnsCount: 60, rowsCount: 20))
+    try await session.waitUntil { $0.windowGrid != nil }
+    let api = session.neovim.api
+    func isShown(_ text: String) -> (NeovimSession) -> Bool {
+      { $0.state.grids[Grid.CommandLineID]?.trimmedText.contains { $0.hasSuffix(text) } == true }
+    }
+
+    #expect(try await api.allowsExternalCommandLine())
+    api.setCommandLineExternal(true)
+    _ = try await api.nvimInput(keys: ":set number<Left>")
+    try await session.waitUntil(isShown(":set number"))
+    #expect(session.state.cursor?.gridID == Grid.CommandLineID)
+
+    _ = try await api.nvimInput(keys: "<End><C-u>set nu<Tab>")
+    try await session.waitUntil { $0.state.grids[Grid.CompletionsID]?.isHidden == false }
+
+    _ = try await api.nvimInput(keys: "<C-e><Esc>")
+    try await session.waitUntil { $0.state.grids[Grid.CommandLineID]?.isHidden == true }
+    #expect(session.state.cursor?.gridID == session.windowGrid?.id)
+    _ = try await session.quit()
+    session.harness.expectClean()
+  }
+
   @Test func `nimb-gui edits leave insert mode first`() async throws {
     // Wide enough for the error at the end to fit on one line, without a hit-enter prompt.
     let session = NeovimSession(size: .init(columnsCount: 120, rowsCount: 12))

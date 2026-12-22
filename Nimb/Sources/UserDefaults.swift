@@ -141,6 +141,15 @@ extension UserDefaults {
     }
   }
 
+  var isCommandLineFloating: Bool {
+    get {
+      bool(forKey: "floatingCommandLine")
+    }
+    set {
+      set(newValue, forKey: "floatingCommandLine")
+    }
+  }
+
   var keepsNeovimRunningWhenWindowCloses: Bool {
     get {
       object(forKey: "keepsNeovimRunningWhenWindowCloses") as? Bool ?? true
