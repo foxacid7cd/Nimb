@@ -117,7 +117,6 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     var origin: SIMD2<Float>
     var scrollOffset: Float = 0
     var pass = Pass.atRest.rawValue
-    var opacity: Float = 1
   }
 
   private enum Pass: Float {
@@ -350,7 +349,8 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     let grid: DrawnGrid
     let style: GridFloatLayers.Style
     let isAttached: Bool
-    let fade: Double
+    /// From 0 as it opens to 1 once it is there.
+    let progress: Double
     let isTranslucent: Bool
   }
 
@@ -378,8 +378,9 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   /// cannot be read to show what is behind them.
   private struct FloatTextures {
     let canvas: MTLTexture
-    /// The canvas as it was before a layer.
+    /// The canvas as it was before a layer, or a layer that is still opening.
     let snapshot: MTLTexture
+    let opening: MTLTexture
     /// A quarter of the size.
     let blurred: MTLTexture
     let blurring: MTLTexture
@@ -399,6 +400,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       guard
         let canvas = makeTexture(width, height),
         let snapshot = makeTexture(width, height),
+        let opening = makeTexture(width, height),
         let blurred = makeTexture((width + 3) / 4, (height + 3) / 4),
         let blurring = makeTexture((width + 3) / 4, (height + 3) / 4)
       else {
@@ -406,6 +408,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       }
       self.canvas = canvas
       self.snapshot = snapshot
+      self.opening = opening
       self.blurred = blurred
       self.blurring = blurring
     }
@@ -427,13 +430,10 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   /// How floating windows look, in points.
   private static let floatCornerRadius = 6.0
   private static let floatTint = 0.62
-  private static let floatShadowRadius = 18.0
-  private static let floatShadowOffset = 6.0
-  private static let floatShadowOpacity: Float = 0.8
   private static let floatRim: Float = 0.12
   private static let floatBlurDeviation = 7.0
-  /// How far below its place one starts as it opens.
-  private static let floatRise = 6.0
+  /// Of the blur one opens out of.
+  private static let floatOpeningDeviation = 4.0
 
   /// Called once a grid's first frame has finished rendering.
   nonisolated(unsafe) var onFirstFrameReady: (@MainActor @Sendable (Grid.ID) -> Void)? = nil
@@ -474,13 +474,11 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     fatalError("init(coder:) has not been implemented")
   }
 
-  /// Splits the grids into those below and the layers of floating windows,
-  /// each as far as it has opened.
+  /// Splits the grids into those below and the layers of floating windows.
   private static func makeFrame(
     _ grids: [DrawnGrid],
     state: inout State,
     at now: CFTimeInterval,
-    scale: CGFloat,
     surfaceSize: CGSize,
   )
   -> DrawnFrame {
@@ -504,21 +502,18 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     }
     return .init(
       grids: grids.filter { state.floats[$0.id] == nil },
-      layers: layers.map { layer in
-        layer.map { item in
-          var grid = floats[item.index]
-          let fade = state.floatAnimation.progress(of: grid.id, at: now)
-          if item.style == .panel {
-            grid.frame.origin.y -= ((1 - fade) * floatRise * scale).rounded() / scale
-          }
-          return .init(
-            grid: grid,
+      layers: layers.flatMap { layer in
+        let drawn = layer.map { item in
+          DrawnFloat(
+            grid: floats[item.index],
             style: item.style,
-            isAttached: item.isAttached,
-            fade: fade,
+            isAttached: item.host != nil,
+            progress: state.floatAnimation.progress(of: floats[item.host ?? item.index].id, at: now),
             isTranslucent: effects.isTranslucent,
           )
         }
+        // Those still opening are drawn apart, with the ones that opened together.
+        return Dictionary(grouping: drawn, by: \.progress).sorted { $0.key > $1.key }.map(\.value)
       },
     )
   }
@@ -837,7 +832,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
         )
       }
 
-      var frame = Self.makeFrame(grids, state: &state, at: now, scale: scale, surfaceSize: surfaceSize)
+      var frame = Self.makeFrame(grids, state: &state, at: now, surfaceSize: surfaceSize)
       frame.redrawReceivedAt = state.redrawReceivedAt
       if
         let grid = grids.last(where: { $0.metalFrame.scene.cursor != nil }),
@@ -1250,8 +1245,8 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     encoder.setFragmentBytes(&uniforms, length: MemoryLayout<GridMetalGlass>.stride, index: 0)
   }
 
-  /// Draws floating windows that do not overlap onto the canvas: first their
-  /// shadows, then each over what was behind it.
+  /// Draws floating windows that do not overlap onto the canvas, each over what
+  /// was behind it. Ones still opening are drawn aside, then blurred onto it.
   private func encode(
     _ layer: [DrawnFloat],
     textures: FloatTextures,
@@ -1261,7 +1256,9 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     commandBuffer: MTLCommandBuffer,
   ) {
     let textureSize = (width: textures.canvas.width, height: textures.canvas.height)
-    if layer.contains(where: { $0.style == .sheet }), let encoder = commandBuffer.makeBlitCommandEncoder() {
+    let progress = layer.first?.progress ?? 1
+    let isOpening = progress < 1
+    if isOpening || layer.contains(where: { $0.style == .sheet }), let encoder = commandBuffer.makeBlitCommandEncoder() {
       encoder.copy(from: textures.canvas, to: textures.snapshot)
       encoder.endEncoding()
     }
@@ -1286,21 +1283,19 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
           Float(frame.maxX * scale),
           Float((CGFloat(viewportSize.y) - frame.minY) * scale),
         ),
-        fade: Float(float.fade),
+        fade: Float(progress),
       )
       switch float.style {
       case .plain:
         return (float.grid, nil)
 
       case .sheet:
-        return (float.grid, .init(uniforms: uniforms, backdrop: textures.snapshot))
+        return (float.grid, .init(uniforms: uniforms, backdrop: isOpening ? textures.canvas : textures.snapshot))
 
       case .panel:
         uniforms.cornerRadius = float.isAttached || spansSurface ? 0 : Float(Self.floatCornerRadius * scale)
         uniforms.tint = float.isTranslucent ? Float(Self.floatTint) : 1
         uniforms.backdropScale = 0.25
-        uniforms.shadowRadius = Float(Self.floatShadowRadius * scale)
-        uniforms.shadowOffset = Float(Self.floatShadowOffset * scale)
         uniforms.rim = float.isAttached || spansSurface ? 0 : Self.floatRim
         return (float.grid, .init(uniforms: uniforms, backdrop: textures.blurred))
       }
@@ -1315,32 +1310,11 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     )
 
     let renderPassDescriptor = MTLRenderPassDescriptor()
-    renderPassDescriptor.colorAttachments[0].texture = textures.canvas
+    renderPassDescriptor.colorAttachments[0].texture = isOpening ? textures.snapshot : textures.canvas
     renderPassDescriptor.colorAttachments[0].loadAction = .load
     renderPassDescriptor.colorAttachments[0].storeAction = .store
     guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: renderPassDescriptor) else {
       return
-    }
-    let reach = Self.floatShadowRadius + Self.floatShadowOffset
-    encoder.setRenderPipelineState(renderer.shadowPipelineState)
-    for (float, drawn) in zip(layer, floats) where float.style == .panel && !float.isAttached {
-      guard var glass = drawn.glass?.uniforms else {
-        continue
-      }
-      let rect = float.grid.frame.insetBy(dx: -reach, dy: -reach)
-      var quad = GridMetalQuadInstance(
-        origin: .init(Float(rect.minX), Float(rect.minY)),
-        size: .init(Float(rect.width), Float(rect.height)),
-        color: .init(0, 0, 0, Self.floatShadowOpacity),
-        rowSlot: 0,
-      )
-      var uniforms = MetalUniforms(viewportSize: viewportSize, origin: .zero)
-      var rowOffset = SIMD2<Float>.zero
-      encoder.setVertexBytes(&quad, length: MemoryLayout<GridMetalQuadInstance>.stride, index: 0)
-      encoder.setVertexBytes(&uniforms, length: MemoryLayout<MetalUniforms>.stride, index: 1)
-      encoder.setVertexBytes(&rowOffset, length: MemoryLayout<SIMD2<Float>>.stride, index: 2)
-      encoder.setFragmentBytes(&glass, length: MemoryLayout<GridMetalGlass>.stride, index: 0)
-      encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
     for (grid, glass) in floats {
       encode(
@@ -1353,6 +1327,85 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
         encoder: encoder,
       )
     }
+    encoder.endEncoding()
+
+    guard isOpening else {
+      return
+    }
+    for (float, drawn) in zip(layer, floats) where !float.isAttached {
+      guard let glass = drawn.glass?.uniforms else {
+        continue
+      }
+      encodeOpening(
+        glass,
+        deviation: float.style == .panel ? Self.floatOpeningDeviation * scale * (1 - progress) : 0,
+        textures: textures,
+        renderer: renderer,
+        commandBuffer: commandBuffer,
+      )
+    }
+  }
+
+  /// Blurs one window from `textures.snapshot` onto the canvas.
+  private func encodeOpening(
+    _ glass: GridMetalGlass,
+    deviation: Double,
+    textures: FloatTextures,
+    renderer: GridMetalRenderer,
+    commandBuffer: MTLCommandBuffer,
+  ) {
+    let area = CGRect(
+      x: CGFloat(glass.rect.x),
+      y: CGFloat(glass.rect.y),
+      width: CGFloat(glass.rect.z - glass.rect.x),
+      height: CGFloat(glass.rect.w - glass.rect.y),
+    )
+    encodeScreenPass(
+      renderer.backdropBlurPipelineState,
+      from: textures.snapshot,
+      to: textures.opening,
+      area: area.insetBy(dx: 0, dy: -(deviation * 2.5).rounded(.up) - 1),
+      spread: .init(Float(deviation), 0),
+      commandBuffer: commandBuffer,
+    )
+    encodeScreenPass(
+      renderer.openingPipelineState,
+      from: textures.opening,
+      to: textures.canvas,
+      area: area,
+      spread: .init(0, Float(deviation)),
+      glass: glass,
+      commandBuffer: commandBuffer,
+    )
+  }
+
+  /// Fills `area` of `target`, in its pixels, from `source`. With `glass`, blends over what is there.
+  private func encodeScreenPass(
+    _ pipelineState: MTLRenderPipelineState,
+    from source: MTLTexture,
+    to target: MTLTexture,
+    area: CGRect,
+    spread: SIMD2<Float> = .zero,
+    glass: GridMetalGlass? = nil,
+    commandBuffer: MTLCommandBuffer,
+  ) {
+    let area = area.integral.intersection(.init(x: 0, y: 0, width: target.width, height: target.height))
+    let descriptor = MTLRenderPassDescriptor()
+    descriptor.colorAttachments[0].texture = target
+    descriptor.colorAttachments[0].loadAction = glass == nil ? .dontCare : .load
+    descriptor.colorAttachments[0].storeAction = .store
+    guard !area.isEmpty, let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
+      return
+    }
+    var spread = spread
+    encoder.setRenderPipelineState(pipelineState)
+    encoder.setScissorRect(.init(x: Int(area.minX), y: Int(area.minY), width: Int(area.width), height: Int(area.height)))
+    encoder.setFragmentTexture(source, index: 0)
+    encoder.setFragmentBytes(&spread, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
+    if var glass {
+      encoder.setFragmentBytes(&glass, length: MemoryLayout<GridMetalGlass>.stride, index: 1)
+    }
+    encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     encoder.endEncoding()
   }
 
@@ -1367,7 +1420,6 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     let deviation = Self.floatBlurDeviation * scale / 4
     // In the small texture's pixels; the first two passes also cover what the last ones reach.
     let reach = (deviation * 2.5).rounded(.up) + 2
-    let size = (width: textures.blurred.width, height: textures.blurred.height)
     let surfaceHeight = CGFloat(textures.canvas.height) / scale
     let area = CGRect(
       x: rect.minX * scale / 4,
@@ -1375,48 +1427,28 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       width: rect.width * scale / 4,
       height: rect.height * scale / 4,
     )
-    func encodePass(
-      _ pipelineState: MTLRenderPipelineState,
-      from source: MTLTexture,
-      to target: MTLTexture,
-      area: CGRect,
-      spread: SIMD2<Float> = .zero,
-    ) {
-      let area = area.integral.intersection(.init(x: 0, y: 0, width: size.width, height: size.height))
-      let descriptor = MTLRenderPassDescriptor()
-      descriptor.colorAttachments[0].texture = target
-      descriptor.colorAttachments[0].loadAction = .dontCare
-      descriptor.colorAttachments[0].storeAction = .store
-      guard !area.isEmpty, let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
-        return
-      }
-      var spread = spread
-      encoder.setRenderPipelineState(pipelineState)
-      encoder.setScissorRect(.init(x: Int(area.minX), y: Int(area.minY), width: Int(area.width), height: Int(area.height)))
-      encoder.setFragmentTexture(source, index: 0)
-      encoder.setFragmentBytes(&spread, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
-      encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
-      encoder.endEncoding()
-    }
-    encodePass(
+    encodeScreenPass(
       renderer.backdropShrinkPipelineState,
       from: textures.canvas,
       to: textures.blurred,
       area: area.insetBy(dx: -reach, dy: -reach),
+      commandBuffer: commandBuffer,
     )
-    encodePass(
+    encodeScreenPass(
       renderer.backdropBlurPipelineState,
       from: textures.blurred,
       to: textures.blurring,
       area: area.insetBy(dx: -2, dy: -reach),
       spread: .init(Float(deviation), 0),
+      commandBuffer: commandBuffer,
     )
-    encodePass(
+    encodeScreenPass(
       renderer.backdropBlurPipelineState,
       from: textures.blurring,
       to: textures.blurred,
       area: area.insetBy(dx: -2, dy: -2),
       spread: .init(0, Float(deviation)),
+      commandBuffer: commandBuffer,
     )
   }
 
@@ -1530,8 +1562,6 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       rowOffsetsBuffer: rowOffsetsBuffer,
       encoder: encoder,
     )
-    var uniforms = uniforms
-    uniforms.opacity = glass?.uniforms.fade ?? 1
     encodeQuadInstances(
       metalFrame.scene.decorationQuads,
       kind: .decorationQuads,

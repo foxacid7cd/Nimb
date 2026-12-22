@@ -5,10 +5,10 @@ import NimbState
 import QuartzCore
 
 /// Groups floating windows into layers. Windows of one layer never overlap, so
-/// they share one picture of what is behind them and cast no shadow on each other.
+/// they share one picture of what is behind them.
 public struct GridFloatLayers: Equatable, Sendable {
   public enum Style: Equatable, Sendable {
-    /// A frosted card with a shadow.
+    /// A frosted card.
     case panel
     /// Covers the whole surface or is a mere sliver: what is behind stays sharp.
     case sheet
@@ -20,14 +20,14 @@ public struct GridFloatLayers: Equatable, Sendable {
     /// Into the frames the layers were made from.
     public var index: Int
     public var style: Style
-    /// Fills the panel below it, as text does a separate border window, and
-    /// looks like a part of it.
-    public var isAttached = false
+    /// The panel this one fills, as text does a separate border window, and
+    /// looks like a part of.
+    public var host: Int? = nil
 
-    public init(index: Int, style: Style, isAttached: Bool = false) {
+    public init(index: Int, style: Style, host: Int? = nil) {
       self.index = index
       self.style = style
-      self.isAttached = isAttached
+      self.host = host
     }
   }
 
@@ -47,16 +47,16 @@ public struct GridFloatLayers: Equatable, Sendable {
         } else {
           .panel
         }
-      let isAttached = style == .panel && layers.last?.contains { item in
-        item.style == .panel && Self.fills(rect, frames[item.index].rect, cellSize: cellSize)
-      } == true
+      let host = style != .panel ? nil : layers.last?.first { item in
+        item.style == .panel && item.host == nil && Self.fills(rect, frames[item.index].rect, cellSize: cellSize)
+      }?.index
       let overlaps = layers.last?.contains { item in
         frames[item.index].rect.insetBy(dx: 0.5, dy: 0.5).intersects(rect)
       } ?? true
-      if overlaps, !isAttached {
+      if overlaps, host == nil {
         layers.append([])
       }
-      layers[layers.count - 1].append(.init(index: index, style: style, isAttached: isAttached))
+      layers[layers.count - 1].append(.init(index: index, style: style, host: host))
     }
   }
 
@@ -68,9 +68,9 @@ public struct GridFloatLayers: Equatable, Sendable {
   }
 }
 
-/// Fades floating windows in as they open.
+/// Brings floating windows in as they open.
 public struct GridFloatAnimation: Sendable {
-  private static let duration: CFTimeInterval = 0.12
+  private static let duration: CFTimeInterval = 0.15
   /// A window opening this soon where another closed replaces it, as a
   /// completion menu does on every key, and shows at once.
   private static let replacementLimit: CFTimeInterval = 0.25

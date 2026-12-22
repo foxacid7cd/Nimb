@@ -45,8 +45,6 @@ public struct GridMetalGlass {
   public var fade: Float
   /// The picture's pixels per drawable pixel.
   public var backdropScale: Float
-  public var shadowRadius: Float
-  public var shadowOffset: Float
   /// How bright the line along the edge is.
   public var rim: Float
 
@@ -56,8 +54,6 @@ public struct GridMetalGlass {
     tint: Float = 1,
     fade: Float = 1,
     backdropScale: Float = 1,
-    shadowRadius: Float = 0,
-    shadowOffset: Float = 0,
     rim: Float = 0,
   ) {
     self.rect = rect
@@ -65,8 +61,6 @@ public struct GridMetalGlass {
     self.tint = tint
     self.fade = fade
     self.backdropScale = backdropScale
-    self.shadowRadius = shadowRadius
-    self.shadowOffset = shadowOffset
     self.rim = rim
   }
 }

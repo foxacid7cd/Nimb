@@ -23,7 +23,7 @@ struct GridFloatLayersTests {
 
   @Test func `text inside a separate border window is a part of it`() {
     #expect(layers(cells(10, 2, 30, 20), cells(11, 3, 28, 18)) == [
-      [Item(index: 0, style: .panel), Item(index: 1, style: .panel, isAttached: true)],
+      [Item(index: 0, style: .panel), Item(index: 1, style: .panel, host: 0)],
     ])
   }
 
@@ -51,7 +51,7 @@ struct GridFloatLayersTests {
 struct GridFloatAnimationTests {
   private static let rect = CGRect(x: 10, y: 10, width: 100, height: 50)
 
-  @Test func `a window fades in once`() {
+  @Test func `a window opens once`() {
     var animation = GridFloatAnimation()
     animation.update(visible: [2: Self.rect], at: 10, isAnimated: true)
     let first = animation.progress(of: 2, at: 10)
@@ -71,7 +71,7 @@ struct GridFloatAnimationTests {
     #expect(animation.progress(of: 4, at: 11.06) < 1)
   }
 
-  @Test func `nothing fades when motion is reduced`() {
+  @Test func `nothing animates when motion is reduced`() {
     var animation = GridFloatAnimation()
     animation.update(visible: [2: Self.rect], at: 10, isAnimated: false)
     #expect(animation.progress(of: 2, at: 10) == 1 && !animation.isRunning)
@@ -119,7 +119,7 @@ struct GridGlassRenderingTests {
     let encoder = try #require(commandBuffer.makeRenderCommandEncoder(descriptor: pass))
     var quad = GridMetalQuadInstance(origin: .zero, size: .init(16, 16), color: .init(0, 0, 0, 1), rowSlot: 0)
     var glass = glass
-    let uniforms: [Float] = [16, 16, 0, 0, 0, 0, 1, 0]
+    let uniforms: [Float] = [16, 16, 0, 0, 0, 0]
     let rowOffsets: [Float] = [0, 0]
     encoder.setRenderPipelineState(renderer.glassPipelineState)
     encoder.setVertexBytes(&quad, length: MemoryLayout<GridMetalQuadInstance>.stride, index: 0)
