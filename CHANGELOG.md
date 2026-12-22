@@ -6,6 +6,8 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
 ### Added
 
 - Jumps of a screen or more, such as `gg`, `G` or a distant search match, slide
@@ -17,6 +19,10 @@ Notable changes to Nimb. The format follows
 - **Settings → Floating command line** shows the command line near the top of the
   window, out of a short blur, with its completions below it, instead of in the
   last row. It is off unless you turn it on, and steps aside for noice.nvim.
+- **Settings → Ligatures** turns off a font's ligatures, such as `->` or `!=`
+  drawn as one glyph.
+- Ligatures now cross highlight boundaries: adjacent text in one font is shaped
+  together even when its colours differ.
 
 ### Changed
 
@@ -25,6 +31,10 @@ Notable changes to Nimb. The format follows
   Appearance**. Moving the cursor no longer brings it up.
 - Settings has an Appearance tab for the font, the cursor and floating windows,
   and explains each setting under its name.
+- The cursor's trail tapers from the cursor to a rounded tip and straightens as
+  it lands, instead of ending as a slanted block.
+- The cursor lands at once on a step of a cell or two, so it no longer lags
+  behind the text as you type or delete, and other short moves are quicker.
 
 ### Removed
 
@@ -43,27 +53,12 @@ Notable changes to Nimb. The format follows
   cursor change together in one frame.
 - The cursor no longer trails behind the text when deleting one character at a
   time in fonts whose width is not a whole number of pixels.
+- Dragging a split no longer stalls and jumps while the cursor is animated.
 - Switching the renderer in **Settings → Advanced** redraws the window at once
   and without a flicker, instead of leaving it empty or out of date until the
   text changes.
 - Removing the last environment variable in **Settings → Startup** no longer
   crashes Nimb.
-
-## [0.5.2] - 2026-12-22
-
-### Added
-
-- **Settings → Ligatures** turns off a font's ligatures, such as `->` or `!=`
-  drawn as one glyph.
-- Ligatures now cross highlight boundaries: adjacent text in one font is shaped
-  together even when its colours differ.
-
-### Changed
-
-- The cursor's trail tapers from the cursor to a rounded tip and straightens as
-  it lands, instead of ending as a slanted block.
-- The cursor lands at once on a step of a cell or two, so it no longer lags
-  behind the text as you type or delete, and other short moves are quicker.
 
 ## [0.4.0] - 2026-12-21
 
@@ -127,8 +122,8 @@ Neovim 0.13.0.
   waits for closed files as `$EDITOR`.
 - `:NimbSettings`, `:NimbNewWindow` and `:checkhealth nimb-gui`.
 
-[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.5.2...HEAD
-[0.5.2]: https://github.com/foxacid7cd/Nimb/compare/v0.4.0...v0.5.2
+[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/foxacid7cd/Nimb/compare/v0.4.0...v0.6.0
 [0.4.0]: https://github.com/foxacid7cd/Nimb/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/foxacid7cd/Nimb/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/foxacid7cd/Nimb/compare/v0.1.1...v0.2.0
