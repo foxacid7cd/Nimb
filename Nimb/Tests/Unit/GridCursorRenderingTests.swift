@@ -39,7 +39,7 @@ struct GridCursorRenderingTests {
   @Test func `glide narrows and fades toward the tail`() throws {
     let red = try render([.init(12, 12), .init(16, 12), .init(16, 4), .init(12, 4)], tail: .init(0, 8), effectRadius: 2)
     #expect(red[8][13] == 255 && red[8][15] == 255)
-    #expect(red[5][9] > 200 && red[11][9] == red[5][9])
+    #expect(red[5][9] > 200 && red[10][9] == red[5][9])
     #expect(red[8][10] > 200)
     #expect(red[8][4] > 60 && red[8][4] < 200)
     #expect(red[8][1] < red[8][4])
@@ -121,7 +121,7 @@ struct GridCursorRenderingTests {
   @Test func `warp reaches full trail opacity closer to the tail than glide`() throws {
     let warp = try renderPixels(tail: .init(0, 8), effectRadius: 2, shader: .warp)
     let glide = try renderPixels(tail: .init(0, 8), effectRadius: 2)
-    #expect(warp[5][9].red > 200 && warp[11][9].red > 200)
+    #expect(warp[5][9].red > 200 && warp[10][9].red > 200)
     #expect(warp[8][4].red > 200)
     #expect(glide[8][4].red < warp[8][4].red)
     #expect(warp[3][9].red == 0)
@@ -132,7 +132,7 @@ struct GridCursorRenderingTests {
     let pixels = try renderPixels(tail: .init(0, 8), effectRadius: 2, shader: shader)
     let middle = pixels[8][11].alpha
     #expect(middle > 0)
-    #expect(pixels[5][11].alpha == middle && pixels[11][11].alpha == middle)
+    #expect(pixels[5][11].alpha == middle && pixels[10][11].alpha == middle)
     #expect(pixels[8][16].alpha == 0 && pixels[5][16].alpha == 0)
   }
 
