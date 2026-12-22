@@ -39,13 +39,11 @@ public struct GridMetalTextScroll: Equatable, Sendable {
 public struct GridMetalGlass {
   /// How much of an opaque background colour covers what is behind.
   public var tint: Float
-  public var fade: Float
   /// The picture's pixels per drawable pixel.
   public var backdropScale: Float
 
-  public init(tint: Float = 1, fade: Float = 1, backdropScale: Float = 1) {
+  public init(tint: Float = 1, backdropScale: Float = 1) {
     self.tint = tint
-    self.fade = fade
     self.backdropScale = backdropScale
   }
 }

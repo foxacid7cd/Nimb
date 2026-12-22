@@ -96,20 +96,6 @@ struct GridFloatAnimationTests {
     animation.update(visible: [3: Self.rect], at: 11.02, isAnimated: true)
     #expect(animation.closing(at: 11.02).isEmpty)
   }
-
-  @Test func `a window is filled once, and only soon after it opened`() {
-    var animation = GridFloatAnimation()
-    animation.update(visible: [2: Self.rect], at: 10, isAnimated: true)
-    animation.update(visible: [2: Self.rect], at: 10.2, isAnimated: true)
-    let isFilled = animation.fill(2, at: 10.2)
-    #expect(isFilled && animation.progress(of: 2, at: 10.2) < 1)
-    let isFilledAgain = animation.fill(2, at: 10.3)
-    #expect(!isFilledAgain)
-    animation.update(visible: [2: Self.rect, 3: Self.rect.offsetBy(dx: 200, dy: 0)], at: 11, isAnimated: true)
-    animation.update(visible: [2: Self.rect, 3: Self.rect.offsetBy(dx: 200, dy: 0)], at: 12, isAnimated: true)
-    let isFilledLate = animation.fill(3, at: 12)
-    #expect(!isFilledLate)
-  }
 }
 
 @Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "needs a Metal device"))

@@ -310,7 +310,6 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     /// The floating windows of the last frame.
     var drawnFloats = [DrawnGrid]()
     var closingFloats = [DrawnGrid]()
-    var underlays = [Grid.ID: DrawnGrid]()
     var floatEffects = FloatEffects()
     var cellSize = CGSize.zero
     var isMotionBlurred = true
@@ -336,7 +335,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   }
 
   private struct DrawnGrid {
-    var id: Grid.ID
+    let id: Grid.ID
     let metalFrame: GridPreparedMetalFrame
     let frame: CGRect
     var firstFrameGeneration: Int? = nil
@@ -351,13 +350,6 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       still.scrollOffset = 0
       still.blurTravel = 0
       return still
-    }
-
-    /// How it looked, under its new contents. Negative, so it has its own buffers.
-    var underlay: Self {
-      var underlay = still
-      underlay.id = -id - 1
-      return underlay
     }
 
     var isBlurred: Bool {
@@ -400,7 +392,6 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     let canvas: MTLTexture
     /// The canvas as it was before a layer, or with windows that open or close.
     let snapshot: MTLTexture
-    let opening: MTLTexture
     /// A quarter of the size.
     let blurred: MTLTexture
     let blurring: MTLTexture
@@ -420,7 +411,6 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       guard
         let canvas = makeTexture(width, height),
         let snapshot = makeTexture(width, height),
-        let opening = makeTexture(width, height),
         let blurred = makeTexture((width + 3) / 4, (height + 3) / 4),
         let blurring = makeTexture((width + 3) / 4, (height + 3) / 4)
       else {
@@ -428,7 +418,6 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       }
       self.canvas = canvas
       self.snapshot = snapshot
-      self.opening = opening
       self.blurred = blurred
       self.blurring = blurring
     }
@@ -450,8 +439,6 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   /// How floating windows look, in points.
   private static let floatTint = 0.62
   private static let floatBlurDeviation = 7.0
-  /// Of the blur one opens out of.
-  private static let floatOpeningDeviation = 4.0
 
   /// Called once a grid's first frame has finished rendering.
   nonisolated(unsafe) var onFirstFrameReady: (@MainActor @Sendable (Grid.ID) -> Void)? = nil
@@ -515,22 +502,14 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     return .init(
       grids: grids.filter { state.floats[$0.id] == nil },
       layers: layers.map { layer in
-        layer.flatMap { item in
-          let grid = floats[item.index]
-          let float = DrawnFloat(
-            grid: grid,
+        layer.map { item in
+          .init(
+            grid: floats[item.index],
             style: item.style,
             isAttached: item.host != nil,
             progress: progress(floats[item.host ?? item.index].id),
             isTranslucent: effects.isTranslucent,
           )
-          guard let underlay = state.underlays[grid.id] else {
-            return [float]
-          }
-          return [
-            .init(grid: underlay, style: item.style, isAttached: float.isAttached, progress: 1, isTranslucent: float.isTranslucent),
-            float,
-          ]
         }
       },
     )
@@ -547,23 +526,11 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     let effects = state.floatEffects
     let visible = Dictionary(uniqueKeysWithValues: windows.map { ($0.id, $0.frame) })
     state.floatAnimation.update(visible: visible, at: now, isAnimated: effects.isEnabled && effects.isAnimated)
-    for grid in windows {
-      if
-        let last = state.drawnFloats.first(where: { $0.id == grid.id }),
-        last.frame == grid.frame,
-        grid.metalFrame.scene.glyphs.instances.count > last.metalFrame.scene.glyphs.instances.count * 2 + 100,
-        state.floatAnimation.fill(grid.id, at: now)
-      {
-        state.underlays[grid.id] = last.underlay
-      }
-    }
-
     let animation = state.floatAnimation
     let closing = animation.closing(at: now)
     state.closingFloats += state.drawnFloats.filter { visible[$0.id] == nil }.map(\.still)
     state.closingFloats.removeAll { closing[$0.id] == nil || visible[$0.id] != nil }
     state.drawnFloats = windows
-    state.underlays = state.underlays.filter { visible[$0.key] != nil && animation.progress(of: $0.key, at: now) < 1 }
     if !closing.isEmpty || visible.keys.contains(where: { animation.progress(of: $0, at: now) < 1 }) {
       state.hasPendingFrame = true
     }
@@ -971,10 +938,6 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     for grid in grids {
       bufferCache(for: grid.id, renderer: renderer).advance()
     }
-    if bufferCaches.keys.contains(where: { $0 < 0 }) {
-      let ids = Set(grids.map(\.id))
-      bufferCaches = bufferCaches.filter { $0.key >= 0 || ids.contains($0.key) }
-    }
     if !grids.contains(where: \.isBlurred) {
       blurSource = nil
     }
@@ -1335,7 +1298,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   }
 
   /// Draws the windows of a layer that are equally far open. Ones not all the
-  /// way there are drawn aside, then blurred onto the canvas.
+  /// way there are drawn aside, then faded onto the canvas.
   private func encode(
     _ layer: [DrawnFloat],
     progress: Double,
@@ -1352,7 +1315,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       encoder.endEncoding()
     }
     let floats = layer.map { float -> (grid: DrawnGrid, glass: Glass?) in
-      var uniforms = GridMetalGlass(fade: Float(progress))
+      var uniforms = GridMetalGlass()
       switch float.style {
       case .plain:
         return (float.grid, nil)
@@ -1398,66 +1361,35 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     guard isOpening else {
       return
     }
-    for (float, drawn) in zip(layer, floats) where !float.isAttached {
-      guard
-        let glass = drawn.glass?.uniforms,
-        let scissor = scissorRect(float.grid.frame, scale: scale, textureSize: textureSize)
-      else {
+    for float in layer where !float.isAttached {
+      guard let scissor = scissorRect(float.grid.frame, scale: scale, textureSize: textureSize) else {
         continue
       }
-      encodeOpening(
-        glass,
+      encodeScreenPass(
+        renderer.fadePipelineState,
+        from: textures.snapshot,
+        to: textures.canvas,
         area: .init(x: scissor.x, y: scissor.y, width: scissor.width, height: scissor.height),
-        deviation: float.style == .panel ? Self.floatOpeningDeviation * scale * (1 - progress) : 0,
-        textures: textures,
-        renderer: renderer,
+        opacity: Float(progress),
         commandBuffer: commandBuffer,
       )
     }
   }
 
-  /// Blurs one window from `textures.snapshot` onto the canvas.
-  private func encodeOpening(
-    _ glass: GridMetalGlass,
-    area: CGRect,
-    deviation: Double,
-    textures: FloatTextures,
-    renderer: GridMetalRenderer,
-    commandBuffer: MTLCommandBuffer,
-  ) {
-    encodeScreenPass(
-      renderer.backdropBlurPipelineState,
-      from: textures.snapshot,
-      to: textures.opening,
-      area: area.insetBy(dx: 0, dy: -(deviation * 2.5).rounded(.up) - 1),
-      spread: .init(Float(deviation), 0),
-      commandBuffer: commandBuffer,
-    )
-    encodeScreenPass(
-      renderer.openingPipelineState,
-      from: textures.opening,
-      to: textures.canvas,
-      area: area,
-      spread: .init(0, Float(deviation)),
-      glass: glass,
-      commandBuffer: commandBuffer,
-    )
-  }
-
-  /// Fills `area` of `target`, in its pixels, from `source`. With `glass`, blends over what is there.
+  /// Fills `area` of `target`, in its pixels, from `source`. With `opacity`, blends over what is there.
   private func encodeScreenPass(
     _ pipelineState: MTLRenderPipelineState,
     from source: MTLTexture,
     to target: MTLTexture,
     area: CGRect,
     spread: SIMD2<Float> = .zero,
-    glass: GridMetalGlass? = nil,
+    opacity: Float? = nil,
     commandBuffer: MTLCommandBuffer,
   ) {
     let area = area.integral.intersection(.init(x: 0, y: 0, width: target.width, height: target.height))
     let descriptor = MTLRenderPassDescriptor()
     descriptor.colorAttachments[0].texture = target
-    descriptor.colorAttachments[0].loadAction = glass == nil ? .dontCare : .load
+    descriptor.colorAttachments[0].loadAction = opacity == nil ? .dontCare : .load
     descriptor.colorAttachments[0].storeAction = .store
     guard !area.isEmpty, let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
       return
@@ -1466,9 +1398,10 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     encoder.setRenderPipelineState(pipelineState)
     encoder.setScissorRect(.init(x: Int(area.minX), y: Int(area.minY), width: Int(area.width), height: Int(area.height)))
     encoder.setFragmentTexture(source, index: 0)
-    encoder.setFragmentBytes(&spread, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
-    if var glass {
-      encoder.setFragmentBytes(&glass, length: MemoryLayout<GridMetalGlass>.stride, index: 1)
+    if var opacity {
+      encoder.setFragmentBytes(&opacity, length: MemoryLayout<Float>.stride, index: 0)
+    } else {
+      encoder.setFragmentBytes(&spread, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
     }
     encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     encoder.endEncoding()

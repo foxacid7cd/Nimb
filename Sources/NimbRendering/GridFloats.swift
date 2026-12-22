@@ -68,7 +68,7 @@ public struct GridFloatLayers: Equatable, Sendable {
   }
 }
 
-/// Brings floating windows in as they open and out as they close.
+/// Fades floating windows in as they open and out as they close.
 public struct GridFloatAnimation: Sendable {
   private struct Closed {
     let id: Grid.ID
@@ -79,24 +79,19 @@ public struct GridFloatAnimation: Sendable {
     var isShown: Bool
   }
 
-  private static let openingDuration: CFTimeInterval = 0.15
-  private static let closingDuration: CFTimeInterval = 0.12
+  private static let duration: CFTimeInterval = 0.08
   /// A window opening this soon where another closed replaces it, as a
   /// completion menu does on every key, and shows at once.
   private static let replacementLimit: CFTimeInterval = 0.25
-  /// A picker opens empty and gets its list this much later at most.
-  private static let fillingLimit: CFTimeInterval = 0.5
 
   private var frames = [Grid.ID: CGRect]()
   private var openedAt = [Grid.ID: CFTimeInterval]()
-  /// When the windows that may still be filled opened.
-  private var fillableSince = [Grid.ID: CFTimeInterval]()
   private var closed = [Closed]()
 
   public init() { }
 
   /// The first frame already counts as one refresh in.
-  private static func remaining(since start: CFTimeInterval, at now: CFTimeInterval, of duration: CFTimeInterval) -> Double {
+  private static func remaining(since start: CFTimeInterval, at now: CFTimeInterval) -> Double {
     max(0, 1 - (max(0, now - start) + 1.0 / 120) / duration)
   }
 
@@ -106,7 +101,6 @@ public struct GridFloatAnimation: Sendable {
     for (id, rect) in frames where visible[id] == nil {
       closed.append(.init(id: id, rect: rect, time: now, progress: progress(of: id, at: now), isShown: isAnimated))
       openedAt[id] = nil
-      fillableSince[id] = nil
     }
     for (id, rect) in visible where frames[id] == nil {
       let replaced = closed.indices.filter { closed[$0].rect.intersects(rect) }
@@ -115,21 +109,10 @@ public struct GridFloatAnimation: Sendable {
       }
       if isAnimated, replaced.isEmpty {
         openedAt[id] = now
-        fillableSince[id] = now
       }
     }
-    openedAt = openedAt.filter { isAnimated && now - $0.value < Self.openingDuration }
-    fillableSince = fillableSince.filter { isAnimated && now - $0.value < Self.fillingLimit }
+    openedAt = openedAt.filter { isAnimated && now - $0.value < Self.duration }
     frames = visible
-  }
-
-  /// Brings in the first contents of a window that opened without them, once.
-  public mutating func fill(_ id: Grid.ID, at now: CFTimeInterval) -> Bool {
-    guard fillableSince.removeValue(forKey: id) != nil else {
-      return false
-    }
-    openedAt[id] = now
-    return true
   }
 
   /// From 0 as the window opens to 1 once it is there.
@@ -137,7 +120,7 @@ public struct GridFloatAnimation: Sendable {
     guard let openedAt = openedAt[id] else {
       return 1
     }
-    let remaining = Self.remaining(since: openedAt, at: now, of: Self.openingDuration)
+    let remaining = Self.remaining(since: openedAt, at: now)
     return 1 - remaining * remaining * remaining
   }
 
@@ -145,7 +128,7 @@ public struct GridFloatAnimation: Sendable {
   public func closing(at now: CFTimeInterval) -> [Grid.ID: Double] {
     var closing = [Grid.ID: Double]()
     for window in closed where window.isShown {
-      let remaining = Self.remaining(since: window.time, at: now, of: Self.closingDuration)
+      let remaining = Self.remaining(since: window.time, at: now)
       if remaining > 0 {
         closing[window.id] = window.progress * remaining * remaining
       }

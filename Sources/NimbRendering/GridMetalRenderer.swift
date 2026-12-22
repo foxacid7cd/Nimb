@@ -500,31 +500,26 @@ public final class GridMetalRenderer: @unchecked Sendable {
   }
 
   // One direction of a Gaussian blur; `spread` is its deviation along each axis.
-  static float4 blurred(float2 p, texture2d<float> source, float2 spread) {
-    float deviation = max(max(spread.x, spread.y), 0.01);
+  fragment float4 backdropBlurFragment(
+    float4 position [[position]],
+    texture2d<float> source [[texture(0)]],
+    constant float2 &spread [[buffer(0)]]
+  ) {
+    float deviation = max(spread.x, spread.y);
     float2 direction = spread / deviation;
     int reach = int(ceil(deviation * 2.5));
     float4 color = float4(0.0);
     float totalWeight = 0.0;
     for (int i = -reach; i <= reach; i++) {
       float weight = exp(-0.5 * float(i * i) / (deviation * deviation));
-      color += source.sample(backdropSampler, p + direction * float(i)) * weight;
+      color += source.sample(backdropSampler, position.xy + direction * float(i)) * weight;
       totalWeight += weight;
     }
     return color / totalWeight;
   }
 
-  fragment float4 backdropBlurFragment(
-    float4 position [[position]],
-    texture2d<float> source [[texture(0)]],
-    constant float2 &spread [[buffer(0)]]
-  ) {
-    return blurred(position.xy, source, spread);
-  }
-
   struct Glass {
     float tint;
-    float fade;
     float backdropScale;
   };
 
@@ -538,14 +533,13 @@ public final class GridMetalRenderer: @unchecked Sendable {
     return float4(mix(behind, in.color.rgb, in.color.a * glass.tint), 1.0);
   }
 
-  // The last direction of the blur a window opens out of, faded.
-  fragment float4 openingFragment(
+  // A copy that lets through what is there.
+  fragment float4 fadeFragment(
     float4 position [[position]],
     texture2d<float> source [[texture(0)]],
-    constant float2 &spread [[buffer(0)]],
-    constant Glass &glass [[buffer(1)]]
+    constant float &opacity [[buffer(0)]]
   ) {
-    return float4(blurred(position.xy, source, spread).rgb, 1.0) * glass.fade;
+    return float4(source.read(uint2(position.xy)).rgb, 1.0) * opacity;
   }
   """#
 
@@ -566,8 +560,8 @@ public final class GridMetalRenderer: @unchecked Sendable {
   public let backdropBlurPipelineState: MTLRenderPipelineState
   /// Backgrounds of a floating window, over the blurred backdrop.
   public let glassPipelineState: MTLRenderPipelineState
-  /// A floating window that is still opening.
-  public let openingPipelineState: MTLRenderPipelineState
+  /// A floating window that is opening or closing.
+  public let fadePipelineState: MTLRenderPipelineState
   public let glyphSamplerState: MTLSamplerState
 
   private let glyphAtlases = Mutex<[Int: GridMetalGlyphAtlas]>([:])
@@ -602,7 +596,7 @@ public final class GridMetalRenderer: @unchecked Sendable {
       let backdropShrinkFragment = library.makeFunction(name: "backdropShrinkFragment"),
       let backdropBlurFragment = library.makeFunction(name: "backdropBlurFragment"),
       let glassFragment = library.makeFunction(name: "glassFragment"),
-      let openingFragment = library.makeFunction(name: "openingFragment")
+      let fadeFragment = library.makeFunction(name: "fadeFragment")
     else {
       logger.error("Metal shader entry points missing")
       return nil
@@ -704,10 +698,10 @@ public final class GridMetalRenderer: @unchecked Sendable {
         fragmentFunction: glassFragment,
         isBlendingEnabled: false,
       )
-      openingPipelineState = try Self.makePipelineState(
+      fadePipelineState = try Self.makePipelineState(
         device: device,
         vertexFunction: screenVertex,
-        fragmentFunction: openingFragment,
+        fragmentFunction: fadeFragment,
         premultiplied: true,
       )
     } catch {
