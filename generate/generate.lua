@@ -237,7 +237,7 @@ local function declaration(parameter)
   return parameter.name .. ": " .. parameter.type.signature .. (parameter.default and " = " .. parameter.default or "")
 end
 
--- Stored properties and the public memberwise init, which @PublicInit would otherwise expand.
+-- Stored properties and the public memberwise init.
 local function memberwise(s, list)
   for _, parameter in ipairs(list) do
     s.line(("public var %s: %s"):format(parameter.name, parameter.type.signature))

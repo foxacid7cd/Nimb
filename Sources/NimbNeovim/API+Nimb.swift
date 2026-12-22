@@ -94,7 +94,12 @@ public extension API {
   }
 }
 
-@PublicInit
 public struct NimbNeovimError: Error, Sendable {
   public var errorMessages: [String]
+
+  public init(
+    errorMessages: [String],
+  ) {
+    self.errorMessages = errorMessages
+  }
 }

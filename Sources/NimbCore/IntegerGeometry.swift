@@ -3,7 +3,6 @@
 import CoreGraphics
 import Foundation
 
-@PublicInit
 public struct IntegerRectangle: Sendable, Hashable {
   public var origin: IntegerPoint = .init()
   public var size: IntegerSize = .init()
@@ -36,6 +35,14 @@ public struct IntegerRectangle: Sendable, Hashable {
   @inlinable
   public var rows: Range<Int> {
     minRow ..< maxRow
+  }
+
+  public init(
+    origin: IntegerPoint = .init(),
+    size: IntegerSize = .init(),
+  ) {
+    self.origin = origin
+    self.size = size
   }
 
   public init(frame: CGRect, cellSize: CGSize) {
@@ -108,10 +115,17 @@ public func + (
   .init(origin: first.origin + second, size: first.size)
 }
 
-@PublicInit
 public struct IntegerPoint: Sendable, Hashable {
   public var column: Int = 0
   public var row: Int = 0
+
+  public init(
+    column: Int = 0,
+    row: Int = 0,
+  ) {
+    self.column = column
+    self.row = row
+  }
 }
 
 @inlinable
@@ -157,10 +171,17 @@ public func * (first: IntegerPoint, second: CGSize) -> CGPoint {
   )
 }
 
-@PublicInit
 public struct IntegerSize: Sendable, Hashable {
   public var columnsCount: Int = 0
   public var rowsCount: Int = 0
+
+  public init(
+    columnsCount: Int = 0,
+    rowsCount: Int = 0,
+  ) {
+    self.columnsCount = columnsCount
+    self.rowsCount = rowsCount
+  }
 }
 
 @inlinable

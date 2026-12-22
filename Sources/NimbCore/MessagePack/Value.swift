@@ -85,9 +85,14 @@ public struct RawCellRun: Sendable, Hashable {
 
 /// The `data` parameter of a grid_line event. Accepts both the fast-path and
 /// the generic representation, so the generated decoder keeps working.
-@PublicInit
 public struct RawCellRuns: Sendable, Hashable {
   public var runs: [RawCellRun]
+
+  public init(
+    runs: [RawCellRun],
+  ) {
+    self.runs = runs
+  }
 
   public init?(_ value: Value) {
     switch value {

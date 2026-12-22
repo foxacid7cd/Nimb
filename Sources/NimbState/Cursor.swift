@@ -3,22 +3,43 @@
 import Foundation
 import NimbCore
 
-@PublicInit
 public struct Cursor: Sendable, Equatable {
   public var gridID: Grid.ID
   public var position: IntegerPoint
+
+  public init(
+    gridID: Grid.ID,
+    position: IntegerPoint,
+  ) {
+    self.gridID = gridID
+    self.position = position
+  }
 }
 
-@PublicInit
 public struct Mode: Sendable, Equatable {
   public var name: String
   public var cursorStyleIndex: Int
+
+  public init(
+    name: String,
+    cursorStyleIndex: Int,
+  ) {
+    self.name = name
+    self.cursorStyleIndex = cursorStyleIndex
+  }
 }
 
-@PublicInit
 public struct ModeInfo: Sendable {
   public var enabled: Bool
   public var cursorStyles: [CursorStyle]
+
+  public init(
+    enabled: Bool,
+    cursorStyles: [CursorStyle],
+  ) {
+    self.enabled = enabled
+    self.cursorStyles = cursorStyles
+  }
 }
 
 public enum CursorShape: String, Sendable {
@@ -27,7 +48,6 @@ public enum CursorShape: String, Sendable {
   case vertical
 }
 
-@PublicInit
 public struct CursorStyle: Sendable {
   public var name: String? = nil
   public var shortName: String? = nil
@@ -56,6 +76,32 @@ public struct CursorStyle: Sendable {
         return false
       }
     }
+  }
+
+  public init(
+    name: String? = nil,
+    shortName: String? = nil,
+    mouseShape: Int? = nil,
+    blinkOn: Int? = nil,
+    blinkOff: Int? = nil,
+    blinkWait: Int? = nil,
+    cellPercentage: Int? = nil,
+    cursorShape: CursorShape? = nil,
+    idLm: Int? = nil,
+    attrID: Highlight.ID? = nil,
+    attrIDLm: Int? = nil,
+  ) {
+    self.name = name
+    self.shortName = shortName
+    self.mouseShape = mouseShape
+    self.blinkOn = blinkOn
+    self.blinkOff = blinkOff
+    self.blinkWait = blinkWait
+    self.cellPercentage = cellPercentage
+    self.cursorShape = cursorShape
+    self.idLm = idLm
+    self.attrID = attrID
+    self.attrIDLm = attrIDLm
   }
 
   public init(raw: Value) throws {

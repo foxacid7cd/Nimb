@@ -4,7 +4,6 @@ import AppKit
 import Carbon
 import NimbCore
 
-@PublicInit
 public struct KeyPress: Sendable {
   public var keyCode: Int
   public var characters: String
@@ -12,6 +11,16 @@ public struct KeyPress: Sendable {
 
   public var isEscape: Bool {
     keyCode == kVK_Escape
+  }
+
+  public init(
+    keyCode: Int,
+    characters: String,
+    modifierFlags: NSEvent.ModifierFlags,
+  ) {
+    self.keyCode = keyCode
+    self.characters = characters
+    self.modifierFlags = modifierFlags
   }
 
   public init(

@@ -54,14 +54,12 @@ jobs:
       - name: Archive
         run: make archive ARCHITECTURES="arm64 x86_64"
 
-      # Under Rosetta, with the universal Neovim; ONLY_ACTIVE_ARCH=NO keeps
-      # swift-syntax arm64 too, for the macros that run on the host.
+      # Under Rosetta, with the universal Neovim.
       - name: Test on Intel
         run: |
           xcodebuild test -workspace Nimb.xcworkspace -scheme Nimb \
             -configuration Debug -destination "platform=macOS,arch=x86_64" \
-            -derivedDataPath .build/DerivedData-x86_64 \
-            ONLY_ACTIVE_ARCH=NO ARCHS="arm64 x86_64"
+            -derivedDataPath .build/DerivedData-x86_64
 
       - name: Check the app
         run: |

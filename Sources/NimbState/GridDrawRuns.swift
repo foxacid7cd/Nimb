@@ -5,7 +5,6 @@ import NimbCore
 import SwiftUI
 import Synchronization
 
-@PublicInit
 public struct GridDrawRuns: Sendable {
   public struct VisibleDrawRun {
     public let drawRun: DrawRun
@@ -18,6 +17,14 @@ public struct GridDrawRuns: Sendable {
 
   public var rowDrawRuns: [RowDrawRun]
   public var cursorDrawRun: CursorDrawRun? = nil
+
+  public init(
+    rowDrawRuns: [RowDrawRun],
+    cursorDrawRun: CursorDrawRun? = nil,
+  ) {
+    self.rowDrawRuns = rowDrawRuns
+    self.cursorDrawRun = cursorDrawRun
+  }
 
   public init(
     layout: GridLayout,
@@ -142,7 +149,6 @@ public struct GridDrawRuns: Sendable {
   }
 }
 
-@PublicInit
 public struct RowDrawRun: Sendable {
   /// Identifies one shaped row. The row index cannot, because a scroll moves
   /// RowDrawRun values between slots; the id travels with the content.
@@ -165,6 +171,14 @@ public struct RowDrawRun: Sendable {
   /// means unchanged geometry.
   public var id: ID = RowDrawRun.makeID()
   public var drawRuns: [DrawRun]
+
+  public init(
+    id: ID = RowDrawRun.makeID(),
+    drawRuns: [DrawRun],
+  ) {
+    self.id = id
+    self.drawRuns = drawRuns
+  }
 
   public init(
     row: Int,
@@ -415,7 +429,6 @@ public struct RowDrawRun: Sendable {
   }
 }
 
-@PublicInit
 public struct DrawRun: Sendable {
   /// Runs longer than this are shaped every time: less likely to recur
   /// verbatim, more expensive to keep.
@@ -445,6 +458,24 @@ public struct DrawRun: Sendable {
       return !isDoubleWidth
     }
     return false
+  }
+
+  public init(
+    rowPartContent: RowPartContent,
+    highlightID: Highlight.ID,
+    originColumn: Int,
+    glyphRuns: [GlyphRun]? = nil,
+    isBold: Bool = false,
+    isItalic: Bool = false,
+    shapingColumns: Range<Int>? = nil,
+  ) {
+    self.rowPartContent = rowPartContent
+    self.highlightID = highlightID
+    self.originColumn = originColumn
+    self.glyphRuns = glyphRuns
+    self.isBold = isBold
+    self.isItalic = isItalic
+    self.shapingColumns = shapingColumns
   }
 
   public init(
@@ -781,7 +812,6 @@ public struct DrawRun: Sendable {
 
 /// Unchecked only because `appKitFont: NSFont` is thread safe but not
 /// annotated Sendable. Everything else here is a value type.
-@PublicInit
 public struct GlyphRun: @unchecked Sendable {
   public struct CellSymbol: Sendable {
     public let scalar: UInt32
@@ -797,9 +827,26 @@ public struct GlyphRun: @unchecked Sendable {
   public var cellSymbols: [Int: CellSymbol]? = nil
 
   fileprivate var stringIndices: [Int] = []
+
+  public init(
+    appKitFont: NSFont,
+    textMatrix: CGAffineTransform,
+    glyphs: [CGGlyph],
+    positions: [CGPoint],
+    advances: [CGSize],
+    cellSymbols: [Int: CellSymbol]? = nil,
+    stringIndices: [Int] = [],
+  ) {
+    self.appKitFont = appKitFont
+    self.textMatrix = textMatrix
+    self.glyphs = glyphs
+    self.positions = positions
+    self.advances = advances
+    self.cellSymbols = cellSymbols
+    self.stringIndices = stringIndices
+  }
 }
 
-@PublicInit
 public struct CursorDrawRun: Sendable {
   public var origin: IntegerPoint
   public var columnsCount: Int
@@ -828,6 +875,28 @@ public struct CursorDrawRun: Sendable {
   /// hollowing a bar leaves nothing to see.
   public var isHollowWhenInactive: Bool {
     style.cursorShape == .block
+  }
+
+  public init(
+    origin: IntegerPoint,
+    columnsCount: Int,
+    style: CursorStyle,
+    cellFrame: CGRect,
+    highlightID: Highlight.ID,
+    parentOrigin: IntegerPoint,
+    parentDrawRun: DrawRun,
+    shouldDrawParentText: Bool,
+    parentGlyphRuns: [GlyphRun]? = nil,
+  ) {
+    self.origin = origin
+    self.columnsCount = columnsCount
+    self.style = style
+    self.cellFrame = cellFrame
+    self.highlightID = highlightID
+    self.parentOrigin = parentOrigin
+    self.parentDrawRun = parentDrawRun
+    self.shouldDrawParentText = shouldDrawParentText
+    self.parentGlyphRuns = parentGlyphRuns
   }
 
   init?(

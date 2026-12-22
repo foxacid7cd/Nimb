@@ -3,7 +3,6 @@
 import Foundation
 import NimbCore
 
-@PublicInit
 public struct NimbNotify: Hashable, Sendable {
   public var message: String
   public var level: Int
@@ -11,6 +10,16 @@ public struct NimbNotify: Hashable, Sendable {
 
   public var title: String? {
     options.dictionary?["title"]?.string
+  }
+
+  public init(
+    message: String,
+    level: Int,
+    options: Value,
+  ) {
+    self.message = message
+    self.level = level
+    self.options = options
   }
 
   public init(_ value: Value) throws {

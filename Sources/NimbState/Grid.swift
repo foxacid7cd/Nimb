@@ -3,7 +3,6 @@
 import NimbCore
 import NimbNeovim
 
-@PublicInit
 public struct Grid: Sendable, Identifiable {
   public enum AssociatedWindow: Sendable {
     case plain(Window)
@@ -145,7 +144,6 @@ public struct Grid: Sendable, Identifiable {
     }
   }
 
-  @PublicInit
   public struct LineUpdatesResult: Sendable {
     public var row: Int
     public var rowCells: [Cell]
@@ -153,13 +151,38 @@ public struct Grid: Sendable, Identifiable {
     public var rowDrawRun: RowDrawRun
     public var dirtyRectangles: [IntegerRectangle]
     public var shouldUpdateCursorDrawRun: Bool
+
+    public init(
+      row: Int,
+      rowCells: [Cell],
+      rowLayout: RowLayout,
+      rowDrawRun: RowDrawRun,
+      dirtyRectangles: [IntegerRectangle],
+      shouldUpdateCursorDrawRun: Bool,
+    ) {
+      self.row = row
+      self.rowCells = rowCells
+      self.rowLayout = rowLayout
+      self.rowDrawRun = rowDrawRun
+      self.dirtyRectangles = dirtyRectangles
+      self.shouldUpdateCursorDrawRun = shouldUpdateCursorDrawRun
+    }
   }
 
-  @PublicInit
   public struct LineUpdate: Sendable {
     public var originColumn: Int
     public var cells: [Cell]
     public var row: Int
+
+    public init(
+      originColumn: Int,
+      cells: [Cell],
+      row: Int,
+    ) {
+      self.originColumn = originColumn
+      self.cells = cells
+      self.row = row
+    }
   }
 
   public static let OuterID = 1
@@ -201,6 +224,20 @@ public struct Grid: Sendable, Identifiable {
     default:
       true
     }
+  }
+
+  public init(
+    id: Int,
+    layout: GridLayout,
+    drawRuns: GridDrawRuns,
+    associatedWindow: AssociatedWindow? = nil,
+    isHidden: Bool,
+  ) {
+    self.id = id
+    self.layout = layout
+    self.drawRuns = drawRuns
+    self.associatedWindow = associatedWindow
+    self.isHidden = isHidden
   }
 
   public init(

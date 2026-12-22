@@ -7,9 +7,14 @@ import NimbNeovim
 public enum Actions {
   /// Attaching replays the whole screen, but nothing retracts the previous
   /// server's grids and windows.
-  @PublicInit
   public struct ResetState: Action {
     public var initialState: State
+
+    public init(
+      initialState: State,
+    ) {
+      self.initialState = initialState
+    }
 
     public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
       let destroyedGridIDs = Set(state.grids.keys)
@@ -112,9 +117,14 @@ public enum Actions {
     }
   }
 
-  @PublicInit
   public struct SetClosedChannel: Action {
     public var number: Int
+
+    public init(
+      number: Int,
+    ) {
+      self.number = number
+    }
 
     public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
       state.closedChannelNumber = number
@@ -135,9 +145,14 @@ public enum Actions {
     }
   }
 
-  @PublicInit
   public struct SetDocument: Action {
     public var url: URL? = nil
+
+    public init(
+      url: URL? = nil,
+    ) {
+      self.url = url
+    }
 
     public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
       guard state.documentURL != url else {
@@ -148,9 +163,14 @@ public enum Actions {
     }
   }
 
-  @PublicInit
   public struct SetWindowKey: Action {
     public var value: Bool
+
+    public init(
+      value: Bool,
+    ) {
+      self.value = value
+    }
 
     public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
       state.isWindowKey = value
@@ -158,9 +178,14 @@ public enum Actions {
     }
   }
 
-  @PublicInit
   public struct SetCursorBlinkingPhase: Action {
     public var value: Bool
+
+    public init(
+      value: Bool,
+    ) {
+      self.value = value
+    }
 
     public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
       guard state.cursorBlinkingPhase != value else {
@@ -171,9 +196,14 @@ public enum Actions {
     }
   }
 
-  @PublicInit
   public struct SetFont: Action {
     public var value: Font
+
+    public init(
+      value: Font,
+    ) {
+      self.value = value
+    }
 
     public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
       state.font = value
@@ -182,9 +212,14 @@ public enum Actions {
     }
   }
 
-  @PublicInit
   public struct SetLigaturesEnabled: Action {
     public var value: Bool
+
+    public init(
+      value: Bool,
+    ) {
+      self.value = value
+    }
 
     public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
       guard state.font.isLigaturesEnabled != value else {
@@ -194,9 +229,14 @@ public enum Actions {
     }
   }
 
-  @PublicInit
   public struct SetApplicationActive: Action {
     public var value: Bool
+
+    public init(
+      value: Bool,
+    ) {
+      self.value = value
+    }
 
     public func apply(to state: inout State, handleError: (any Error) -> Void) -> State.Updates {
       state.isApplicationActive = value

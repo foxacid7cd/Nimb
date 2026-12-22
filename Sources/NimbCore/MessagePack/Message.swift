@@ -7,7 +7,6 @@ public enum Message: Sendable, Hashable {
   case response(Response)
   case notification(Notification)
 
-  @PublicInit
   public struct Request: Sendable, Hashable {
     public static var rawMessageType: Int {
       0
@@ -16,6 +15,16 @@ public enum Message: Sendable, Hashable {
     public var id: Int
     public var method: String
     public var parameters: [Value]
+
+    public init(
+      id: Int,
+      method: String,
+      parameters: [Value],
+    ) {
+      self.id = id
+      self.method = method
+      self.parameters = parameters
+    }
 
     init(arrayValue: [Value]) throws {
       guard
@@ -44,7 +53,6 @@ public enum Message: Sendable, Hashable {
     }
   }
 
-  @PublicInit
   public struct Response: Sendable, Hashable {
     public enum Result: Sendable, Hashable {
       case success(Value)
@@ -72,6 +80,14 @@ public enum Message: Sendable, Hashable {
 
     public var id: Int
     public var result: Result
+
+    public init(
+      id: Int,
+      result: Result,
+    ) {
+      self.id = id
+      self.result = result
+    }
 
     init(arrayValue: [Value]) throws {
       guard
@@ -102,7 +118,6 @@ public enum Message: Sendable, Hashable {
     }
   }
 
-  @PublicInit
   public struct Notification: Sendable, Hashable {
     public static var rawMessageType: Int {
       2
@@ -110,6 +125,14 @@ public enum Message: Sendable, Hashable {
 
     public var method: String
     public var parameters: [Value]
+
+    public init(
+      method: String,
+      parameters: [Value],
+    ) {
+      self.method = method
+      self.parameters = parameters
+    }
 
     init(arrayValue: [Value]) throws {
       guard

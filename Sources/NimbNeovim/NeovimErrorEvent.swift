@@ -2,10 +2,17 @@
 
 import NimbCore
 
-@PublicInit
 public struct NeovimErrorEvent: Sendable, Equatable {
   public var error: APIError
   public var message: String
+
+  public init(
+    error: APIError,
+    message: String,
+  ) {
+    self.error = error
+    self.message = message
+  }
 
   public init(parameters: [Value]) throws {
     guard

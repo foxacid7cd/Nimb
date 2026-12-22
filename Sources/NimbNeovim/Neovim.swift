@@ -5,7 +5,6 @@ import NimbCore
 import Synchronization
 
 public final class Neovim: Sendable {
-  @PublicInit
   public struct Termination: Sendable {
     public enum Reason: String, Sendable {
       case exit
@@ -15,10 +14,19 @@ public final class Neovim: Sendable {
     public var status: Int32
     public var reason: Reason
     public var standardError: String
+
+    public init(
+      status: Int32,
+      reason: Reason,
+      standardError: String,
+    ) {
+      self.status = status
+      self.reason = reason
+      self.standardError = standardError
+    }
   }
 
   /// What to run and with which runtime.
-  @PublicInit
   public struct Configuration: Sendable {
     /// The Neovim inside the app bundle, configured by the user's defaults.
     public static var bundled: Configuration {
@@ -48,6 +56,24 @@ public final class Neovim: Sendable {
     public var environmentOverlay: [String: String]
     /// Starts Neovim with the login shell's environment, so PATH and the rest match the terminal.
     public var usesLoginShell: Bool
+
+    public init(
+      executableURL: URL,
+      vimRuntimeURL: URL,
+      nimbModulesURL: URL,
+      nimbInitURL: URL,
+      vimrc: Vimrc,
+      environmentOverlay: [String: String],
+      usesLoginShell: Bool,
+    ) {
+      self.executableURL = executableURL
+      self.vimRuntimeURL = vimRuntimeURL
+      self.nimbModulesURL = nimbModulesURL
+      self.nimbInitURL = nimbInitURL
+      self.vimrc = vimrc
+      self.environmentOverlay = environmentOverlay
+      self.usesLoginShell = usesLoginShell
+    }
   }
 
   private final class Launch: @unchecked Sendable {

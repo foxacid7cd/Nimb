@@ -4,7 +4,6 @@ import AppKit
 import NimbCore
 import SwiftUI
 
-@PublicInit
 public struct Color: Sendable, Hashable {
   public static let black = Color(rgb: 0)
   public static let clear = Color(rgb: 0, alpha: 0)
@@ -34,6 +33,14 @@ public struct Color: Sendable, Hashable {
 
   public var blue: Double {
     Double(rgb & 0xFF) / 255
+  }
+
+  public init(
+    rgb: Int,
+    alpha: Double = 1,
+  ) {
+    self.rgb = rgb
+    self.alpha = alpha
   }
 
   public func with(alpha: Double) -> Color {

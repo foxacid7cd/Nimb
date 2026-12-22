@@ -3,7 +3,6 @@
 import HashTreeCollections
 import NimbCore
 
-@PublicInit
 public struct Appearance: Sendable {
   public enum ObservedHighlightName: String, CaseIterable, Sendable {
     case normal = "Normal"
@@ -33,6 +32,18 @@ public struct Appearance: Sendable {
   public var defaultForegroundColor: Color = .black
   public var defaultBackgroundColor: Color = .clear
   public var defaultSpecialColor: Color = .black
+
+  public init(
+    observedHighlights: TreeDictionary<ObservedHighlightName, Int> = [:],
+    defaultForegroundColor: Color = .black,
+    defaultBackgroundColor: Color = .clear,
+    defaultSpecialColor: Color = .black,
+  ) {
+    self.observedHighlights = observedHighlights
+    self.defaultForegroundColor = defaultForegroundColor
+    self.defaultBackgroundColor = defaultBackgroundColor
+    self.defaultSpecialColor = defaultSpecialColor
+  }
 
   public func observedHighlight(_ name: ObservedHighlightName) -> Highlight? {
     guard let id = observedHighlights[name] else {

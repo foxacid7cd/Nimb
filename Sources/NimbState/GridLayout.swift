@@ -3,7 +3,6 @@
 import AppKit
 import NimbCore
 
-@PublicInit
 public struct GridLayout: Sendable {
   public var cells: TwoDimensionalArray<Cell>
   public var rowLayouts: [RowLayout]
@@ -20,6 +19,14 @@ public struct GridLayout: Sendable {
     cells.size
   }
 
+  public init(
+    cells: TwoDimensionalArray<Cell>,
+    rowLayouts: [RowLayout],
+  ) {
+    self.cells = cells
+    self.rowLayouts = rowLayouts
+  }
+
   init(cells: TwoDimensionalArray<Cell>) {
     self.cells = cells
     rowLayouts = cells.rowSlices
@@ -27,9 +34,14 @@ public struct GridLayout: Sendable {
   }
 }
 
-@PublicInit
 public struct RowLayout: Sendable {
   public var parts: [RowPart]
+
+  public init(
+    parts: [RowPart],
+  ) {
+    self.parts = parts
+  }
 
   public init(rowCells: ArraySlice<Cell>) {
     var accumulator = RowPartsAccumulator(startColumn: 0, capacity: rowCells.count)
@@ -265,7 +277,6 @@ public enum RowPartContent: Sendable, Hashable {
   }
 }
 
-@PublicInit
 public struct RowPart: Sendable, Hashable {
   public var content: RowPartContent
   public var highlightID: Highlight.ID
@@ -277,5 +288,15 @@ public struct RowPart: Sendable, Hashable {
 
   public var columnsRange: Range<Int> {
     originColumn ..< originColumn + columnsCount
+  }
+
+  public init(
+    content: RowPartContent,
+    highlightID: Highlight.ID,
+    originColumn: Int,
+  ) {
+    self.content = content
+    self.highlightID = highlightID
+    self.originColumn = originColumn
   }
 }

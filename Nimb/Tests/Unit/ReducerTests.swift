@@ -13,6 +13,49 @@ struct ReducerTests {
     }
   }
 
+  @Test func `merging updates keeps every flag`() {
+    func unsetFlags(of value: Any) -> [String] {
+      Mirror(reflecting: value).children.filter { $0.value as? Bool == false }.compactMap(\.label)
+    }
+    let all = State.Updates(
+      needFlush: true,
+      isFromRedrawBatch: true,
+      isRawOptionsUpdated: true,
+      isDebugUpdated: true,
+      isModeUpdated: true,
+      isTitleUpdated: true,
+      isFontUpdated: true,
+      isAppearanceUpdated: true,
+      isHighlightsUpdated: true,
+      isCursorUpdated: true,
+      tabline: .init(
+        isTabpagesUpdated: true,
+        isTabpagesContentUpdated: true,
+        isBuffersUpdated: true,
+        isSelectedTabpageUpdated: true,
+        isSelectedBufferUpdated: true,
+      ),
+      isGridsHierarchyUpdated: true,
+      isCursorBlinkingPhaseUpdated: true,
+      isBusyUpdated: true,
+      isMouseOnUpdated: true,
+      isApplicationActiveUpdated: true,
+      isWindowKeyUpdated: true,
+      isErrorExitStatusUpdated: true,
+      isPendingReattachUpdated: true,
+      isClosedChannelUpdated: true,
+      isDocumentUpdated: true,
+      isVimEnteredUpdated: true,
+      isBellRung: true,
+      isVisualBellRung: true,
+    )
+    #expect(unsetFlags(of: all).isEmpty && unsetFlags(of: all.tabline).isEmpty)
+
+    var merged = State.Updates()
+    merged.formUnion(all)
+    #expect(unsetFlags(of: merged).isEmpty && unsetFlags(of: merged.tabline).isEmpty)
+  }
+
   @Test func `redraw batch without flush waits for the one with it`() throws {
     var harness = ReducerHarness()
 

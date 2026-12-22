@@ -5,9 +5,14 @@ import NimbNeovim
 import OSLog
 
 public extension Actions {
-  @PublicInit
   struct ApplyUIEvents<S: Sequence & Sendable>: Action where S.Element == UIEvent {
     public var uiEvents: S
+
+    public init(
+      uiEvents: S,
+    ) {
+      self.uiEvents = uiEvents
+    }
 
     public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
       var updates = State.Updates()

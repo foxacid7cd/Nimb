@@ -3,7 +3,6 @@
 import NimbCore
 import NimbNeovim
 
-@PublicInit
 public struct FloatingWindow: Sendable, Identifiable {
   public var id: References.Window
 
@@ -27,14 +26,38 @@ public struct FloatingWindow: Sendable, Identifiable {
   public var compositingIndex: Int = 0
 
   public var messageSeparator: String? = nil
+
+  public init(
+    id: References.Window,
+    anchorGridID: Grid.ID,
+    screenRow: Int,
+    screenColumn: Int,
+    isFocusable: Bool,
+    zIndex: Int,
+    compositingIndex: Int = 0,
+    messageSeparator: String? = nil,
+  ) {
+    self.id = id
+    self.anchorGridID = anchorGridID
+    self.screenRow = screenRow
+    self.screenColumn = screenColumn
+    self.isFocusable = isFocusable
+    self.zIndex = zIndex
+    self.compositingIndex = compositingIndex
+    self.messageSeparator = messageSeparator
+  }
 }
 
-@PublicInit
 public struct ExternalWindow: Sendable, Identifiable {
   public var id: References.Window
+
+  public init(
+    id: References.Window,
+  ) {
+    self.id = id
+  }
 }
 
-@PublicInit
 public struct Viewport: Sendable {
   public var windowID: References.Window
   public var topLine: Int
@@ -43,13 +66,44 @@ public struct Viewport: Sendable {
   public var cursorColumn: Int
   public var lineCount: Int
   public var scrollDelta: Int
+
+  public init(
+    windowID: References.Window,
+    topLine: Int,
+    bottomLine: Int,
+    cursorLine: Int,
+    cursorColumn: Int,
+    lineCount: Int,
+    scrollDelta: Int,
+  ) {
+    self.windowID = windowID
+    self.topLine = topLine
+    self.bottomLine = bottomLine
+    self.cursorLine = cursorLine
+    self.cursorColumn = cursorColumn
+    self.lineCount = lineCount
+    self.scrollDelta = scrollDelta
+  }
 }
 
-@PublicInit
 public struct ViewportMargins: Sendable {
   public var windowID: References.Window
   public var top: Int
   public var bottom: Int
   public var left: Int
   public var right: Int
+
+  public init(
+    windowID: References.Window,
+    top: Int,
+    bottom: Int,
+    left: Int,
+    right: Int,
+  ) {
+    self.windowID = windowID
+    self.top = top
+    self.bottom = bottom
+    self.left = left
+    self.right = right
+  }
 }

@@ -6,9 +6,7 @@ import NimbCore
 import NimbNeovim
 import OrderedCollections
 
-@PublicInit
 public struct State: Sendable {
-  @PublicInit
   public struct Debug: Sendable, Codable, Equatable {
     public var isUIEventsLoggingEnabled: Bool = false
     public var isMessagePackInspectorEnabled: Bool = false
@@ -25,6 +23,24 @@ public struct State: Sendable {
     /// After each action, compare the cheap state fields against the updates it
     /// declared and log whatever it changed silently.
     public var isUpdatesVerificationEnabled: Bool = false
+
+    public init(
+      isUIEventsLoggingEnabled: Bool = false,
+      isMessagePackInspectorEnabled: Bool = false,
+      isStoreActionsLoggingEnabled: Bool = false,
+      isCoreGraphicsRenderingEnabled: Bool = false,
+      isFrameStatsLoggingEnabled: Bool = false,
+      isReducingOnMainThreadEnabled: Bool = false,
+      isUpdatesVerificationEnabled: Bool = false,
+    ) {
+      self.isUIEventsLoggingEnabled = isUIEventsLoggingEnabled
+      self.isMessagePackInspectorEnabled = isMessagePackInspectorEnabled
+      self.isStoreActionsLoggingEnabled = isStoreActionsLoggingEnabled
+      self.isCoreGraphicsRenderingEnabled = isCoreGraphicsRenderingEnabled
+      self.isFrameStatsLoggingEnabled = isFrameStatsLoggingEnabled
+      self.isReducingOnMainThreadEnabled = isReducingOnMainThreadEnabled
+      self.isUpdatesVerificationEnabled = isUpdatesVerificationEnabled
+    }
 
     /// Decoded field by field, treating anything absent as its default: the
     /// synthesised decoding throws on a missing key, and the caller swallows it.
@@ -43,14 +59,12 @@ public struct State: Sendable {
     }
   }
 
-  @PublicInit
-  @Mergeable
   public struct Updates: Sendable {
-    @MergeReplacing public var needFlush: Bool = false
+    public var needFlush: Bool = false
 
     /// Set by every redraw batch, whether or not it ended in flush. Read with
     /// `needFlush`, it says whether the frame that batch belongs to is complete.
-    @MergeReplacing public var isFromRedrawBatch: Bool = false
+    public var isFromRedrawBatch: Bool = false
     public var isRawOptionsUpdated: Bool = false
     public var isDebugUpdated: Bool = false
     public var isModeUpdated: Bool = false
@@ -70,7 +84,7 @@ public struct State: Sendable {
     public var updatedViewportGridIDs: Set<Grid.ID> = []
     public var gridUpdates: [Grid.ID: Grid.UpdateResult] = [:]
     public var gridScrolls: [Grid.ID: Grid.ScrollUpdate] = [:]
-    @MergeCustom public var destroyedGridIDs: Set<Grid.ID> = []
+    public var destroyedGridIDs: Set<Grid.ID> = []
     public var isGridsHierarchyUpdated: Bool = false
     public var isCursorBlinkingPhaseUpdated: Bool = false
     public var isBusyUpdated: Bool = false
@@ -93,6 +107,107 @@ public struct State: Sendable {
       isMouseOnUpdated || isBusyUpdated
     }
 
+    public init(
+      needFlush: Bool = false,
+      isFromRedrawBatch: Bool = false,
+      isRawOptionsUpdated: Bool = false,
+      isDebugUpdated: Bool = false,
+      isModeUpdated: Bool = false,
+      isTitleUpdated: Bool = false,
+      isFontUpdated: Bool = false,
+      isAppearanceUpdated: Bool = false,
+      isHighlightsUpdated: Bool = false,
+      updatedObservedHighlightNames: Set<
+        Appearance
+          .ObservedHighlightName,
+      > = [],
+      isCursorUpdated: Bool = false,
+      tabline: TablineUpdate = .init(),
+      updatedLayoutGridIDs: Set<Grid.ID> = [],
+      updatedViewportGridIDs: Set<Grid.ID> = [],
+      gridUpdates: [Grid.ID: Grid.UpdateResult] = [:],
+      gridScrolls: [Grid.ID: Grid.ScrollUpdate] = [:],
+      destroyedGridIDs: Set<Grid.ID> = [],
+      isGridsHierarchyUpdated: Bool = false,
+      isCursorBlinkingPhaseUpdated: Bool = false,
+      isBusyUpdated: Bool = false,
+      isMouseOnUpdated: Bool = false,
+      isApplicationActiveUpdated: Bool = false,
+      isWindowKeyUpdated: Bool = false,
+      isErrorExitStatusUpdated: Bool = false,
+      isPendingReattachUpdated: Bool = false,
+      isClosedChannelUpdated: Bool = false,
+      isDocumentUpdated: Bool = false,
+      isVimEnteredUpdated: Bool = false,
+      isBellRung: Bool = false,
+      isVisualBellRung: Bool = false,
+    ) {
+      self.needFlush = needFlush
+      self.isFromRedrawBatch = isFromRedrawBatch
+      self.isRawOptionsUpdated = isRawOptionsUpdated
+      self.isDebugUpdated = isDebugUpdated
+      self.isModeUpdated = isModeUpdated
+      self.isTitleUpdated = isTitleUpdated
+      self.isFontUpdated = isFontUpdated
+      self.isAppearanceUpdated = isAppearanceUpdated
+      self.isHighlightsUpdated = isHighlightsUpdated
+      self.updatedObservedHighlightNames = updatedObservedHighlightNames
+      self.isCursorUpdated = isCursorUpdated
+      self.tabline = tabline
+      self.updatedLayoutGridIDs = updatedLayoutGridIDs
+      self.updatedViewportGridIDs = updatedViewportGridIDs
+      self.gridUpdates = gridUpdates
+      self.gridScrolls = gridScrolls
+      self.destroyedGridIDs = destroyedGridIDs
+      self.isGridsHierarchyUpdated = isGridsHierarchyUpdated
+      self.isCursorBlinkingPhaseUpdated = isCursorBlinkingPhaseUpdated
+      self.isBusyUpdated = isBusyUpdated
+      self.isMouseOnUpdated = isMouseOnUpdated
+      self.isApplicationActiveUpdated = isApplicationActiveUpdated
+      self.isWindowKeyUpdated = isWindowKeyUpdated
+      self.isErrorExitStatusUpdated = isErrorExitStatusUpdated
+      self.isPendingReattachUpdated = isPendingReattachUpdated
+      self.isClosedChannelUpdated = isClosedChannelUpdated
+      self.isDocumentUpdated = isDocumentUpdated
+      self.isVimEnteredUpdated = isVimEnteredUpdated
+      self.isBellRung = isBellRung
+      self.isVisualBellRung = isVisualBellRung
+    }
+
+    /// Merges in newer updates. A new stored property has to be added here too.
+    public mutating func formUnion(_ other: Self) {
+      mergeCustom(other)
+      needFlush = other.needFlush
+      isFromRedrawBatch = other.isFromRedrawBatch
+      isRawOptionsUpdated = isRawOptionsUpdated || other.isRawOptionsUpdated
+      isDebugUpdated = isDebugUpdated || other.isDebugUpdated
+      isModeUpdated = isModeUpdated || other.isModeUpdated
+      isTitleUpdated = isTitleUpdated || other.isTitleUpdated
+      isFontUpdated = isFontUpdated || other.isFontUpdated
+      isAppearanceUpdated = isAppearanceUpdated || other.isAppearanceUpdated
+      isHighlightsUpdated = isHighlightsUpdated || other.isHighlightsUpdated
+      updatedObservedHighlightNames.formUnion(other.updatedObservedHighlightNames)
+      isCursorUpdated = isCursorUpdated || other.isCursorUpdated
+      tabline.formUnion(other.tabline)
+      updatedLayoutGridIDs.formUnion(other.updatedLayoutGridIDs)
+      updatedViewportGridIDs.formUnion(other.updatedViewportGridIDs)
+      gridUpdates.formUnion(other.gridUpdates)
+      gridScrolls.formUnion(other.gridScrolls)
+      isGridsHierarchyUpdated = isGridsHierarchyUpdated || other.isGridsHierarchyUpdated
+      isCursorBlinkingPhaseUpdated = isCursorBlinkingPhaseUpdated || other.isCursorBlinkingPhaseUpdated
+      isBusyUpdated = isBusyUpdated || other.isBusyUpdated
+      isMouseOnUpdated = isMouseOnUpdated || other.isMouseOnUpdated
+      isApplicationActiveUpdated = isApplicationActiveUpdated || other.isApplicationActiveUpdated
+      isWindowKeyUpdated = isWindowKeyUpdated || other.isWindowKeyUpdated
+      isErrorExitStatusUpdated = isErrorExitStatusUpdated || other.isErrorExitStatusUpdated
+      isPendingReattachUpdated = isPendingReattachUpdated || other.isPendingReattachUpdated
+      isClosedChannelUpdated = isClosedChannelUpdated || other.isClosedChannelUpdated
+      isDocumentUpdated = isDocumentUpdated || other.isDocumentUpdated
+      isVimEnteredUpdated = isVimEnteredUpdated || other.isVimEnteredUpdated
+      isBellRung = isBellRung || other.isBellRung
+      isVisualBellRung = isVisualBellRung || other.isVisualBellRung
+    }
+
     /// A destroyed grid retracts whatever the frame had already accumulated for
     /// it, so this runs before the incoming layout and grid updates are merged.
     private mutating func mergeCustom(_ other: Self) {
@@ -105,8 +220,6 @@ public struct State: Sendable {
     }
   }
 
-  @PublicInit
-  @Mergeable
   public struct TablineUpdate: Sendable {
     public var isTabpagesUpdated: Bool = false
     public var isTabpagesContentUpdated: Bool = false
@@ -117,13 +230,42 @@ public struct State: Sendable {
     public var hasUpdates: Bool {
       isTabpagesUpdated || isTabpagesContentUpdated || isBuffersUpdated || isSelectedTabpageUpdated || isSelectedBufferUpdated
     }
+
+    public init(
+      isTabpagesUpdated: Bool = false,
+      isTabpagesContentUpdated: Bool = false,
+      isBuffersUpdated: Bool = false,
+      isSelectedTabpageUpdated: Bool = false,
+      isSelectedBufferUpdated: Bool = false,
+    ) {
+      self.isTabpagesUpdated = isTabpagesUpdated
+      self.isTabpagesContentUpdated = isTabpagesContentUpdated
+      self.isBuffersUpdated = isBuffersUpdated
+      self.isSelectedTabpageUpdated = isSelectedTabpageUpdated
+      self.isSelectedBufferUpdated = isSelectedBufferUpdated
+    }
+
+    public mutating func formUnion(_ other: Self) {
+      isTabpagesUpdated = isTabpagesUpdated || other.isTabpagesUpdated
+      isTabpagesContentUpdated = isTabpagesContentUpdated || other.isTabpagesContentUpdated
+      isBuffersUpdated = isBuffersUpdated || other.isBuffersUpdated
+      isSelectedTabpageUpdated = isSelectedTabpageUpdated || other.isSelectedTabpageUpdated
+      isSelectedBufferUpdated = isSelectedBufferUpdated || other.isSelectedBufferUpdated
+    }
   }
 
-  @PublicInit
   public struct PendingReattach: Sendable, Equatable {
     public var address: String
     /// Channel properties `:restart` hands over, restored before attaching.
     public var channelConfig: [Value: Value] = [:]
+
+    public init(
+      address: String,
+      channelConfig: [Value: Value] = [:],
+    ) {
+      self.address = address
+      self.channelConfig = channelConfig
+    }
   }
 
   public var debug: Debug = .init()
@@ -185,6 +327,56 @@ public struct State: Sendable {
 
   public var isMouseUserInteractionEnabled: Bool {
     isMouseOn && !isBusy
+  }
+
+  public init(
+    debug: Debug = .init(),
+    rawOptions: OrderedDictionary<String, Value> = [:],
+    title: String? = nil,
+    font: Font,
+    appearance: Appearance = .init(),
+    modeInfo: ModeInfo? = nil,
+    mode: Mode? = nil,
+    cursor: Cursor? = nil,
+    tabline: Tabline? = nil,
+    grids: [Grid.ID: Grid] = [:],
+    viewports: [Grid.ID: Viewport] = [:],
+    viewportMargins: [Grid.ID: ViewportMargins] = [:],
+    gridsHierarchy: GridsHierarchy = .init(),
+    cursorBlinkingPhase: Bool = true,
+    isBusy: Bool = false,
+    isMouseOn: Bool = true,
+    isApplicationActive: Bool = false,
+    isWindowKey: Bool = false,
+    errorExitStatus: Int? = nil,
+    pendingReattach: PendingReattach? = nil,
+    closedChannelNumber: Int? = nil,
+    documentURL: URL? = nil,
+    workingDirectory: String? = nil,
+  ) {
+    self.debug = debug
+    self.rawOptions = rawOptions
+    self.title = title
+    self.font = font
+    self.appearance = appearance
+    self.modeInfo = modeInfo
+    self.mode = mode
+    self.cursor = cursor
+    self.tabline = tabline
+    self.grids = grids
+    self.viewports = viewports
+    self.viewportMargins = viewportMargins
+    self.gridsHierarchy = gridsHierarchy
+    self.cursorBlinkingPhase = cursorBlinkingPhase
+    self.isBusy = isBusy
+    self.isMouseOn = isMouseOn
+    self.isApplicationActive = isApplicationActive
+    self.isWindowKey = isWindowKey
+    self.errorExitStatus = errorExitStatus
+    self.pendingReattach = pendingReattach
+    self.closedChannelNumber = closedChannelNumber
+    self.documentURL = documentURL
+    self.workingDirectory = workingDirectory
   }
 
   public mutating func flushDrawRuns() {

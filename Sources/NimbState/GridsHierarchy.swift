@@ -3,16 +3,30 @@
 import NimbCore
 import OrderedCollections
 
-@PublicInit
 public struct GridsHierarchy: Sendable {
-  @PublicInit
   public struct Node: Sendable {
     public var id: Grid.ID
     public var parent: Grid.ID
     public var children: OrderedSet<Grid.ID>
+
+    public init(
+      id: Grid.ID,
+      parent: Grid.ID,
+      children: OrderedSet<Grid.ID>,
+    ) {
+      self.id = id
+      self.parent = parent
+      self.children = children
+    }
   }
 
   public var allNodes: [Grid.ID: Node] = [:]
+
+  public init(
+    allNodes: [Grid.ID: Node] = [:],
+  ) {
+    self.allNodes = allNodes
+  }
 
   public mutating func removeNode(id: Grid.ID) {
     guard let node = allNodes.removeValue(forKey: id) else {

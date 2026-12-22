@@ -3,7 +3,6 @@
 import Foundation
 import NimbCore
 
-@PublicInit
 public struct SavedWindowGeometry: Codable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case contentSize
@@ -13,6 +12,14 @@ public struct SavedWindowGeometry: Codable, Sendable {
 
   public var contentSize: CGSize
   public var outerGridSize: IntegerSize
+
+  public init(
+    contentSize: CGSize,
+    outerGridSize: IntegerSize,
+  ) {
+    self.contentSize = contentSize
+    self.outerGridSize = outerGridSize
+  }
 
   public init(from decoder: any Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)

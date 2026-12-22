@@ -41,7 +41,6 @@ permissions stay.
 | `Sources/NimbNeovim` | The Neovim process and the generated API bindings |
 | `Sources/NimbState` | UI state and the reducer that applies Neovim's redraw events |
 | `Sources/NimbRendering` | Metal scene building, glyph atlas and renderer |
-| `Sources/NimbMacros` | Swift macros used across the modules |
 | `NeovimRuntime/` | `nimb-gui`, the Lua side, sent to Neovim on attach |
 | `generate/` | `generate.lua`, which writes the API bindings from Neovim's API metadata |
 | `Third-Party/neovim` | Neovim, as a submodule |
