@@ -441,9 +441,9 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   private static let floatBlurDeviation = 7.0
   private static let commandLineBorderWidth = 1.0
   private static let commandLineBorderOpacity: Float = 0.16
-  private static let commandLineShadowDeviation = 7.0
-  private static let commandLineShadowOffset = 3.0
-  private static let commandLineShadowOpacity: Float = 0.3
+  private static let commandLineShadowDeviation = 3.5
+  private static let commandLineShadowOffset = 1.5
+  private static let commandLineShadowOpacity: Float = 0.2
 
   /// Called once a grid's first frame has finished rendering.
   nonisolated(unsafe) var onFirstFrameReady: (@MainActor @Sendable (Grid.ID) -> Void)? = nil
