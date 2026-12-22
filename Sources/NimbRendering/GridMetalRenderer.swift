@@ -443,6 +443,37 @@ public final class GridMetalRenderer: @unchecked Sendable {
   ) {
     return glyphColor(in, atlasTexture, atlasSampler, isColor) * saturate(cursorEdgeDistance(in.position.xy, shape) + 0.5);
   }
+
+  struct MotionBlur {
+    // The rows that move, top and bottom, and how far they do, in pixels.
+    float top;
+    float bottom;
+    float travel;
+  };
+
+  // Averages what passed by along the way, weighted toward where the text is.
+  fragment float4 motionBlurFragment(
+    QuadOut in [[stage_in]],
+    texture2d<float> source [[texture(0)]],
+    constant MotionBlur &blur [[buffer(0)]]
+  ) {
+    constexpr sampler sourceSampler(coord::pixel, filter::linear, address::clamp_to_edge);
+    float2 p = in.position.xy;
+    float reach = 0.5 * blur.travel + 1.0;
+    float4 color = source.sample(sourceSampler, p);
+    float totalWeight = 1.0;
+    // Each sample falls between two pixels and takes in both, so none is skipped.
+    for (float offset = 1.5; offset < min(reach, 48.0); offset += 2.0) {
+      float weight = 2.0 * (1.0 - offset / reach);
+      for (float y : { p.y - offset, p.y + offset }) {
+        if (y >= blur.top + 0.5 && y <= blur.bottom - 0.5) {
+          color += source.sample(sourceSampler, float2(p.x, y)) * weight;
+          totalWeight += weight;
+        }
+      }
+    }
+    return color / totalWeight;
+  }
   """#
 
   public let device: MTLDevice
@@ -453,6 +484,8 @@ public final class GridMetalRenderer: @unchecked Sendable {
   public let glyphPipelineState: MTLRenderPipelineState
   public let cursorPipelineState: MTLRenderPipelineState
   public let cursorGlyphPipelineState: MTLRenderPipelineState
+  /// Draws rows of a rendered scene smeared along the way they move.
+  public let motionBlurPipelineState: MTLRenderPipelineState
   public let glyphSamplerState: MTLSamplerState
 
   private let glyphAtlases = Mutex<[Int: GridMetalGlyphAtlas]>([:])
@@ -480,7 +513,8 @@ public final class GridMetalRenderer: @unchecked Sendable {
       let glyphFragment = library.makeFunction(name: "glyphFragment"),
       let cursorVertex = library.makeFunction(name: "cursorVertex"),
       let cursorFragment = library.makeFunction(name: "cursorFragment"),
-      let cursorGlyphFragment = library.makeFunction(name: "cursorGlyphFragment")
+      let cursorGlyphFragment = library.makeFunction(name: "cursorGlyphFragment"),
+      let motionBlurFragment = library.makeFunction(name: "motionBlurFragment")
     else {
       logger.error("Metal shader entry points missing")
       return nil
@@ -544,6 +578,19 @@ public final class GridMetalRenderer: @unchecked Sendable {
       return nil
     }
 
+    let motionBlurPipelineState: MTLRenderPipelineState
+    do {
+      motionBlurPipelineState = try Self.makePipelineState(
+        device: device,
+        vertexFunction: quadVertex,
+        fragmentFunction: motionBlurFragment,
+        isBlendingEnabled: false,
+      )
+    } catch {
+      logger.error("Metal motion blur pipeline creation failed: \(error.localizedDescription)")
+      return nil
+    }
+
     let samplerDescriptor = MTLSamplerDescriptor()
     // One texel per pixel, so there is nothing to interpolate between: linear
     // filtering could only soften a glyph that is off by a rounding error.
@@ -564,6 +611,7 @@ public final class GridMetalRenderer: @unchecked Sendable {
     self.glyphPipelineState = glyphPipelineState
     self.cursorPipelineState = cursorPipelineState
     self.cursorGlyphPipelineState = cursorGlyphPipelineState
+    self.motionBlurPipelineState = motionBlurPipelineState
     self.glyphSamplerState = glyphSamplerState
   }
 

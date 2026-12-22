@@ -9,7 +9,8 @@ Notable changes to Nimb. The format follows
 ### Added
 
 - Jumps of a screen or more, such as `gg`, `G` or a distant search match, slide
-  the last few rows into place, showing which way the text went.
+  the last few rows into place out of a motion blur, showing which way the text
+  went.
 
 ### Removed
 

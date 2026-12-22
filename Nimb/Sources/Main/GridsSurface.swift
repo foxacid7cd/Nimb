@@ -115,21 +115,36 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   /// Eases a grid's text from where it was to where a scroll put it: a
   /// critically damped spring, so a scroll arriving mid-way carries on smoothly.
   private struct ScrollSpring {
-    private static let frequency = 40.0
+    private static let scrollFrequency = 40.0
+    private static let jumpFrequency = 30.0
+    /// Seconds of motion a blurred frame gathers.
+    private static let blurExposure = 0.016
 
     var offset: Double = 0
     var velocity: Double = 0
     var time: CFTimeInterval = 0
+    var frequency = Self.scrollFrequency
+    var isJump = false
 
     var isAtRest: Bool {
       offset == 0 && velocity == 0
     }
 
+    /// Arrives at full speed and only slows down, as if the text had flown all the way.
+    static func jump(from offset: Double, at now: CFTimeInterval) -> Self {
+      .init(offset: offset, velocity: -jumpFrequency * offset, time: now, frequency: jumpFrequency, isJump: true)
+    }
+
     func sample(at now: CFTimeInterval) -> (offset: Double, velocity: Double) {
       let elapsed = max(0, now - time)
-      let decay = exp(-Self.frequency * elapsed)
-      let drift = velocity + Self.frequency * offset
-      return ((offset + drift * elapsed) * decay, (velocity - Self.frequency * elapsed * drift) * decay)
+      let decay = exp(-frequency * elapsed)
+      let drift = velocity + frequency * offset
+      return ((offset + drift * elapsed) * decay, (velocity - frequency * elapsed * drift) * decay)
+    }
+
+    /// How far a jump smears the text at `now`.
+    func blurTravel(at now: CFTimeInterval) -> Double {
+      isJump ? abs(sample(at: now).velocity) * Self.blurExposure : 0
     }
 
     mutating func move(by delta: Double, limit: Double, at now: CFTimeInterval) {
@@ -137,6 +152,8 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       offset = max(-limit, min(limit, current.offset + delta))
       velocity = current.velocity
       time = now
+      frequency = Self.scrollFrequency
+      isJump = false
     }
 
     /// The offset to draw now, in whole pixels. Comes to rest once it rounds
@@ -274,6 +291,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     var frameClock = GridFrameClock()
     var cursorAnimation = GridCursorAnimation()
     var cursorGridID: Grid.ID? = nil
+    var isMotionBlurred = true
     var isCursorAnimated = true
     var cursorShader = CursorShader.glide
   }
@@ -301,6 +319,19 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     let frame: CGRect
     let firstFrameGeneration: Int?
     let scrollOffset: CGFloat
+    /// How far to smear the scrolling rows, or 0.
+    let blurTravel: CGFloat
+
+    var isBlurred: Bool {
+      blurTravel > 0 && scrollOffset != 0 && metalFrame.scrollRegion != nil
+    }
+  }
+
+  /// The shader's MotionBlur.
+  private struct MotionBlur {
+    var top: Float
+    var bottom: Float
+    var travel: Float
   }
 
   private static let metalRenderer = GridMetalRenderer.shared
@@ -315,6 +346,8 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   private let state = Mutex(State())
   /// Only touched while presenting, which the presentation queue serialises.
   private nonisolated(unsafe) var bufferCaches = [Grid.ID: MetalBufferCache]()
+  /// As large as the drawable, kept only while something is blurred.
+  private nonisolated(unsafe) var blurSource: MTLTexture? = nil
   private let presentClock = PresentClock()
   @MainActor private var isSynchronousPresentRequested = false
   /// nextDrawable() blocks until the compositor frees a drawable, which paces
@@ -344,6 +377,10 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
 
   func setRefreshPeriod(_ period: CFTimeInterval) {
     state.withLock { $0.frameClock.refreshPeriod = period }
+  }
+
+  func setMotionBlurred(_ isBlurred: Bool) {
+    state.withLock { $0.isMotionBlurred = isBlurred }
   }
 
   /// Off, the cursor jumps straight to where it goes.
@@ -413,9 +450,8 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       if let metalFrame = renderInput?.metalFrame {
         if let scrolledBy = metalFrame.scrolledBy, let region = metalFrame.scrollRegion {
           if metalFrame.isJump {
-            entry.scrollSpring = .init()
-          }
-          if scrolledBy != 0 {
+            entry.scrollSpring = .jump(from: -scrolledBy, at: CACurrentMediaTime())
+          } else if scrolledBy != 0 {
             entry.scrollSpring.move(
               by: -scrolledBy,
               limit: region.upperBound - region.lowerBound,
@@ -629,6 +665,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
         else {
           return nil
         }
+        let blurTravel = state.isMotionBlurred ? entry.scrollSpring.blurTravel(at: now) : 0
         let scrollOffset = entry.scrollSpring.offset(at: now, scale: scale)
         state.grids[id] = entry
         if !entry.scrollSpring.isAtRest {
@@ -640,6 +677,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
           frame: entry.frame,
           firstFrameGeneration: entry.hasSignalledFirstFrame ? nil : entry.firstFrameGeneration,
           scrollOffset: scrollOffset,
+          blurTravel: blurTravel * scale < 1 ? 0 : blurTravel,
         )
       }
 
@@ -715,6 +753,24 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
 
     let scale = max(contentsScale, 1)
     let (grids, cursor, redrawReceivedAt) = takeDrawnGrids(scale: scale)
+    for grid in grids {
+      bufferCache(for: grid.id, renderer: renderer).advance()
+    }
+    // The drawable rounds up to whole pixels, so its size in points is what
+    // maps one point to exactly `scale` pixels. Taking bounds instead stretches
+    // the scene by the rounded-up fraction, and every glyph quad the scene
+    // builder snapped to the pixel grid lands off it, blurred by the sampler.
+    let width = drawable.texture.width
+    let height = drawable.texture.height
+    let viewportSize = SIMD2<Float>(Float(CGFloat(width) / scale), Float(CGFloat(height) / scale))
+    encodeBlurSource(
+      grids.filter(\.isBlurred),
+      viewportSize: viewportSize,
+      scale: scale,
+      textureSize: (width, height),
+      renderer: renderer,
+      commandBuffer: commandBuffer,
+    )
     let renderPassDescriptor = MTLRenderPassDescriptor()
     renderPassDescriptor.colorAttachments[0].texture = drawable.texture
     renderPassDescriptor.colorAttachments[0].loadAction = .clear
@@ -725,13 +781,6 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       return false
     }
 
-    // The drawable rounds up to whole pixels, so its size in points is what
-    // maps one point to exactly `scale` pixels. Taking bounds instead stretches
-    // the scene by the rounded-up fraction, and every glyph quad the scene
-    // builder snapped to the pixel grid lands off it, blurred by the sampler.
-    let width = drawable.texture.width
-    let height = drawable.texture.height
-    let viewportSize = SIMD2<Float>(Float(CGFloat(width) / scale), Float(CGFloat(height) / scale))
     for grid in grids {
       encode(
         grid,
@@ -820,15 +869,27 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   /// Fills the grid's frame with its background, replacing whatever is below,
   /// then draws its scene on top, clipped to the frame. Mid-scroll, the region
   /// is drawn offset and clipped to itself, and the margins around it apart.
+  /// `onlyRegion` leaves the margins out, for the blur's source.
   private func encode(
     _ grid: DrawnGrid,
+    onlyRegion: Bool = false,
     viewportSize: SIMD2<Float>,
     scale: CGFloat,
     textureSize: (width: Int, height: Int),
     renderer: GridMetalRenderer,
     encoder: MTLRenderCommandEncoder,
   ) {
-    guard let frameScissor = scissorRect(grid.frame, scale: scale, textureSize: textureSize) else {
+    let regionRect = grid.metalFrame.scrollRegion.map { region in
+      CGRect(
+        x: grid.frame.minX,
+        y: grid.frame.minY + region.lowerBound,
+        width: grid.frame.width,
+        height: region.upperBound - region.lowerBound,
+      )
+      .intersection(grid.frame)
+    }
+    let filledRect = onlyRegion ? regionRect ?? .null : grid.frame
+    guard let frameScissor = scissorRect(filledRect, scale: scale, textureSize: textureSize) else {
       return
     }
     encoder.setScissorRect(frameScissor)
@@ -839,7 +900,6 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       origin: .init(Float(grid.frame.minX), Float(grid.frame.minY)),
     )
     let bufferCache = bufferCache(for: grid.id, renderer: renderer)
-    bufferCache.advance()
 
     // One offset and kind per row slot; the shader adds the offset to every
     // instance carrying that slot, so a scrolled row keeps the instances it
@@ -880,23 +940,89 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       )
     }
 
-    guard grid.scrollOffset != 0, let region = metalFrame.scrollRegion else {
+    guard grid.scrollOffset != 0, let region = metalFrame.scrollRegion, let regionRect else {
       encodeScene(.atRest)
       return
     }
+    if let scissor = scissorRect(regionRect, scale: scale, textureSize: textureSize) {
+      encoder.setScissorRect(scissor)
+      if !onlyRegion, grid.isBlurred, let blurSource {
+        var blur = MotionBlur(
+          top: Float(scissor.y),
+          bottom: Float(scissor.y + scissor.height),
+          travel: Float(grid.blurTravel * scale),
+        )
+        // The fill above set up a quad over the whole grid.
+        encoder.setRenderPipelineState(renderer.motionBlurPipelineState)
+        encoder.setFragmentTexture(blurSource, index: 0)
+        encoder.setFragmentBytes(&blur, length: MemoryLayout<MotionBlur>.stride, index: 0)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+      } else {
+        encodeScene(.scrollRegion)
+      }
+    }
+    guard !onlyRegion else {
+      return
+    }
     let frame = grid.frame
-    let slices: [(Pass, CGRect)] = [
-      (.scrollRegion, .init(x: frame.minX, y: frame.minY + region.lowerBound, width: frame.width, height: region.upperBound - region.lowerBound)),
-      (.margins, .init(x: frame.minX, y: frame.minY, width: frame.width, height: region.lowerBound)),
-      (.margins, .init(x: frame.minX, y: frame.minY + region.upperBound, width: frame.width, height: frame.height - region.upperBound)),
+    let margins: [CGRect] = [
+      .init(x: frame.minX, y: frame.minY, width: frame.width, height: region.lowerBound),
+      .init(x: frame.minX, y: frame.minY + region.upperBound, width: frame.width, height: frame.height - region.upperBound),
     ]
-    for (pass, rect) in slices {
+    for rect in margins {
       guard let scissor = scissorRect(rect.intersection(frame), scale: scale, textureSize: textureSize) else {
         continue
       }
       encoder.setScissorRect(scissor)
-      encodeScene(pass)
+      encodeScene(.margins)
     }
+  }
+
+  /// Draws the scrolling rows of `grids` into `blurSource`, where the blur
+  /// reads them from: a pass cannot sample the drawable it draws into.
+  private func encodeBlurSource(
+    _ grids: [DrawnGrid],
+    viewportSize: SIMD2<Float>,
+    scale: CGFloat,
+    textureSize: (width: Int, height: Int),
+    renderer: GridMetalRenderer,
+    commandBuffer: MTLCommandBuffer,
+  ) {
+    guard !grids.isEmpty else {
+      blurSource = nil
+      return
+    }
+    if blurSource?.width != textureSize.width || blurSource?.height != textureSize.height {
+      let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+        pixelFormat: .bgra8Unorm,
+        width: textureSize.width,
+        height: textureSize.height,
+        mipmapped: false,
+      )
+      descriptor.usage = [.renderTarget, .shaderRead]
+      descriptor.storageMode = .private
+      blurSource = renderer.device.makeTexture(descriptor: descriptor)
+    }
+    let renderPassDescriptor = MTLRenderPassDescriptor()
+    renderPassDescriptor.colorAttachments[0].texture = blurSource
+    renderPassDescriptor.colorAttachments[0].loadAction = .clear
+    renderPassDescriptor.colorAttachments[0].storeAction = .store
+    guard blurSource != nil, let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: renderPassDescriptor) else {
+      blurSource = nil
+      return
+    }
+    for grid in grids {
+      encode(
+        grid,
+        onlyRegion: true,
+        viewportSize: viewportSize,
+        scale: scale,
+        textureSize: textureSize,
+        renderer: renderer,
+        encoder: encoder,
+      )
+    }
+    encoder.endEncoding()
   }
 
   /// Draws the cursor above every grid, so on its way from one to another it
