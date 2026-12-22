@@ -8,7 +8,7 @@ import QuartzCore
 /// they share one picture of what is behind them.
 public struct GridFloatLayers: Equatable, Sendable {
   public enum Style: Equatable, Sendable {
-    /// A frosted card.
+    /// Frosted glass.
     case panel
     /// Covers the whole surface or is a mere sliver: what is behind stays sharp.
     case sheet

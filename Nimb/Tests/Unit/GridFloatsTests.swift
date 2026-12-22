@@ -83,18 +83,12 @@ struct GridGlassRenderingTests {
   private static let size = 16
 
   @Test func `the backdrop shows through as much as the tint leaves`() throws {
-    let pixels = try render(.init(rect: .init(0, 0, 16, 16), tint: 0.75))
+    let pixels = try render(.init(tint: 0.75))
     #expect(abs(Int(pixels[8][8]) - 64) <= 1)
   }
 
-  @Test func `corners are cut and the inside is not`() throws {
-    let pixels = try render(.init(rect: .init(0, 0, 16, 16), cornerRadius: 6, tint: 0))
-    #expect(pixels[0][0] == 0 && pixels[15][15] == 0)
-    #expect(pixels[0][8] == 255 && pixels[8][0] == 255)
-  }
-
   @Test func `a second background is no more opaque than the first`() throws {
-    let glass = GridMetalGlass(rect: .init(0, 0, 16, 16), tint: 0.5)
+    let glass = GridMetalGlass(tint: 0.5)
     #expect(try render(glass, quads: 2) == render(glass, quads: 1))
   }
 

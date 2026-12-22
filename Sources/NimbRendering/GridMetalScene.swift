@@ -37,31 +37,16 @@ public struct GridMetalTextScroll: Equatable, Sendable {
 
 /// The shader's Glass: a floating window over a picture of what is behind it.
 public struct GridMetalGlass {
-  /// Left, top, right and bottom, in drawable pixels, as all lengths here.
-  public var rect: SIMD4<Float>
-  public var cornerRadius: Float
   /// How much of an opaque background colour covers what is behind.
   public var tint: Float
   public var fade: Float
   /// The picture's pixels per drawable pixel.
   public var backdropScale: Float
-  /// How bright the line along the edge is.
-  public var rim: Float
 
-  public init(
-    rect: SIMD4<Float>,
-    cornerRadius: Float = 0,
-    tint: Float = 1,
-    fade: Float = 1,
-    backdropScale: Float = 1,
-    rim: Float = 0,
-  ) {
-    self.rect = rect
-    self.cornerRadius = cornerRadius
+  public init(tint: Float = 1, fade: Float = 1, backdropScale: Float = 1) {
     self.tint = tint
     self.fade = fade
     self.backdropScale = backdropScale
-    self.rim = rim
   }
 }
 

@@ -428,9 +428,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   private static let maximumFramesInFlight = 2
 
   /// How floating windows look, in points.
-  private static let floatCornerRadius = 6.0
   private static let floatTint = 0.62
-  private static let floatRim: Float = 0.12
   private static let floatBlurDeviation = 7.0
   /// Of the blur one opens out of.
   private static let floatOpeningDeviation = 4.0
@@ -1274,17 +1272,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     }
 
     let floats = layer.map { float -> (grid: DrawnGrid, glass: Glass?) in
-      let frame = float.grid.frame
-      let spansSurface = frame.width * scale > CGFloat(textureSize.width) - scale
-      var uniforms = GridMetalGlass(
-        rect: .init(
-          Float(frame.minX * scale),
-          Float((CGFloat(viewportSize.y) - frame.maxY) * scale),
-          Float(frame.maxX * scale),
-          Float((CGFloat(viewportSize.y) - frame.minY) * scale),
-        ),
-        fade: Float(progress),
-      )
+      var uniforms = GridMetalGlass(fade: Float(progress))
       switch float.style {
       case .plain:
         return (float.grid, nil)
@@ -1293,10 +1281,8 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
         return (float.grid, .init(uniforms: uniforms, backdrop: isOpening ? textures.canvas : textures.snapshot))
 
       case .panel:
-        uniforms.cornerRadius = float.isAttached || spansSurface ? 0 : Float(Self.floatCornerRadius * scale)
         uniforms.tint = float.isTranslucent ? Float(Self.floatTint) : 1
         uniforms.backdropScale = 0.25
-        uniforms.rim = float.isAttached || spansSurface ? 0 : Self.floatRim
         return (float.grid, .init(uniforms: uniforms, backdrop: textures.blurred))
       }
     }
@@ -1333,11 +1319,15 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       return
     }
     for (float, drawn) in zip(layer, floats) where !float.isAttached {
-      guard let glass = drawn.glass?.uniforms else {
+      guard
+        let glass = drawn.glass?.uniforms,
+        let scissor = scissorRect(float.grid.frame, scale: scale, textureSize: textureSize)
+      else {
         continue
       }
       encodeOpening(
         glass,
+        area: .init(x: scissor.x, y: scissor.y, width: scissor.width, height: scissor.height),
         deviation: float.style == .panel ? Self.floatOpeningDeviation * scale * (1 - progress) : 0,
         textures: textures,
         renderer: renderer,
@@ -1349,17 +1339,12 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   /// Blurs one window from `textures.snapshot` onto the canvas.
   private func encodeOpening(
     _ glass: GridMetalGlass,
+    area: CGRect,
     deviation: Double,
     textures: FloatTextures,
     renderer: GridMetalRenderer,
     commandBuffer: MTLCommandBuffer,
   ) {
-    let area = CGRect(
-      x: CGFloat(glass.rect.x),
-      y: CGFloat(glass.rect.y),
-      width: CGFloat(glass.rect.z - glass.rect.x),
-      height: CGFloat(glass.rect.w - glass.rect.y),
-    )
     encodeScreenPass(
       renderer.backdropBlurPipelineState,
       from: textures.snapshot,

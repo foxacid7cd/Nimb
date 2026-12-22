@@ -523,44 +523,29 @@ public final class GridMetalRenderer: @unchecked Sendable {
   }
 
   struct Glass {
-    float4 rect;
-    float cornerRadius;
     float tint;
     float fade;
     float backdropScale;
-    float rim;
   };
 
-  static float roundedRectDistance(float2 p, constant Glass &glass) {
-    float2 halfSize = 0.5 * (glass.rect.zw - glass.rect.xy);
-    float2 q = abs(p - glass.rect.xy - halfSize) - halfSize + glass.cornerRadius;
-    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - glass.cornerRadius;
-  }
-
-  // A background colour over the backdrop. Replaces what is below, so a quad
-  // over the fill is no more opaque than the fill.
+  // A background colour over the backdrop.
   fragment float4 glassFragment(
     QuadOut in [[stage_in]],
     texture2d<float> backdrop [[texture(0)]],
     constant Glass &glass [[buffer(0)]]
   ) {
-    float distance = roundedRectDistance(in.position.xy, glass);
-    float alpha = saturate(0.5 - distance);
     float3 behind = backdrop.sample(backdropSampler, in.position.xy * glass.backdropScale).rgb;
-    float3 color = mix(behind, in.color.rgb, in.color.a * glass.tint);
-    color = mix(color, float3(1.0), glass.rim * saturate(1.5 + distance));
-    return float4(color * alpha, alpha);
+    return float4(mix(behind, in.color.rgb, in.color.a * glass.tint), 1.0);
   }
 
-  // The last direction of the blur a window opens out of, faded and cut to its shape.
+  // The last direction of the blur a window opens out of, faded.
   fragment float4 openingFragment(
     float4 position [[position]],
     texture2d<float> source [[texture(0)]],
     constant float2 &spread [[buffer(0)]],
     constant Glass &glass [[buffer(1)]]
   ) {
-    float alpha = saturate(0.5 - roundedRectDistance(position.xy, glass)) * glass.fade;
-    return float4(blurred(position.xy, source, spread).rgb * alpha, alpha);
+    return float4(blurred(position.xy, source, spread).rgb, 1.0) * glass.fade;
   }
   """#
 
@@ -687,7 +672,7 @@ public final class GridMetalRenderer: @unchecked Sendable {
         device: device,
         vertexFunction: quadVertex,
         fragmentFunction: motionBlurFragment,
-        premultiplied: true,
+        isBlendingEnabled: false,
       )
     } catch {
       logger.error("Metal motion blur pipeline creation failed: \(error.localizedDescription)")
@@ -717,7 +702,7 @@ public final class GridMetalRenderer: @unchecked Sendable {
         device: device,
         vertexFunction: quadVertex,
         fragmentFunction: glassFragment,
-        premultiplied: true,
+        isBlendingEnabled: false,
       )
       openingPipelineState = try Self.makePipelineState(
         device: device,
