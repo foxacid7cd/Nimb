@@ -126,8 +126,8 @@ public struct GridCursorAnimation: Sendable {
     let travel = corners.count == 4
       ? targetCenter - corners.map(\.position).reduce(.zero, +) / 4
       : .zero
-    let isStep = abs(travel.y) < 0.5 && abs(travel.x) <= rect.height * 1.25
-    guard isAnimated, let previousTarget, corners.count == 4, !isStep || previousTarget.size != rect.size else {
+    let isStep = abs(travel.y) < 0.5 && abs(travel.x) <= max(rect.width, rect.height) * 1.25
+    guard isAnimated, let previousTarget, corners.count == 4, !isStep || isReshape(from: previousTarget, to: rect) else {
       corners = targetCorners.map { Spring(position: $0) }
       tailSpring = .init(position: targetCenter)
       time = now
@@ -177,6 +177,11 @@ public struct GridCursorAnimation: Sendable {
       corners[index].settle(at: targetCorners[index])
     }
     return corners.map(\.position)
+  }
+
+  /// Edges snapped to pixels make one shape up to a pixel wider in some cells.
+  private func isReshape(from old: CGRect, to new: CGRect) -> Bool {
+    abs(old.width - new.width) > 1.01 || abs(old.height - new.height) > 1.01
   }
 
   private mutating func advance(to now: CFTimeInterval) {

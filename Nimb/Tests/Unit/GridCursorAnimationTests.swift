@@ -94,6 +94,20 @@ struct GridCursorAnimationTests {
     }
   }
 
+  @Test func `a step lands at once when rounding to pixels changes the width`() {
+    var animation = GridCursorAnimation()
+    animation.move(to: CGRect(x: 80, y: 0, width: 8, height: 16), at: 0, isAnimated: true)
+    animation.move(to: CGRect(x: 72.5, y: 0, width: 7.5, height: 16), at: 1, isAnimated: true)
+    #expect(animation.isAtRest)
+  }
+
+  @Test func `an underline cursor lands at once on a step`() {
+    var animation = GridCursorAnimation()
+    animation.move(to: CGRect(x: 80, y: 0, width: 8, height: 3), at: 0, isAnimated: true)
+    animation.move(to: CGRect(x: 72, y: 0, width: 8, height: 3), at: 1, isAnimated: true)
+    #expect(animation.isAtRest)
+  }
+
   @Test func `the trail of a diagonal move straightens as it lands`() {
     var animation = GridCursorAnimation()
     animation.move(to: Self.start, at: 0, isAnimated: true)

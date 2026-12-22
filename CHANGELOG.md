@@ -15,6 +15,8 @@ Notable changes to Nimb. The format follows
 
 - Changing the font no longer jerks: the text, the grid's new size and the
   cursor change together in one frame.
+- The cursor no longer trails behind the text when deleting one character at a
+  time in fonts whose width is not a whole number of pixels.
 
 ## [0.5.2] - 2026-12-22
 
