@@ -451,9 +451,9 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   private static let cardCornerRadius = 9.0
   private static let cardBorderWidth = 1.0
   private static let cardBorderOpacity: Float = 0.16
-  private static let cardShadowDeviation = 3.5
-  private static let cardShadowOffset = 1.5
-  private static let cardShadowOpacity: Float = 0.2
+  private static let cardShadowDeviation = 8.0
+  private static let cardShadowOffset = 2.0
+  private static let cardShadowOpacity: Float = 0.14
   private static let cardOpeningDeviation = 4.0
 
   /// Called once a grid's first frame has finished rendering.
