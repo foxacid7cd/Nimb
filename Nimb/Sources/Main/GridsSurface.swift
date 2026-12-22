@@ -703,30 +703,12 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       return
     }
     isSynchronousPresentRequested = false
-    state.withLock { $0.hasPendingFrame = false }
-    presentationQueue.sync { }
-    if jumpingCursor {
-      state.withLock { $0.cursorAnimation = .init() }
+    // On the queue, or the frames of a running animation take every drawable
+    // until it ends.
+    let didPresent = presentationQueue.sync {
+      presentInTransaction(jumpingCursor: jumpingCursor)
     }
-    guard
-      state.withLock(\.isActive),
-      drawableSize.width > 0,
-      drawableSize.height > 0,
-      let renderer = Self.metalRenderer,
-      let drawable = nextDrawable()
-    else {
-      render()
-      return
-    }
-
-    presentsWithTransaction = true
-    let didRender = measuringRenderStage("display", .display) {
-      renderWithMetal(renderer: renderer, drawable: drawable, waitsUntilScheduled: true)
-    }
-    presentsWithTransaction = false
-    if didRender {
-      renderStats.count(.presentedMetalFrames)
-      CATransaction.flush()
+    if didPresent {
       // Carries on a scroll animation this frame started.
       schedulePresentation()
     } else {
@@ -752,6 +734,36 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   /// first frame, and gaps during a resize -- are not transparent.
   func setBackground(_ color: Color) {
     backgroundColor = color.appKit.cgColor
+  }
+
+  private func presentInTransaction(jumpingCursor: Bool) -> Bool {
+    state.withLock { state in
+      state.hasPendingFrame = false
+      if jumpingCursor {
+        state.cursorAnimation = .init()
+      }
+    }
+    guard
+      state.withLock(\.isActive),
+      drawableSize.width > 0,
+      drawableSize.height > 0,
+      let renderer = Self.metalRenderer,
+      let drawable = nextDrawable()
+    else {
+      return false
+    }
+
+    presentsWithTransaction = true
+    let didRender = measuringRenderStage("display", .display) {
+      renderWithMetal(renderer: renderer, drawable: drawable, waitsUntilScheduled: true)
+    }
+    presentsWithTransaction = false
+    guard didRender else {
+      return false
+    }
+    renderStats.count(.presentedMetalFrames)
+    CATransaction.flush()
+    return true
   }
 
   private func schedulePresentation() {
