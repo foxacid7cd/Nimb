@@ -1,4 +1,10 @@
+<div align="center">
+
+<img src="Nimb/Assets.xcassets/AppIcon-Release.appiconset/Icon-128x128@2x.png" width="128" alt="Nimb icon">
+
 # Nimb
+
+A Neovim GUI for macOS, drawn with Metal
 
 [![Release](https://img.shields.io/github/v/release/foxacid7cd/Nimb)](https://github.com/foxacid7cd/Nimb/releases/latest)
 [![Build](https://github.com/foxacid7cd/Nimb/actions/workflows/build.yml/badge.svg)](https://github.com/foxacid7cd/Nimb/actions/workflows/build.yml)
@@ -6,16 +12,20 @@
 ![macOS 15.6+](https://img.shields.io/badge/macOS-15.6%2B-black?logo=apple)
 ![Neovim 0.13](https://img.shields.io/badge/Neovim-0.13-57A143?logo=neovim&logoColor=white)
 
-Nimb is a Neovim GUI for macOS. It runs Neovim with your own config and
-plugins, and draws it with Metal in an ordinary Mac window, with a native tab
-bar and menus.
+</div>
+
+Nimb runs Neovim with your own config and plugins in an ordinary Mac window,
+with native tabs and menus. Neovim 0.13 comes bundled.
 
 ![Nimb editing a Lua file](.github/screenshot.png)
 
-Each Neovim window and float is drawn as a grid of its own, so scrolling is
-smooth and follows the trackpad to the pixel. The usual Mac shortcuts work, ⌘C
-and ⌘V use the system clipboard, ⌘-click opens links and file paths, and every
-window runs its own Neovim. Neovim 0.13 comes bundled.
+- **Smooth scrolling** that follows the trackpad to the pixel, in every Neovim
+  window and float.
+- **Animated cursor** that glides to where it moves, with a choice of trails.
+- **Font ligatures**, which you can turn off in Settings.
+- **Mac shortcuts**: ⌘C and ⌘V use the system clipboard, and ⌘-click opens links
+  and file paths.
+- **Several windows**, each running its own Neovim.
 
 ## Install
 
