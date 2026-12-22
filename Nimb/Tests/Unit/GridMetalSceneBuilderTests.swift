@@ -260,7 +260,7 @@ struct GridMetalSceneBuilderTests {
   }
 
   /// Rows to scroll by, rows to animate and rows shown past the edge.
-  @Test(arguments: [(14, 14, 14, false), (-14, -14, 14, false), (16, 10, 10, true), (-300, -10, 10, true)])
+  @Test(arguments: [(14, 14, 14, false), (-14, -14, 14, false), (16, 6, 6, true), (-300, -6, 6, true)])
   func `a redraw that scrolls the window slides the old rows out`(scrolled: Int, animated: Int, ghosts: Int, isJump: Bool) throws {
     let renderer = try #require(GridMetalRenderer.shared)
     let builder = GridMetalSceneBuilder(renderer: renderer)
