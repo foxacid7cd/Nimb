@@ -17,7 +17,7 @@ A Neovim GUI for macOS, drawn with Metal
 Nimb runs Neovim with your own config and plugins in an ordinary Mac window,
 with native tabs and menus. Neovim 0.13 comes bundled.
 
-![Nimb editing a Lua file](.github/screenshot.png)
+![Nimb with two Lua files side by side](.github/screenshot.png)
 
 - **Smooth scrolling** that follows the trackpad to the pixel, in every Neovim
   window and float.
@@ -26,6 +26,8 @@ with native tabs and menus. Neovim 0.13 comes bundled.
 - **Mac shortcuts**: ⌘C and ⌘V use the system clipboard, and ⌘-click opens links
   and file paths.
 - **Several windows**, each running its own Neovim.
+
+![The cursor jumping between two windows with the Rainbow trail](.github/cursor.gif)
 
 ## Install
 
