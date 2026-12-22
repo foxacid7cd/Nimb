@@ -8,38 +8,19 @@ import OrderedCollections
 
 public struct State: Sendable {
   public struct Debug: Sendable, Codable, Equatable {
-    public var isUIEventsLoggingEnabled: Bool = false
-    public var isMessagePackInspectorEnabled: Bool = false
-    public var isStoreActionsLoggingEnabled: Bool = false
     /// Draw with CoreGraphics/CoreText instead of Metal, so the two can be
     /// compared on the same workload.
     public var isCoreGraphicsRenderingEnabled: Bool = false
     /// Accumulate per-stage render timings and log a summary every 120 frames,
     /// so a regression is visible without Instruments.
     public var isFrameStatsLoggingEnabled: Bool = false
-    /// Drive the reducer on the main actor instead of the cooperative pool, so
-    /// its cost and the render walk's add up. Read once, at store construction.
-    public var isReducingOnMainThreadEnabled: Bool = false
-    /// After each action, compare the cheap state fields against the updates it
-    /// declared and log whatever it changed silently.
-    public var isUpdatesVerificationEnabled: Bool = false
 
     public init(
-      isUIEventsLoggingEnabled: Bool = false,
-      isMessagePackInspectorEnabled: Bool = false,
-      isStoreActionsLoggingEnabled: Bool = false,
       isCoreGraphicsRenderingEnabled: Bool = false,
       isFrameStatsLoggingEnabled: Bool = false,
-      isReducingOnMainThreadEnabled: Bool = false,
-      isUpdatesVerificationEnabled: Bool = false,
     ) {
-      self.isUIEventsLoggingEnabled = isUIEventsLoggingEnabled
-      self.isMessagePackInspectorEnabled = isMessagePackInspectorEnabled
-      self.isStoreActionsLoggingEnabled = isStoreActionsLoggingEnabled
       self.isCoreGraphicsRenderingEnabled = isCoreGraphicsRenderingEnabled
       self.isFrameStatsLoggingEnabled = isFrameStatsLoggingEnabled
-      self.isReducingOnMainThreadEnabled = isReducingOnMainThreadEnabled
-      self.isUpdatesVerificationEnabled = isUpdatesVerificationEnabled
     }
 
     /// Decoded field by field, treating anything absent as its default: the
@@ -49,13 +30,8 @@ public struct State: Sendable {
       func flag(_ key: CodingKeys) throws -> Bool {
         try container.decodeIfPresent(Bool.self, forKey: key) ?? false
       }
-      isUIEventsLoggingEnabled = try flag(.isUIEventsLoggingEnabled)
-      isMessagePackInspectorEnabled = try flag(.isMessagePackInspectorEnabled)
-      isStoreActionsLoggingEnabled = try flag(.isStoreActionsLoggingEnabled)
       isCoreGraphicsRenderingEnabled = try flag(.isCoreGraphicsRenderingEnabled)
       isFrameStatsLoggingEnabled = try flag(.isFrameStatsLoggingEnabled)
-      isReducingOnMainThreadEnabled = try flag(.isReducingOnMainThreadEnabled)
-      isUpdatesVerificationEnabled = try flag(.isUpdatesVerificationEnabled)
     }
   }
 

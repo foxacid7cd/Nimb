@@ -212,37 +212,20 @@ public final nonisolated class Store: Sendable {
       neovimNotificationsTask.cancel()
     }
 
-    // The debug flag puts the reducer back on main, so it and the render walk
-    // time as one serialised number instead of two overlapping ones.
-    let isReducingOnMainThread = initialState.debug.isReducingOnMainThreadEnabled
-
     updates = AsyncStream<Update> { [alertsContinuation] continuation in
-      if isReducingOnMainThread {
-        Task { @MainActor in
-          await Self.runReducer(
-            initialState: initialState,
-            pendingActions: pendingActionsStream,
-            continuation: continuation,
-            alertsContinuation: alertsContinuation,
-          )
-        }
-      } else {
-        Task {
-          await Self.runReducer(
-            initialState: initialState,
-            pendingActions: pendingActionsStream,
-            continuation: continuation,
-            alertsContinuation: alertsContinuation,
-          )
-        }
+      Task {
+        await Self.runReducer(
+          initialState: initialState,
+          pendingActions: pendingActionsStream,
+          continuation: continuation,
+          alertsContinuation: alertsContinuation,
+        )
       }
     }
   }
 
-  /// Applies actions to State until the action stream ends. `isolation` makes
-  /// this adopt the caller's actor, so one body serves both spawn sites.
+  /// Applies actions to State until the action stream ends.
   private static func runReducer(
-    isolation: isolated (any Actor)? = #isolation,
     initialState: State,
     pendingActions: AsyncStream<PendingActions>,
     continuation: AsyncStream<Update>.Continuation,
@@ -252,19 +235,10 @@ public final nonisolated class Store: Sendable {
     continuation.yield((initialState, State.Updates(), nil))
 
     func apply(_ action: some Action, redrawReceivedAt: CFTimeInterval? = nil) {
-      let isVerifyingUpdates = reducer.state.debug.isUpdatesVerificationEnabled
       let frameUpdates = measuringRenderStage("reduce", .reduce) {
-        reducer.apply(
-          action,
-          handleError: { error in
-            alertsContinuation.yield(.init(error))
-          },
-          reportUndeclared: isVerifyingUpdates ? { undeclared in
-            logger.fault(
-              "\(String(describing: type(of: action))) changed \(undeclared.joined(separator: ", ")) without declaring it in its updates",
-            )
-          } : nil,
-        )
+        reducer.apply(action) { error in
+          alertsContinuation.yield(.init(error))
+        }
       }
       if let frameUpdates {
         continuation.yield((reducer.state, frameUpdates, redrawReceivedAt))

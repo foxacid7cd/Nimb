@@ -225,29 +225,13 @@ struct SettingsAdvancedView: View {
         footnote("Metal is recommended. Core Graphics helps tell rendering bugs apart.")
       }
 
-      Section {
-        Toggle("Log Neovim UI events", isOn: model.debugBinding(\.isUIEventsLoggingEnabled) {
-          Actions.ToggleDebugUIEventsLogging()
-        })
-        Toggle("Capture MessagePack traffic", isOn: model.debugBinding(\.isMessagePackInspectorEnabled) {
-          Actions.ToggleDebugMessagePackInspector()
-        })
-        Toggle("Log state actions", isOn: model.debugBinding(\.isStoreActionsLoggingEnabled) {
-          Actions.ToggleStoreActionsLogging()
-        })
-        Toggle("Verify state updates", isOn: model.debugBinding(\.isUpdatesVerificationEnabled) {
-          Actions.ToggleUpdatesVerification()
-        })
-        Toggle("Log rendering performance", isOn: model.debugBinding(\.isFrameStatsLoggingEnabled) {
+      Section("Diagnostics") {
+        Toggle(isOn: model.debugBinding(\.isFrameStatsLoggingEnabled) {
           Actions.ToggleFrameStatsLogging()
-        })
-        Toggle("Reduce state on main thread", isOn: model.debugBinding(\.isReducingOnMainThreadEnabled) {
-          Actions.ToggleReducingOnMainThread()
-        })
-      } header: {
-        Text("Diagnostics")
-      } footer: {
-        footnote("Reducing state on the main thread takes effect the next time Nimb starts.")
+        }) {
+          Text("Log rendering performance")
+          Text("Writes frame timings to the system log. Console shows them.")
+        }
       }
     }
     .settingsFormStyle()

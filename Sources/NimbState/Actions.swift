@@ -54,24 +54,6 @@ public enum Actions {
     }
   }
 
-  public struct ToggleDebugUIEventsLogging: Action {
-    public init() { }
-
-    public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
-      state.debug.isUIEventsLoggingEnabled.toggle()
-      return .init(needFlush: true, isDebugUpdated: true)
-    }
-  }
-
-  public struct ToggleDebugMessagePackInspector: Action {
-    public init() { }
-
-    public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
-      state.debug.isMessagePackInspectorEnabled.toggle()
-      return .init(needFlush: true, isDebugUpdated: true)
-    }
-  }
-
   public struct ToggleCoreGraphicsRendering: Action {
     public init() { }
 
@@ -86,33 +68,6 @@ public enum Actions {
 
     public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
       state.debug.isFrameStatsLoggingEnabled.toggle()
-      return .init(needFlush: true, isDebugUpdated: true)
-    }
-  }
-
-  public struct ToggleReducingOnMainThread: Action {
-    public init() { }
-
-    public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
-      state.debug.isReducingOnMainThreadEnabled.toggle()
-      return .init(needFlush: true, isDebugUpdated: true)
-    }
-  }
-
-  public struct ToggleUpdatesVerification: Action {
-    public init() { }
-
-    public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
-      state.debug.isUpdatesVerificationEnabled.toggle()
-      return .init(needFlush: true, isDebugUpdated: true)
-    }
-  }
-
-  public struct ToggleStoreActionsLogging: Action {
-    public init() { }
-
-    public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
-      state.debug.isStoreActionsLoggingEnabled.toggle()
       return .init(needFlush: true, isDebugUpdated: true)
     }
   }

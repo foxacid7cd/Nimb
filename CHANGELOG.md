@@ -28,8 +28,9 @@ Notable changes to Nimb. The format follows
 
 ### Removed
 
-- The Debug menu. Its switches are in **Settings → Advanced**; dumping the
-  application state is gone.
+- The Debug menu. The renderer and logging of rendering performance are in
+  **Settings → Advanced**; the other switches and dumping the application state
+  are gone.
 
 ### Fixed
 
