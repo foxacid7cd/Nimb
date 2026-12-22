@@ -45,7 +45,7 @@ struct GridMotionBlurTests {
     let commandBuffer = try #require(renderer.commandQueue.makeCommandBuffer())
     let encoder = try #require(commandBuffer.makeRenderCommandEncoder(descriptor: pass))
     var quad = GridMetalQuadInstance(origin: .zero, size: .init(1, Float(height)), color: .zero, rowSlot: 0)
-    let uniforms: [Float] = [1, Float(height), 0, 0, 0, 0]
+    let uniforms: [Float] = [1, Float(height), 0, 0, 0, 0, 1, 0]
     let rowOffsets: [Float] = [0, 0]
     let motion: [Float] = [top, Float(height), travel]
     encoder.setRenderPipelineState(renderer.motionBlurPipelineState)

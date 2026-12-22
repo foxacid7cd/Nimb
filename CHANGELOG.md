@@ -11,6 +11,9 @@ Notable changes to Nimb. The format follows
 - Jumps of a screen or more, such as `gg`, `G` or a distant search match, slide
   the last few rows into place out of a motion blur, showing which way the text
   went.
+- Floating windows are frosted glass with a soft shadow, and fade in as they
+  open. **Settings → Frosted floating windows** turns this off; Reduce motion
+  turns off the fade, and Reduce transparency the glass.
 
 ### Removed
 

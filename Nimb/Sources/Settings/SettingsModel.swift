@@ -64,6 +64,12 @@ final class SettingsModel {
     }
   }
 
+  var isFloatingWindowEffectsEnabled = UserDefaults.standard.isFloatingWindowEffectsEnabled {
+    didSet {
+      UserDefaults.standard.isFloatingWindowEffectsEnabled = isFloatingWindowEffectsEnabled
+    }
+  }
+
   var isLigaturesEnabled = UserDefaults.standard.isLigaturesEnabled {
     didSet {
       UserDefaults.standard.isLigaturesEnabled = isLigaturesEnabled

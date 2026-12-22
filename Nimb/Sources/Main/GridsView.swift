@@ -467,6 +467,7 @@ public class GridsView: NSView, Rendering {
       // walkingGridFrames yields back to front, so this is the stacking order.
       var orderedGridViews = [NSView]()
       var orderedGridIDs = [Grid.ID]()
+      var floats = [Grid.ID: GridsSurfaceLayer.FloatKind]()
       messageSeparatorView.isHidden = true
 
       state.walkingGridFrames { id, frame, _ in
@@ -498,8 +499,11 @@ public class GridsView: NSView, Rendering {
         }
         orderedGridViews.append(gridView)
         orderedGridIDs.append(id)
+        if case let .floating(window) = state.grids[id]?.associatedWindow {
+          floats[id] = window.id == .current ? .messages : .window
+        }
       }
-      surfaceView.surfaceLayer.setOrder(orderedGridIDs)
+      surfaceView.surfaceLayer.setOrder(orderedGridIDs, floats: floats, cellSize: state.font.cellSize)
 
       // Apply it. subviews[0] is the backmost view in AppKit, which matches
       // the order above. Anything walkingGridFrames did not visit — hidden or
@@ -525,6 +529,11 @@ public class GridsView: NSView, Rendering {
     let reducesMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     surfaceView.surfaceLayer.setCursorAnimated(UserDefaults.standard.isCursorAnimationEnabled && !reducesMotion)
     surfaceView.surfaceLayer.setMotionBlurred(!reducesMotion)
+    surfaceView.surfaceLayer.setFloatEffects(.init(
+      isEnabled: UserDefaults.standard.isFloatingWindowEffectsEnabled,
+      isAnimated: !reducesMotion,
+      isTranslucent: !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency,
+    ))
     surfaceView.surfaceLayer.setCursorShader(UserDefaults.standard.cursorShader)
     renderChildren(arrangedGridViews.values.lazy.map(\.self))
     surfaceView.surfaceLayer.flush(jumpingCursor: isResized)

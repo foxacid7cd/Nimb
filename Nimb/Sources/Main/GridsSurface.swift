@@ -99,11 +99,25 @@ final class GridsSurfaceView: NSView {
 /// grids changed. Stays off the main actor: CALayer's initialisers are
 /// nonisolated in the SDK.
 public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
+  enum FloatKind {
+    case window
+    /// Neovim's messages and command line, which look like the rest of the screen.
+    case messages
+  }
+
+  struct FloatEffects: Equatable {
+    /// Off, floating windows are opaque and flat.
+    var isEnabled = true
+    var isAnimated = true
+    var isTranslucent = true
+  }
+
   private struct MetalUniforms {
     var viewportSize: SIMD2<Float>
     var origin: SIMD2<Float>
     var scrollOffset: Float = 0
     var pass = Pass.atRest.rawValue
+    var opacity: Float = 1
   }
 
   private enum Pass: Float {
@@ -291,6 +305,11 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     var frameClock = GridFrameClock()
     var cursorAnimation = GridCursorAnimation()
     var cursorGridID: Grid.ID? = nil
+    /// The floating windows among `order`.
+    var floats = [Grid.ID: FloatKind]()
+    var floatAnimation = GridFloatAnimation()
+    var floatEffects = FloatEffects()
+    var cellSize = CGSize.zero
     var isMotionBlurred = true
     var isCursorAnimated = true
     var cursorShader = CursorShader.glide
@@ -316,7 +335,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   private struct DrawnGrid {
     let id: Grid.ID
     let metalFrame: GridPreparedMetalFrame
-    let frame: CGRect
+    var frame: CGRect
     let firstFrameGeneration: Int?
     let scrollOffset: CGFloat
     /// How far to smear the scrolling rows, or 0.
@@ -324,6 +343,71 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
 
     var isBlurred: Bool {
       blurTravel > 0 && scrollOffset != 0 && metalFrame.scrollRegion != nil
+    }
+  }
+
+  private struct DrawnFloat {
+    let grid: DrawnGrid
+    let style: GridFloatLayers.Style
+    let isAttached: Bool
+    let fade: Double
+    let isTranslucent: Bool
+  }
+
+  private struct DrawnFrame {
+    /// Back to front.
+    var grids: [DrawnGrid]
+    /// Floating windows above them, back to front. Empty when none needs an effect.
+    var layers = [[DrawnFloat]]()
+    var cursor: DrawnCursor? = nil
+    var cursorGrid: DrawnGrid? = nil
+    var redrawReceivedAt: CFTimeInterval? = nil
+
+    var allGrids: [DrawnGrid] {
+      grids + layers.joined().map(\.grid)
+    }
+  }
+
+  /// What drawing a floating window over its backdrop takes.
+  private struct Glass {
+    var uniforms: GridMetalGlass
+    let backdrop: MTLTexture
+  }
+
+  /// Where a frame with floating windows is put together, since the drawable
+  /// cannot be read to show what is behind them.
+  private struct FloatTextures {
+    let canvas: MTLTexture
+    /// The canvas as it was before a layer.
+    let snapshot: MTLTexture
+    /// A quarter of the size.
+    let blurred: MTLTexture
+    let blurring: MTLTexture
+
+    init?(device: MTLDevice, width: Int, height: Int) {
+      func makeTexture(_ width: Int, _ height: Int) -> MTLTexture? {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+          pixelFormat: .bgra8Unorm,
+          width: width,
+          height: height,
+          mipmapped: false,
+        )
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .private
+        return device.makeTexture(descriptor: descriptor)
+      }
+      guard
+        let canvas = makeTexture(width, height),
+        let snapshot = makeTexture(width, height),
+        let blurred = makeTexture((width + 3) / 4, (height + 3) / 4),
+        let blurring = makeTexture((width + 3) / 4, (height + 3) / 4)
+      else {
+        return nil
+      }
+      self.canvas = canvas
+      self.snapshot = snapshot
+      self.blurred = blurred
+      self.blurring = blurring
     }
   }
 
@@ -340,6 +424,17 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   /// and a frame of latency. Also the depth of the instance buffer ring.
   private static let maximumFramesInFlight = 2
 
+  /// How floating windows look, in points.
+  private static let floatCornerRadius = 6.0
+  private static let floatTint = 0.62
+  private static let floatShadowRadius = 18.0
+  private static let floatShadowOffset = 6.0
+  private static let floatShadowOpacity: Float = 0.8
+  private static let floatRim: Float = 0.12
+  private static let floatBlurDeviation = 7.0
+  /// How far below its place one starts as it opens.
+  private static let floatRise = 6.0
+
   /// Called once a grid's first frame has finished rendering.
   nonisolated(unsafe) var onFirstFrameReady: (@MainActor @Sendable (Grid.ID) -> Void)? = nil
 
@@ -348,6 +443,10 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   private nonisolated(unsafe) var bufferCaches = [Grid.ID: MetalBufferCache]()
   /// As large as the drawable, kept only while something is blurred.
   private nonisolated(unsafe) var blurSource: MTLTexture? = nil
+  /// As large as the drawable. Outlive the last floating window by a little,
+  /// so a completion menu does not make them anew on every key.
+  private nonisolated(unsafe) var floatTextures: FloatTextures? = nil
+  private nonisolated(unsafe) var floatTexturesUsedAt: CFTimeInterval = 0
   private let presentClock = PresentClock()
   @MainActor private var isSynchronousPresentRequested = false
   /// nextDrawable() blocks until the compositor frees a drawable, which paces
@@ -375,12 +474,71 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     fatalError("init(coder:) has not been implemented")
   }
 
+  /// Splits the grids into those below and the layers of floating windows,
+  /// each as far as it has opened.
+  private static func makeFrame(
+    _ grids: [DrawnGrid],
+    state: inout State,
+    at now: CFTimeInterval,
+    scale: CGFloat,
+    surfaceSize: CGSize,
+  )
+  -> DrawnFrame {
+    let effects = state.floatEffects
+    let floats = grids.filter { state.floats[$0.id] != nil }
+    state.floatAnimation.update(
+      visible: .init(uniqueKeysWithValues: floats.filter { state.floats[$0.id] == .window }.map { ($0.id, $0.frame) }),
+      at: now,
+      isAnimated: effects.isEnabled && effects.isAnimated,
+    )
+    if state.floatAnimation.isRunning {
+      state.hasPendingFrame = true
+    }
+    let layers = GridFloatLayers(
+      frames: floats.map { ($0.frame, state.floats[$0.id] == .messages) },
+      surfaceSize: surfaceSize,
+      cellSize: state.cellSize,
+    ).layers
+    guard effects.isEnabled, layers.joined().contains(where: { $0.style != .plain }) else {
+      return .init(grids: grids)
+    }
+    return .init(
+      grids: grids.filter { state.floats[$0.id] == nil },
+      layers: layers.map { layer in
+        layer.map { item in
+          var grid = floats[item.index]
+          let fade = state.floatAnimation.progress(of: grid.id, at: now)
+          if item.style == .panel {
+            grid.frame.origin.y -= ((1 - fade) * floatRise * scale).rounded() / scale
+          }
+          return .init(
+            grid: grid,
+            style: item.style,
+            isAttached: item.isAttached,
+            fade: fade,
+            isTranslucent: effects.isTranslucent,
+          )
+        }
+      },
+    )
+  }
+
   func setRefreshPeriod(_ period: CFTimeInterval) {
     state.withLock { $0.frameClock.refreshPeriod = period }
   }
 
   func setMotionBlurred(_ isBlurred: Bool) {
     state.withLock { $0.isMotionBlurred = isBlurred }
+  }
+
+  func setFloatEffects(_ effects: FloatEffects) {
+    state.withLock { state in
+      guard state.floatEffects != effects else {
+        return
+      }
+      state.floatEffects = effects
+      state.hasPendingFrame = true
+    }
   }
 
   /// Off, the cursor jumps straight to where it goes.
@@ -423,12 +581,14 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   }
 
   @MainActor
-  func setOrder(_ order: [Grid.ID]) {
+  func setOrder(_ order: [Grid.ID], floats: [Grid.ID: FloatKind], cellSize: CGSize) {
     state.withLock { state in
-      guard state.order != order else {
+      state.cellSize = cellSize
+      guard state.order != order || state.floats != floats else {
         return
       }
       state.order = order
+      state.floats = floats
       state.hasPendingFrame = true
     }
   }
@@ -648,11 +808,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
 
   /// The grids to draw, back to front, with the first frames this pass shows,
   /// and the cursor. Asks for another frame while anything is mid-animation.
-  private func takeDrawnGrids(
-    scale: CGFloat,
-  )
-    -> (grids: [DrawnGrid], cursor: DrawnCursor?, redrawReceivedAt: CFTimeInterval?)
-  {
+  private func takeDrawnFrame(scale: CGFloat, surfaceSize: CGSize) -> DrawnFrame {
     state.withLock { state in
       let now = state.frameClock.nextFrameTime(at: CACurrentMediaTime())
       defer { state.redrawReceivedAt = nil }
@@ -681,7 +837,8 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
         )
       }
 
-      var cursor: DrawnCursor? = nil
+      var frame = Self.makeFrame(grids, state: &state, at: now, scale: scale, surfaceSize: surfaceSize)
+      frame.redrawReceivedAt = state.redrawReceivedAt
       if
         let grid = grids.last(where: { $0.metalFrame.scene.cursor != nil }),
         let quad = grid.metalFrame.scene.cursor?.quad
@@ -705,7 +862,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
         }
         // A blink or busy_start hides it only once it has landed.
         guard grid.metalFrame.scene.cursor?.isHidden != true || !state.cursorAnimation.isAtRest else {
-          return (grids, nil, state.redrawReceivedAt)
+          return frame
         }
         let isRiding = grid.scrollOffset != 0
           && grid.metalFrame.scene.rowOffsets[GridMetalScene.cursorSlot].y == GridMetalRowKind.scrolling.rawValue
@@ -721,7 +878,8 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
             height: region.upperBound - region.lowerBound,
           )
         }
-        cursor = .init(
+        frame.cursorGrid = grid
+        frame.cursor = .init(
           gridID: grid.id,
           corners: corners,
           color: quad.color,
@@ -733,7 +891,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
           shaderTime: Float(now.truncatingRemainder(dividingBy: 4096)),
         )
       }
-      return (grids, cursor, state.redrawReceivedAt)
+      return frame
     }
   }
 
@@ -752,19 +910,49 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     }
 
     let scale = max(contentsScale, 1)
-    let (grids, cursor, redrawReceivedAt) = takeDrawnGrids(scale: scale)
-    for grid in grids {
-      bufferCache(for: grid.id, renderer: renderer).advance()
-    }
     // The drawable rounds up to whole pixels, so its size in points is what
     // maps one point to exactly `scale` pixels. Taking bounds instead stretches
     // the scene by the rounded-up fraction, and every glyph quad the scene
     // builder snapped to the pixel grid lands off it, blurred by the sampler.
     let width = drawable.texture.width
     let height = drawable.texture.height
-    let viewportSize = SIMD2<Float>(Float(CGFloat(width) / scale), Float(CGFloat(height) / scale))
+    let surfaceSize = CGSize(width: CGFloat(width) / scale, height: CGFloat(height) / scale)
+    let viewportSize = SIMD2<Float>(Float(surfaceSize.width), Float(surfaceSize.height))
+    var frame = takeDrawnFrame(scale: scale, surfaceSize: surfaceSize)
+    let grids = frame.allGrids
+    let redrawReceivedAt = frame.redrawReceivedAt
+    for grid in grids {
+      bufferCache(for: grid.id, renderer: renderer).advance()
+    }
+    if !grids.contains(where: \.isBlurred) {
+      blurSource = nil
+    }
+    let floatTextures = frame.layers.isEmpty ? nil : makeFloatTextures(device: renderer.device, width: width, height: height)
+    if floatTextures == nil {
+      frame.grids = grids
+      frame.layers = []
+      if CACurrentMediaTime() - floatTexturesUsedAt > 5 {
+        self.floatTextures = nil
+      }
+    }
+
+    func encodeCursor(_ encoder: MTLRenderCommandEncoder) {
+      guard let cursor = frame.cursor, let grid = frame.cursorGrid else {
+        return
+      }
+      encode(
+        cursor,
+        in: grid,
+        viewportSize: viewportSize,
+        scale: scale,
+        textureSize: (width, height),
+        renderer: renderer,
+        encoder: encoder,
+      )
+    }
+
     encodeBlurSource(
-      grids.filter(\.isBlurred),
+      frame.grids.map { ($0, nil) },
       viewportSize: viewportSize,
       scale: scale,
       textureSize: (width, height),
@@ -772,16 +960,16 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       commandBuffer: commandBuffer,
     )
     let renderPassDescriptor = MTLRenderPassDescriptor()
-    renderPassDescriptor.colorAttachments[0].texture = drawable.texture
+    renderPassDescriptor.colorAttachments[0].texture = floatTextures?.canvas ?? drawable.texture
     renderPassDescriptor.colorAttachments[0].loadAction = .clear
     renderPassDescriptor.colorAttachments[0].storeAction = .store
-    renderPassDescriptor.colorAttachments[0].clearColor = grids.first?.metalFrame.clearColor ?? .init()
+    renderPassDescriptor.colorAttachments[0].clearColor = frame.grids.first?.metalFrame.clearColor ?? .init()
 
     guard let renderEncoder = commandBuffer.makeRenderCommandEncoder(descriptor: renderPassDescriptor) else {
       return false
     }
 
-    for grid in grids {
+    for grid in frame.grids {
       encode(
         grid,
         viewportSize: viewportSize,
@@ -791,18 +979,33 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
         encoder: renderEncoder,
       )
     }
-    if let cursor, let grid = grids.last(where: { $0.id == cursor.gridID }) {
-      encode(
-        cursor,
-        in: grid,
-        viewportSize: viewportSize,
-        scale: scale,
-        textureSize: (width, height),
-        renderer: renderer,
-        encoder: renderEncoder,
-      )
+    if floatTextures == nil {
+      encodeCursor(renderEncoder)
     }
     renderEncoder.endEncoding()
+
+    if let floatTextures {
+      for layer in frame.layers {
+        encode(
+          layer,
+          textures: floatTextures,
+          viewportSize: viewportSize,
+          scale: scale,
+          renderer: renderer,
+          commandBuffer: commandBuffer,
+        )
+      }
+      renderPassDescriptor.colorAttachments[0].texture = drawable.texture
+      renderPassDescriptor.colorAttachments[0].loadAction = .dontCare
+      guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: renderPassDescriptor) else {
+        return false
+      }
+      encoder.setRenderPipelineState(renderer.copyPipelineState)
+      encoder.setFragmentTexture(floatTextures.canvas, index: 0)
+      encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+      encodeCursor(encoder)
+      encoder.endEncoding()
+    }
 
     let firstFrames = grids.compactMap { grid in grid.firstFrameGeneration.map { (grid.id, $0) } }
     if !firstFrames.isEmpty {
@@ -872,6 +1075,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   /// `onlyRegion` leaves the margins out, for the blur's source.
   private func encode(
     _ grid: DrawnGrid,
+    glass: Glass? = nil,
     onlyRegion: Bool = false,
     viewportSize: SIMD2<Float>,
     scale: CGFloat,
@@ -920,7 +1124,11 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       rowSlot: 0,
     )
     var fillUniforms = uniforms
-    encoder.setRenderPipelineState(renderer.fillPipelineState)
+    if let glass {
+      setGlass(glass, renderer: renderer, encoder: encoder)
+    } else {
+      encoder.setRenderPipelineState(renderer.fillPipelineState)
+    }
     encoder.setVertexBytes(&fill, length: MemoryLayout<GridMetalQuadInstance>.stride, index: 0)
     encoder.setVertexBytes(&fillUniforms, length: MemoryLayout<MetalUniforms>.stride, index: 1)
     encoder.setVertexBuffer(rowOffsetsBuffer, offset: 0, index: 2)
@@ -932,6 +1140,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       uniforms.scrollOffset = Float(grid.scrollOffset)
       encodeSceneInstances(
         metalFrame,
+        glass: glass,
         uniforms: uniforms,
         renderer: renderer,
         bufferCache: bufferCache,
@@ -981,15 +1190,15 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   /// Draws the scrolling rows of `grids` into `blurSource`, where the blur
   /// reads them from: a pass cannot sample the drawable it draws into.
   private func encodeBlurSource(
-    _ grids: [DrawnGrid],
+    _ grids: [(grid: DrawnGrid, glass: Glass?)],
     viewportSize: SIMD2<Float>,
     scale: CGFloat,
     textureSize: (width: Int, height: Int),
     renderer: GridMetalRenderer,
     commandBuffer: MTLCommandBuffer,
   ) {
+    let grids = grids.filter(\.grid.isBlurred)
     guard !grids.isEmpty else {
-      blurSource = nil
       return
     }
     if blurSource?.width != textureSize.width || blurSource?.height != textureSize.height {
@@ -1011,9 +1220,10 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       blurSource = nil
       return
     }
-    for grid in grids {
+    for (grid, glass) in grids {
       encode(
         grid,
+        glass: glass,
         onlyRegion: true,
         viewportSize: viewportSize,
         scale: scale,
@@ -1023,6 +1233,191 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       )
     }
     encoder.endEncoding()
+  }
+
+  private func makeFloatTextures(device: MTLDevice, width: Int, height: Int) -> FloatTextures? {
+    if floatTextures?.canvas.width != width || floatTextures?.canvas.height != height {
+      floatTextures = .init(device: device, width: width, height: height)
+    }
+    floatTexturesUsedAt = CACurrentMediaTime()
+    return floatTextures
+  }
+
+  private func setGlass(_ glass: Glass, renderer: GridMetalRenderer, encoder: MTLRenderCommandEncoder) {
+    var uniforms = glass.uniforms
+    encoder.setRenderPipelineState(renderer.glassPipelineState)
+    encoder.setFragmentTexture(glass.backdrop, index: 0)
+    encoder.setFragmentBytes(&uniforms, length: MemoryLayout<GridMetalGlass>.stride, index: 0)
+  }
+
+  /// Draws floating windows that do not overlap onto the canvas: first their
+  /// shadows, then each over what was behind it.
+  private func encode(
+    _ layer: [DrawnFloat],
+    textures: FloatTextures,
+    viewportSize: SIMD2<Float>,
+    scale: CGFloat,
+    renderer: GridMetalRenderer,
+    commandBuffer: MTLCommandBuffer,
+  ) {
+    let textureSize = (width: textures.canvas.width, height: textures.canvas.height)
+    if layer.contains(where: { $0.style == .sheet }), let encoder = commandBuffer.makeBlitCommandEncoder() {
+      encoder.copy(from: textures.canvas, to: textures.snapshot)
+      encoder.endEncoding()
+    }
+    let panels = layer.filter { $0.style == .panel }
+    if !panels.isEmpty {
+      encodeBlurredBackdrop(
+        behind: panels.map(\.grid.frame).reduce(.null) { $0.union($1) },
+        textures: textures,
+        scale: scale,
+        renderer: renderer,
+        commandBuffer: commandBuffer,
+      )
+    }
+
+    let floats = layer.map { float -> (grid: DrawnGrid, glass: Glass?) in
+      let frame = float.grid.frame
+      let spansSurface = frame.width * scale > CGFloat(textureSize.width) - scale
+      var uniforms = GridMetalGlass(
+        rect: .init(
+          Float(frame.minX * scale),
+          Float((CGFloat(viewportSize.y) - frame.maxY) * scale),
+          Float(frame.maxX * scale),
+          Float((CGFloat(viewportSize.y) - frame.minY) * scale),
+        ),
+        fade: Float(float.fade),
+      )
+      switch float.style {
+      case .plain:
+        return (float.grid, nil)
+
+      case .sheet:
+        return (float.grid, .init(uniforms: uniforms, backdrop: textures.snapshot))
+
+      case .panel:
+        uniforms.cornerRadius = float.isAttached || spansSurface ? 0 : Float(Self.floatCornerRadius * scale)
+        uniforms.tint = float.isTranslucent ? Float(Self.floatTint) : 1
+        uniforms.backdropScale = 0.25
+        uniforms.shadowRadius = Float(Self.floatShadowRadius * scale)
+        uniforms.shadowOffset = Float(Self.floatShadowOffset * scale)
+        uniforms.rim = float.isAttached || spansSurface ? 0 : Self.floatRim
+        return (float.grid, .init(uniforms: uniforms, backdrop: textures.blurred))
+      }
+    }
+    encodeBlurSource(
+      floats,
+      viewportSize: viewportSize,
+      scale: scale,
+      textureSize: textureSize,
+      renderer: renderer,
+      commandBuffer: commandBuffer,
+    )
+
+    let renderPassDescriptor = MTLRenderPassDescriptor()
+    renderPassDescriptor.colorAttachments[0].texture = textures.canvas
+    renderPassDescriptor.colorAttachments[0].loadAction = .load
+    renderPassDescriptor.colorAttachments[0].storeAction = .store
+    guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: renderPassDescriptor) else {
+      return
+    }
+    let reach = Self.floatShadowRadius + Self.floatShadowOffset
+    encoder.setRenderPipelineState(renderer.shadowPipelineState)
+    for (float, drawn) in zip(layer, floats) where float.style == .panel && !float.isAttached {
+      guard var glass = drawn.glass?.uniforms else {
+        continue
+      }
+      let rect = float.grid.frame.insetBy(dx: -reach, dy: -reach)
+      var quad = GridMetalQuadInstance(
+        origin: .init(Float(rect.minX), Float(rect.minY)),
+        size: .init(Float(rect.width), Float(rect.height)),
+        color: .init(0, 0, 0, Self.floatShadowOpacity),
+        rowSlot: 0,
+      )
+      var uniforms = MetalUniforms(viewportSize: viewportSize, origin: .zero)
+      var rowOffset = SIMD2<Float>.zero
+      encoder.setVertexBytes(&quad, length: MemoryLayout<GridMetalQuadInstance>.stride, index: 0)
+      encoder.setVertexBytes(&uniforms, length: MemoryLayout<MetalUniforms>.stride, index: 1)
+      encoder.setVertexBytes(&rowOffset, length: MemoryLayout<SIMD2<Float>>.stride, index: 2)
+      encoder.setFragmentBytes(&glass, length: MemoryLayout<GridMetalGlass>.stride, index: 0)
+      encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+    }
+    for (grid, glass) in floats {
+      encode(
+        grid,
+        glass: glass,
+        viewportSize: viewportSize,
+        scale: scale,
+        textureSize: textureSize,
+        renderer: renderer,
+        encoder: encoder,
+      )
+    }
+    encoder.endEncoding()
+  }
+
+  /// Blurs the part of the canvas behind `rect` into `textures.blurred`.
+  private func encodeBlurredBackdrop(
+    behind rect: CGRect,
+    textures: FloatTextures,
+    scale: CGFloat,
+    renderer: GridMetalRenderer,
+    commandBuffer: MTLCommandBuffer,
+  ) {
+    let deviation = Self.floatBlurDeviation * scale / 4
+    // In the small texture's pixels; the first two passes also cover what the last ones reach.
+    let reach = (deviation * 2.5).rounded(.up) + 2
+    let size = (width: textures.blurred.width, height: textures.blurred.height)
+    let surfaceHeight = CGFloat(textures.canvas.height) / scale
+    let area = CGRect(
+      x: rect.minX * scale / 4,
+      y: (surfaceHeight - rect.maxY) * scale / 4,
+      width: rect.width * scale / 4,
+      height: rect.height * scale / 4,
+    )
+    func encodePass(
+      _ pipelineState: MTLRenderPipelineState,
+      from source: MTLTexture,
+      to target: MTLTexture,
+      area: CGRect,
+      spread: SIMD2<Float> = .zero,
+    ) {
+      let area = area.integral.intersection(.init(x: 0, y: 0, width: size.width, height: size.height))
+      let descriptor = MTLRenderPassDescriptor()
+      descriptor.colorAttachments[0].texture = target
+      descriptor.colorAttachments[0].loadAction = .dontCare
+      descriptor.colorAttachments[0].storeAction = .store
+      guard !area.isEmpty, let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
+        return
+      }
+      var spread = spread
+      encoder.setRenderPipelineState(pipelineState)
+      encoder.setScissorRect(.init(x: Int(area.minX), y: Int(area.minY), width: Int(area.width), height: Int(area.height)))
+      encoder.setFragmentTexture(source, index: 0)
+      encoder.setFragmentBytes(&spread, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
+      encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+      encoder.endEncoding()
+    }
+    encodePass(
+      renderer.backdropShrinkPipelineState,
+      from: textures.canvas,
+      to: textures.blurred,
+      area: area.insetBy(dx: -reach, dy: -reach),
+    )
+    encodePass(
+      renderer.backdropBlurPipelineState,
+      from: textures.blurred,
+      to: textures.blurring,
+      area: area.insetBy(dx: -2, dy: -reach),
+      spread: .init(Float(deviation), 0),
+    )
+    encodePass(
+      renderer.backdropBlurPipelineState,
+      from: textures.blurring,
+      to: textures.blurred,
+      area: area.insetBy(dx: -2, dy: -2),
+      spread: .init(0, Float(deviation)),
+    )
   }
 
   /// Draws the cursor above every grid, so on its way from one to another it
@@ -1117,6 +1512,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
 
   private func encodeSceneInstances(
     _ metalFrame: GridPreparedMetalFrame,
+    glass: Glass?,
     uniforms: MetalUniforms,
     renderer: GridMetalRenderer,
     bufferCache: MetalBufferCache,
@@ -1126,6 +1522,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     encodeQuadInstances(
       metalFrame.scene.backgroundQuads,
       kind: .backgroundQuads,
+      glass: glass,
       uniforms: uniforms,
       renderer: renderer,
       bufferCache: bufferCache,
@@ -1133,6 +1530,8 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       rowOffsetsBuffer: rowOffsetsBuffer,
       encoder: encoder,
     )
+    var uniforms = uniforms
+    uniforms.opacity = glass?.uniforms.fade ?? 1
     encodeQuadInstances(
       metalFrame.scene.decorationQuads,
       kind: .decorationQuads,
@@ -1192,6 +1591,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   private func encodeQuadInstances(
     _ instances: [GridMetalQuadInstance],
     kind: MetalBufferCache.Kind,
+    glass: Glass? = nil,
     uniforms: MetalUniforms,
     renderer: GridMetalRenderer,
     bufferCache: MetalBufferCache,
@@ -1208,7 +1608,11 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     }
 
     var uniforms = uniforms
-    encoder.setRenderPipelineState(renderer.quadPipelineState)
+    if let glass {
+      setGlass(glass, renderer: renderer, encoder: encoder)
+    } else {
+      encoder.setRenderPipelineState(renderer.quadPipelineState)
+    }
     encoder.setVertexBuffer(buffer, offset: 0, index: 0)
     encoder.setVertexBytes(&uniforms, length: MemoryLayout<MetalUniforms>.stride, index: 1)
     encoder.setVertexBuffer(rowOffsetsBuffer, offset: 0, index: 2)

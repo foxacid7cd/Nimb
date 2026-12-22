@@ -132,6 +132,15 @@ extension UserDefaults {
     }
   }
 
+  var isFloatingWindowEffectsEnabled: Bool {
+    get {
+      object(forKey: "floatingWindowEffects") as? Bool ?? true
+    }
+    set {
+      set(newValue, forKey: "floatingWindowEffects")
+    }
+  }
+
   var keepsNeovimRunningWhenWindowCloses: Bool {
     get {
       object(forKey: "keepsNeovimRunningWhenWindowCloses") as? Bool ?? true
