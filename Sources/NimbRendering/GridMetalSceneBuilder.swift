@@ -43,7 +43,7 @@ public final class GridMetalSceneBuilder {
     var columns: Range<Int>
   }
 
-  private static let jumpSlideRows = 5
+  private static let jumpSlideRows = 10
 
   private let renderer: GridMetalRenderer
   /// Instance counts from the previous frame, used to size this frame's arrays

@@ -118,7 +118,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     private static let scrollFrequency = 40.0
     private static let jumpFrequency = 30.0
     /// Seconds of motion a blurred frame gathers.
-    private static let blurExposure = 0.016
+    private static let blurExposure = 0.024
 
     var offset: Double = 0
     var velocity: Double = 0

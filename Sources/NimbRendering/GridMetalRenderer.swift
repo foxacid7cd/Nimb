@@ -462,9 +462,11 @@ public final class GridMetalRenderer: @unchecked Sendable {
     float reach = 0.5 * blur.travel + 1.0;
     float4 color = source.sample(sourceSampler, p);
     float totalWeight = 1.0;
-    // Each sample falls between two pixels and takes in both, so none is skipped.
-    for (float offset = 1.5; offset < min(reach, 48.0); offset += 2.0) {
-      float weight = 2.0 * (1.0 - offset / reach);
+    // Each sample falls between two pixels and takes in both, so none is
+    // skipped until the smear is long enough to hide it.
+    float spacing = max(2.0, reach / 32.0);
+    for (float offset = 0.5 * spacing + 0.5; offset < reach; offset += spacing) {
+      float weight = spacing * (1.0 - offset / reach);
       for (float y : { p.y - offset, p.y + offset }) {
         if (y >= blur.top + 0.5 && y <= blur.bottom - 0.5) {
           color += source.sample(sourceSampler, float2(p.x, y)) * weight;
