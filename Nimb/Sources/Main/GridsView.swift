@@ -71,11 +71,6 @@ private final class MarkedTextView: NSView {
 }
 
 public class GridsView: NSView, Rendering {
-  private enum LeftMouseInteraction {
-    case editor(GridView)
-    case scrollbar(GridView)
-  }
-
   override public var intrinsicContentSize: NSSize {
     guard isRendered, let outerGrid = state.outerGrid else {
       return .zero
@@ -98,8 +93,7 @@ public class GridsView: NSView, Rendering {
   private let surfaceView = GridsSurfaceView()
   private lazy var scrollSender = ScrollSender(store: store)
   private let messageSeparatorView = MessageSeparatorView()
-  private var leftMouseInteraction: LeftMouseInteraction? = nil
-  private var scrollbarHoverTarget: GridView? = nil
+  private var leftMouseInteractionTarget: GridView? = nil
   private var rightMouseInteractionTarget: GridView? = nil
   private var otherMouseInteractionTarget: GridView? = nil
   private var otherMouseButton = "middle"
@@ -168,13 +162,16 @@ public class GridsView: NSView, Rendering {
     fatalError("init(coder:) has not been implemented")
   }
 
-  /// Mouse events are handled here rather than by the grid views themselves.
+  /// Mouse events off a scroller are handled here rather than by the grid views.
   /// Reordering subviews drops AppKit's mouse-down view, so a drag started on
   /// a separator would be re-hit-tested onto whichever grid slid under the
   /// cursor and report coordinates in that grid's space instead.
   override public func hitTest(_ point: NSPoint) -> NSView? {
     let localPoint = superview.map { convert(point, from: $0) } ?? point
-    return bounds.contains(localPoint) ? self : nil
+    guard bounds.contains(localPoint) else {
+      return nil
+    }
+    return scroller(at: localPoint) ?? self
   }
 
   override public func updateTrackingAreas() {
@@ -193,11 +190,6 @@ public class GridsView: NSView, Rendering {
 
   override public func mouseMoved(with event: NSEvent) {
     let target = gridView(for: event)
-    let newHoverTarget = target?.updateScrollbarHover(with: event) == true ? target : nil
-    if scrollbarHoverTarget !== newHoverTarget {
-      scrollbarHoverTarget?.endScrollbarHover()
-      scrollbarHoverTarget = newHoverTarget
-    }
     updateMouseCursor(at: event.locationInWindow)
     reportMouseMove(with: event, over: target)
   }
@@ -207,8 +199,6 @@ public class GridsView: NSView, Rendering {
   }
 
   override public func mouseExited(with _: NSEvent) {
-    scrollbarHoverTarget?.endScrollbarHover()
-    scrollbarHoverTarget = nil
     hoveredLink = nil
     updateLinkUnderline()
   }
@@ -225,50 +215,25 @@ public class GridsView: NSView, Rendering {
       inputContext?.discardMarkedText()
       clearMarkedText()
     }
-    if case let .scrollbar(target) = leftMouseInteraction {
-      target.endScrollbarInteraction()
-    }
     if event.modifierFlags.contains(.command), let link = link(at: event.locationInWindow) {
       open(link)
-      leftMouseInteraction = nil
+      leftMouseInteractionTarget = nil
       return
     }
-    guard let target = gridView(for: event) else {
-      leftMouseInteraction = nil
-      return
-    }
-    if target.beginScrollbarInteraction(with: event) {
-      leftMouseInteraction = .scrollbar(target)
-    } else {
-      leftMouseInteraction = .editor(target)
-      target.report(mouseButton: "left", action: "press", with: event)
-    }
+    leftMouseInteractionTarget = gridView(for: event)
+    leftMouseInteractionTarget?
+      .report(mouseButton: "left", action: "press", with: event)
   }
 
   override public func mouseDragged(with event: NSEvent) {
-    switch leftMouseInteraction {
-    case let .editor(target):
-      target.report(mouseButton: "left", action: "drag", with: event)
-    case let .scrollbar(target):
-      target.updateScrollbarInteraction(with: event)
-    case nil:
-      break
-    }
+    leftMouseInteractionTarget?
+      .report(mouseButton: "left", action: "drag", with: event)
   }
 
   override public func mouseUp(with event: NSEvent) {
-    switch leftMouseInteraction {
-    case let .editor(target):
-      target.report(mouseButton: "left", action: "release", with: event)
-
-    case let .scrollbar(target):
-      target.updateScrollbarInteraction(with: event)
-      target.endScrollbarInteraction()
-
-    case nil:
-      break
-    }
-    leftMouseInteraction = nil
+    leftMouseInteractionTarget?
+      .report(mouseButton: "left", action: "release", with: event)
+    leftMouseInteractionTarget = nil
   }
 
   override public func rightMouseDown(with event: NSEvent) {
@@ -605,7 +570,7 @@ public class GridsView: NSView, Rendering {
   private func reportMouseMove(with event: NSEvent, over target: GridView?) {
     guard
       case .boolean(true)? = state.rawOptions["mousemoveevent"],
-      scrollbarHoverTarget == nil,
+      scroller(at: convert(event.locationInWindow, from: nil)) == nil,
       let target
     else {
       lastMouseMoveCell = nil
@@ -698,6 +663,13 @@ public class GridsView: NSView, Rendering {
     gridView(at: convert(event.locationInWindow, from: nil))
   }
 
+  private func scroller(at location: NSPoint) -> NSView? {
+    guard isRendered, state.isMouseUserInteractionEnabled, let gridView = gridView(at: location) else {
+      return nil
+    }
+    return gridView.scroller(at: gridView.convert(location, from: self))
+  }
+
   private func gridView(at location: NSPoint) -> GridView? {
     for case let gridView as GridView in subviews.reversed()
       where !gridView.isHidden
@@ -731,7 +703,7 @@ public class GridsView: NSView, Rendering {
   private func mouseCursor(at locationInWindow: NSPoint) -> NSCursor {
     guard
       state.isMouseUserInteractionEnabled,
-      scrollbarHoverTarget == nil,
+      scroller(at: convert(locationInWindow, from: nil)) == nil,
       let gridView = gridView(at: convert(locationInWindow, from: nil))
     else {
       return .arrow
@@ -745,7 +717,7 @@ public class GridsView: NSView, Rendering {
   /// A cell of a window's text, outside its gutter, winbar and border.
   private func textHit(at locationInWindow: NSPoint) -> TextHit? {
     guard
-      scrollbarHoverTarget == nil,
+      scroller(at: convert(locationInWindow, from: nil)) == nil,
       let gridView = gridView(at: convert(locationInWindow, from: nil)),
       let grid = state.grids[gridView.gridID]
     else {

@@ -2,252 +2,144 @@
 
 import AppKit
 import NimbNeovim
+import NimbRendering
 
-struct GridScrollbarGeometry: Equatable {
-  static let hitWidth: CGFloat = 12
-  static let thumbWidth: CGFloat = 4
-  static let thumbInset: CGFloat = 3
-  static let minimumThumbHeight: CGFloat = 20
-
-  var track: CGRect
-  var thumbHeight: CGFloat
-  var scrollableLineCount: Int
-  var topLine: Int
-
-  var hitFrame: CGRect {
-    .init(
-      x: track.maxX - Self.hitWidth,
-      y: track.minY,
-      width: Self.hitWidth,
-      height: track.height,
-    )
+/// The system's overlay scroller, from a scroll view over an empty document as
+/// tall as the buffer: AppKit shows, widens and fades it as anywhere else.
+final class GridScrollbar: NSScrollView {
+  private final class DocumentView: NSView {
+    override var isFlipped: Bool {
+      true
+    }
   }
 
-  init?(
-    bounds: CGRect,
-    gridRows: Int,
-    cellHeight: CGFloat,
-    topMarginRows: Int,
-    bottomMarginRows: Int,
-    lineCount: Int,
-    topLine: Int,
-  ) {
-    guard lineCount > 0 else {
-      return nil
+  private final class Scroller: NSScroller {
+    override class var isCompatibleWithOverlayScrollers: Bool {
+      true
     }
 
-    let topInset = CGFloat(topMarginRows) * cellHeight
-    let bottomInset = CGFloat(bottomMarginRows) * cellHeight
-    let track = CGRect(
-      x: bounds.minX,
-      y: bounds.minY + bottomInset,
-      width: bounds.width,
-      height: bounds.height - topInset - bottomInset,
-    )
-    let visibleLineCount = max(gridRows - topMarginRows - bottomMarginRows, 1)
-    let thumbHeight = max(
-      Self.minimumThumbHeight,
-      track.height * CGFloat(visibleLineCount) / CGFloat(lineCount),
-    )
-    let scrollableLineCount = lineCount - visibleLineCount
-    guard track.height > 0, thumbHeight < track.height, scrollableLineCount > 0 else {
-      return nil
+    private(set) var isTracking = false
+
+    override func mouseDown(with event: NSEvent) {
+      isTracking = true
+      super.mouseDown(with: event)
+      isTracking = false
     }
-
-    self.track = track
-    self.thumbHeight = thumbHeight
-    self.scrollableLineCount = scrollableLineCount
-    self.topLine = topLine
   }
 
-  func progress(for requestedTopLine: Int? = nil) -> CGFloat {
-    min(
-      max(CGFloat(requestedTopLine ?? topLine) / CGFloat(scrollableLineCount), 0),
-      1,
-    )
-  }
+  /// Pages scroll on for a while after the click, and Neovim answers late.
+  private static let settlingTime: TimeInterval = 0.5
+  private static let width: CGFloat = 24
 
-  func thumbFrame(progress: CGFloat) -> CGRect {
-    let thumbTravel = track.height - thumbHeight
-    return .init(
-      x: track.maxX - Self.thumbWidth - Self.thumbInset,
-      y: track.maxY - thumbHeight - progress * thumbTravel,
-      width: Self.thumbWidth,
-      height: thumbHeight,
-    )
+  /// AppKit sets the system's preference, but a legacy scroller would cover text.
+  override var scrollerStyle: NSScroller.Style {
+    get {
+      .overlay
+    }
+    set {
+      super.scrollerStyle = .overlay
+    }
   }
-
-  func topLine(at y: CGFloat, dragOffset: CGFloat) -> (topLine: Int, progress: CGFloat) {
-    let thumbTravel = track.height - thumbHeight
-    let thumbMinY = min(
-      max(y - dragOffset, track.minY),
-      track.maxY - thumbHeight,
-    )
-    let progress = (track.maxY - thumbHeight - thumbMinY) / thumbTravel
-    return (
-      topLine: Int((progress * CGFloat(scrollableLineCount)).rounded()),
-      progress: progress,
-    )
-  }
-}
-
-final class GridScrollbar {
-  let layer = CALayer()
 
   private let scroll: (References.Window, Int) -> Void
-  private var hideTask: Task<Void, Never>? = nil
-  private var isHovered = false
-  private var dragOffset: CGFloat? = nil
-  private var requestedTopLine: Int? = nil
+  private let scroller = Scroller()
+  private let document = DocumentView()
+  private var geometry: GridScrollbarGeometry? = nil
+  private var windowID: References.Window? = nil
+  private var isSynchronizing = false
+  /// What the user scrolled to, so Neovim's answers do not pull the knob back.
+  private var requestedTopLines = [Int]()
+  private var requestedAt: TimeInterval = 0
 
   init(scroll: @escaping (References.Window, Int) -> Void) {
     self.scroll = scroll
-    layer.cornerRadius = GridScrollbarGeometry.thumbWidth / 2
-    layer.opacity = 0
+    super.init(frame: .zero)
+    drawsBackground = false
+    automaticallyAdjustsContentInsets = false
+    verticalScrollElasticity = .none
+    verticalScroller = scroller
+    hasVerticalScroller = true
+    super.scrollerStyle = .overlay
+    documentView = document
+    isHidden = true
   }
 
-  func updateColor(for appearance: NSAppearance) {
-    appearance.performAsCurrentDrawingAppearance {
-      layer.backgroundColor = NSColor.labelColor.withAlphaComponent(0.35).cgColor
-    }
+  @available(*, unavailable)
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
   }
 
-  func begin(
-    at location: CGPoint,
-    geometry: GridScrollbarGeometry,
-    windowID: References.Window,
-  )
-  -> Bool {
-    guard geometry.hitFrame.contains(location) else {
-      return false
-    }
-
-    cancelHide()
-    setVisible(true)
-
-    let thumbFrame = geometry.thumbFrame(progress: geometry.progress(for: requestedTopLine))
-    if thumbFrame.minY ... thumbFrame.maxY ~= location.y {
-      dragOffset = location.y - thumbFrame.minY
-    } else {
-      dragOffset = geometry.thumbHeight / 2
-      update(at: location, geometry: geometry, windowID: windowID)
-    }
-    return true
+  /// Only the scroller, and only while it shows: the rest is the text's.
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    let view = super.hitTest(point)
+    return view?.isDescendant(of: scroller) == true ? view : nil
   }
 
-  func updateHover(at location: CGPoint, geometry: GridScrollbarGeometry) -> Bool {
-    guard geometry.hitFrame.contains(location) else {
-      endHover()
-      return false
-    }
-
-    isHovered = true
-    cancelHide()
-    setVisible(true)
-    return true
+  override func scrollWheel(with event: NSEvent) {
+    superview?.scrollWheel(with: event)
   }
 
-  func endHover() {
-    guard isHovered else {
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    updateKnobStyle()
+  }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    updateKnobStyle()
+  }
+
+  override func reflectScrolledClipView(_ clipView: NSClipView) {
+    super.reflectScrolledClipView(clipView)
+    guard !isSynchronizing, let geometry, let windowID else {
       return
     }
-    isHovered = false
-    if dragOffset == nil {
-      scheduleHide()
-    }
-  }
-
-  func update(
-    at location: CGPoint,
-    geometry: GridScrollbarGeometry,
-    windowID: References.Window,
-  ) {
-    guard let dragOffset else {
+    let topLine = geometry.topLine(atOffset: clipView.bounds.minY)
+    guard topLine != requestedTopLines.last ?? geometry.topLine else {
       return
     }
-    let position = geometry.topLine(at: location.y, dragOffset: dragOffset)
-    guard position.topLine != requestedTopLine else {
+    requestedTopLines.append(topLine)
+    requestedAt = ProcessInfo.processInfo.systemUptime
+    scroll(windowID, topLine)
+  }
+
+  func render(geometry: GridScrollbarGeometry?, windowID: References.Window?) {
+    isHidden = geometry == nil
+    guard let geometry, !scroller.isTracking else {
       return
     }
+    self.geometry = geometry
+    self.windowID = windowID
 
-    requestedTopLine = position.topLine
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    layer.frame = geometry.thumbFrame(progress: position.progress)
-    CATransaction.commit()
-    scroll(windowID, position.topLine)
-  }
-
-  func endInteraction() {
-    guard dragOffset != nil else {
+    isSynchronizing = true
+    defer { isSynchronizing = false }
+    let track = geometry.track
+    let newFrame = CGRect(x: track.maxX - Self.width, y: track.minY, width: Self.width, height: track.height)
+    if frame != newFrame {
+      frame = newFrame
+    }
+    let documentSize = CGSize(width: Self.width, height: geometry.documentHeight)
+    if document.frame.size != documentSize {
+      document.setFrameSize(documentSize)
+    }
+    guard !isAnswer(geometry.topLine) else {
       return
     }
-    dragOffset = nil
-    requestedTopLine = nil
-    if !isHovered {
-      scheduleHide()
+    requestedTopLines = []
+    if contentView.bounds.minY != geometry.offset {
+      contentView.scroll(to: .init(x: 0, y: geometry.offset))
+      reflectScrolledClipView(contentView)
+      flashScrollers()
     }
   }
 
-  func render(geometry: GridScrollbarGeometry?, viewportUpdated: Bool) {
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    defer { CATransaction.commit() }
-
-    if viewportUpdated {
-      requestedTopLine = nil
-      if dragOffset != nil, NSEvent.pressedMouseButtons & 1 == 0 {
-        dragOffset = nil
-      }
-    }
-
-    guard let geometry else {
-      cancelHide()
-      setVisible(false)
-      return
-    }
-
-    layer.frame = geometry.thumbFrame(progress: geometry.progress(for: requestedTopLine))
-    if dragOffset != nil {
-      setVisible(true)
-    } else if viewportUpdated {
-      setVisible(true)
-      if !isHovered {
-        scheduleHide()
-      }
-    }
+  private func isAnswer(_ topLine: Int) -> Bool {
+    topLine == requestedTopLines.last
+      || (ProcessInfo.processInfo.systemUptime - requestedAt < Self.settlingTime && requestedTopLines.contains(topLine))
   }
 
-  private func scheduleHide() {
-    hideTask?.cancel()
-    hideTask = Task { @MainActor [weak self] in
-      try? await Task.sleep(for: .seconds(1.5))
-      guard !Task.isCancelled, let self, !isHovered, dragOffset == nil else {
-        return
-      }
-      setVisible(false)
-    }
-  }
-
-  private func cancelHide() {
-    hideTask?.cancel()
-    hideTask = nil
-  }
-
-  private func setVisible(_ isVisible: Bool) {
-    let opacity: Float = isVisible ? 1 : 0
-    guard layer.opacity != opacity else {
-      return
-    }
-
-    let currentOpacity = layer.presentation()?.opacity ?? layer.opacity
-    layer.opacity = opacity
-
-    let animation = CABasicAnimation(keyPath: "opacity")
-    animation.fromValue = currentOpacity
-    animation.toValue = opacity
-    animation.duration = 0.16
-    animation.timingFunction = .init(name: .easeInEaseOut)
-    layer.add(animation, forKey: "visibility")
+  private func updateKnobStyle() {
+    let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    scrollerKnobStyle = isDark ? .light : .dark
   }
 }

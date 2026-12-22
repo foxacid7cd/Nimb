@@ -177,7 +177,7 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     coreGraphicsLayer.isHidden = true
     layer!.addSublayer(coreGraphicsLayer)
 
-    layer!.addSublayer(scrollbar.layer)
+    addSubview(scrollbar)
   }
 
   override public func viewWillMove(toWindow newWindow: NSWindow?) {
@@ -192,12 +192,6 @@ public class GridView: NSView, CALayerDelegate, Rendering {
   override public func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     updateMetalPresentation()
-    scrollbar.updateColor(for: effectiveAppearance)
-  }
-
-  override public func viewDidChangeEffectiveAppearance() {
-    super.viewDidChangeEffectiveAppearance()
-    scrollbar.updateColor(for: effectiveAppearance)
   }
 
   /// Backing scale can change without the view changing window. The Metal path
@@ -406,49 +400,9 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     ))
   }
 
-  public func beginScrollbarInteraction(with event: NSEvent) -> Bool {
-    guard
-      state.isMouseUserInteractionEnabled,
-      let geometry = scrollbarGeometry,
-      let windowID = state.viewports[gridID]?.windowID
-    else {
-      return false
-    }
-    return scrollbar.begin(
-      at: convert(event.locationInWindow, from: nil),
-      geometry: geometry,
-      windowID: windowID,
-    )
-  }
-
-  public func updateScrollbarHover(with event: NSEvent) -> Bool {
-    guard state.isMouseUserInteractionEnabled, let geometry = scrollbarGeometry else {
-      scrollbar.endHover()
-      return false
-    }
-    return scrollbar.updateHover(
-      at: convert(event.locationInWindow, from: nil),
-      geometry: geometry,
-    )
-  }
-
-  public func endScrollbarHover() {
-    scrollbar.endHover()
-  }
-
-  public func updateScrollbarInteraction(with event: NSEvent) {
-    guard let geometry = scrollbarGeometry, let windowID = state.viewports[gridID]?.windowID else {
-      return
-    }
-    scrollbar.update(
-      at: convert(event.locationInWindow, from: nil),
-      geometry: geometry,
-      windowID: windowID,
-    )
-  }
-
-  public func endScrollbarInteraction() {
-    scrollbar.endInteraction()
+  /// The scroller at a point in this view, while it shows.
+  func scroller(at point: NSPoint) -> NSView? {
+    scrollbar.hitTest(point)
   }
 
   func markPresented() {
@@ -518,10 +472,7 @@ public class GridView: NSView, CALayerDelegate, Rendering {
   }
 
   private func renderScrollbar() {
-    scrollbar.render(
-      geometry: scrollbarGeometry,
-      viewportUpdated: updates.updatedViewportGridIDs.contains(gridID),
-    )
+    scrollbar.render(geometry: scrollbarGeometry, windowID: state.viewports[gridID]?.windowID)
   }
 
   private func updateVisibility() {

@@ -15,6 +15,12 @@ Notable changes to Nimb. The format follows
   open. **Settings → Frosted floating windows** turns this off; Reduce motion
   turns off the blur they open with, and Reduce transparency the glass.
 
+### Changed
+
+- The scrollbar is the system's own: it shows only while the text scrolls,
+  widens under the pointer, and a click on its track follows **System Settings →
+  Appearance**. Moving the cursor no longer brings it up.
+
 ### Removed
 
 - The Debug menu. Its switches are in **Settings → Advanced**; dumping the
