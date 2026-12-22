@@ -31,26 +31,6 @@ public extension Actions {
         }
       }
 
-      func tablineTabpagesUpdated() {
-        updates.tabline.isTabpagesUpdated = true
-      }
-
-      func tablineTabpagesContentUpdated() {
-        updates.tabline.isTabpagesContentUpdated = true
-      }
-
-      func tablineBuffersUpdated() {
-        updates.tabline.isBuffersUpdated = true
-      }
-
-      func tablineSelectedTabpageUpdated() {
-        updates.tabline.isSelectedTabpageUpdated = true
-      }
-
-      func tablineSelectedBufferUpdated() {
-        updates.tabline.isSelectedBufferUpdated = true
-      }
-
       func cursorUpdated(oldCursor: Cursor? = nil) {
         if let oldCursor {
           apply(update: .clearCursor, toGridWithID: oldCursor.gridID)
@@ -489,79 +469,9 @@ public extension Actions {
         case let .tablineUpdate(batch):
           for params in batch {
             do {
-              let tabpages = try params.tabs
-                .map { rawTabpage -> Tabpage in
-                  guard
-                    case let .dictionary(rawTabpage) = rawTabpage,
-                    let rawID = rawTabpage["tab"]
-                      .flatMap(\.ext),
-                    let name = rawTabpage["name"]
-                      .flatMap(\.string)
-                  else {
-                    throw Failure("invalid tabline raw value", rawTabpage)
-                  }
-
-                  return .init(
-                    id: .init(
-                      type: rawID.0,
-                      data: rawID.1,
-                    )!,
-                    name: name,
-                  )
-                }
-              if tabpages != state.tabline?.tabpages {
-                if
-                  tabpages.count == state.tabline?.tabpages
-                    .count
-                {
-                  tablineTabpagesContentUpdated()
-                } else {
-                  tablineTabpagesUpdated()
-                }
-              }
-
-              let buffers = try params.buffers
-                .map { rawBuffer -> Buffer in
-                  guard
-                    case let .dictionary(rawBuffer) = rawBuffer,
-                    let rawID = rawBuffer["buffer"]
-                      .flatMap(\.ext),
-                    let name = rawBuffer["name"]
-                      .flatMap(\.string)
-                  else {
-                    throw Failure("invalid raw buffer value", rawBuffer)
-                  }
-
-                  return .init(
-                    id: .init(
-                      type: rawID.0,
-                      data: rawID.1,
-                    )!,
-                    name: name,
-                  )
-                }
-              if buffers != state.tabline?.buffers {
-                tablineBuffersUpdated()
-              }
-
-              if
-                updates.tabline.isTabpagesUpdated || params.tabpageID != state.tabline?.currentTabpageID
-              {
-                tablineSelectedTabpageUpdated()
-              }
-
-              if
-                updates.tabline.isBuffersUpdated || params.bufferID != state.tabline?.currentBufferID
-              {
-                tablineSelectedBufferUpdated()
-              }
-
-              state.tabline = .init(
-                currentTabpageID: params.tabpageID,
-                tabpages: tabpages,
-                currentBufferID: params.bufferID,
-                buffers: buffers,
-              )
+              let tabline = try Tabline(params)
+              updates.tabline.formUnion(tabline.updates(since: state.tabline))
+              state.tabline = tabline
             } catch {
               handleError(error)
             }

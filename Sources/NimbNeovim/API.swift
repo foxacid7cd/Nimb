@@ -68,6 +68,12 @@ public final class API: Sendable {
       case "nimb_document":
         return .document(notification.parameters.first?.string)
 
+      case "nimb_custom_tabline":
+        return .customTabline(notification.parameters.first == .boolean(true))
+
+      case "nimb_tabline":
+        return try .tabline(.init(nimbParameters: notification.parameters))
+
       case "nimb_vim_entered":
         return .vimEntered
 

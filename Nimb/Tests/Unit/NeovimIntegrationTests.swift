@@ -117,6 +117,10 @@ final class NeovimSession {
         switch notification {
         case let .redraw(uiEvents):
           completedFrame = harness.apply(Actions.ApplyUIEvents(uiEvents: uiEvents)) != nil || completedFrame
+        case let .customTabline(isCustom):
+          neovim.api.setTablineExternal(!isCustom)
+        case let .tabline(event):
+          completedFrame = harness.apply(Actions.SetTabline(event: event)) != nil || completedFrame
         case .channelClosed:
           throw Ended()
         default:
@@ -454,6 +458,30 @@ struct NeovimIntegrationTests {
       }
       try await session.expectWindowsMatch(after: command)
     }
+    _ = try await session.quit()
+    session.harness.expectClean()
+  }
+
+  @Test func `a tabline the config draws is shown, and the tabs still listed`() async throws {
+    let session = NeovimSession()
+    try await session.waitUntil { $0.windowGrid != nil }
+    let api = session.neovim.api
+    func isShown(_ session: NeovimSession) -> Bool {
+      session.state.outerGrid?.trimmedText.first == "mine"
+    }
+
+    try await api.nvimCommand(cmd: "set showtabline=2 tabline=mine")
+    try await session.waitUntil(isShown)
+    try await session.expectWindowsMatch(after: "set tabline")
+
+    try await api.nvimCommand(cmd: "tabnew other.txt")
+    try await session.waitUntil { session in
+      session.state.tabline?.tabpages.count == 2 && session.state.tabline?.buffers.last?.name == "other.txt"
+    }
+
+    try await api.nvimCommand(cmd: "set tabline=")
+    try await session.waitUntil { !isShown($0) }
+    try await session.expectWindowsMatch(after: "set tabline=")
     _ = try await session.quit()
     session.harness.expectClean()
   }

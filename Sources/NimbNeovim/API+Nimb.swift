@@ -92,6 +92,15 @@ public extension API {
       ],
     )
   }
+
+  /// Whether Neovim leaves the tabline to Nimb. Setting 'showtabline' again makes
+  /// it lay out the windows anew, which changing ext_tabline alone does not.
+  func setTablineExternal(_ isExternal: Bool) {
+    fastCallsTransaction(with: [
+      APIFunctions.NvimUISetOption(name: UIOption.extTabline.rawValue, value: .boolean(isExternal)),
+      APIFunctions.NvimCommand(cmd: "noautocmd let &showtabline = &showtabline"),
+    ] as [any APIFunction])
+  }
 }
 
 public struct NimbNeovimError: Error, Sendable {

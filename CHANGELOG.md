@@ -28,6 +28,8 @@ Notable changes to Nimb. The format follows
 
 ### Fixed
 
+- A tabline the config draws, such as AstroNvim's, shows as it does in a
+  terminal, so picking a buffer from it works.
 - Scrolling and cursor animations move evenly: each frame is drawn for the
   moment it reaches the screen.
 - `<C-b>` scrolls smoothly, as `<C-f>` does.

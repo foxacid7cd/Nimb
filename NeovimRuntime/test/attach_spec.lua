@@ -51,6 +51,58 @@ describe("attach", function()
   end)
 end)
 
+describe("tabline", function()
+  local function attach()
+    vim.api.nvim_list_uis = function()
+      return { { chan = channel } }
+    end
+    local calls = record_rpc()
+    M.attach(channel)
+    return calls
+  end
+
+  local function wait_for(calls, method, count)
+    vim.wait(1000, function()
+      return #calls_to(calls, method) >= count
+    end, 5)
+    return calls_to(calls, method)
+  end
+
+  it("is left to Nimb unless the config draws one", function()
+    local calls = attach()
+    vim.api.nvim_exec_autocmds("UIEnter", {})
+    vim.wait(20)
+    eq({}, calls_to(calls, "nimb_custom_tabline"))
+    eq({}, calls_to(calls, "nimb_tabline"))
+  end)
+
+  it("is the config's for as long as 'tabline' is set", function()
+    local calls = attach()
+    vim.o.tabline = "mine"
+    eq({ { true } }, wait_for(calls, "nimb_custom_tabline", 1))
+    vim.o.tabline = ""
+    eq({ { true }, { false } }, wait_for(calls, "nimb_custom_tabline", 2))
+  end)
+
+  it("lists tabs and buffers while the config draws it", function()
+    local calls = attach()
+    vim.cmd.file("first.txt")
+    local first, tabpage = vim.api.nvim_get_current_buf(), vim.api.nvim_get_current_tabpage()
+    vim.o.tabline = "mine"
+    local first_item = { first, "first.txt" }
+    eq({ { tabpage, { { tabpage, "first.txt" } }, first, { first_item } } }, wait_for(calls, "nimb_tabline", 1))
+
+    vim.cmd.tabnew("second.txt")
+    local second, new_tabpage = vim.api.nvim_get_current_buf(), vim.api.nvim_get_current_tabpage()
+    eq({
+      new_tabpage,
+      { { tabpage, "first.txt" }, { new_tabpage, "second.txt" } },
+      second,
+      { first_item, { second, "second.txt" } },
+    }, wait_for(calls, "nimb_tabline", 2)[2])
+  end)
+end)
+
 describe("clipboard", function()
   it("goes through Nimb", function()
     local requests = {}

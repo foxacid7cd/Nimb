@@ -449,26 +449,95 @@ local function forward_notifications(channel, group)
   })
 end
 
----Neovim sends tabline_update only when it redraws the tabline itself, which a
----buffer added, unlisted or renamed in the background does not cause.
+---A buffer's name the way tabline_update has it.
+---@param buffer integer
+local function tabline_name(buffer)
+  local name = vim.fn.bufname(buffer)
+  if name ~= "" then
+    return vim.fn.fnamemodify(name, ":~")
+  end
+  local buftype = vim.bo[buffer].buftype
+  if buftype == "quickfix" then
+    return "[Quickfix List]"
+  elseif buftype == "prompt" then
+    return "[Prompt]"
+  end
+  return (buftype == "" or buftype == "help") and "[No Name]" or "[Scratch]"
+end
+
+---What tabline_update carries: the current tab page, all of them, the current
+---buffer and the listed ones.
+local function tabline_lists()
+  local tabpages, buffers = {}, {}
+  for _, tabpage in ipairs(vim.api.nvim_list_tabpages()) do
+    local buffer = vim.api.nvim_win_get_buf(vim.api.nvim_tabpage_get_win(tabpage))
+    table.insert(tabpages, { tabpage, tabline_name(buffer) })
+  end
+  for _, buffer in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.bo[buffer].buflisted then
+      table.insert(buffers, { buffer, tabline_name(buffer) })
+    end
+  end
+  return { vim.api.nvim_get_current_tabpage(), tabpages, vim.api.nvim_get_current_buf(), buffers }
+end
+
+---Keeps the title bar's tabs and buffers current. Neovim sends them only when it
+---redraws the tabline, which a buffer added in the background does not cause, and
+---not at all while it draws a 'tabline' from the config, so then they go from here.
+---@param channel integer
 ---@param group integer
-local function redraw_tabline_on_buffer_list_change(group)
-  local pending = false
-  local function redraw()
-    if pending then
+local function follow_tabline(channel, group)
+  local is_custom, reported = false, nil
+  local is_pending, needs_redraw = false, false
+
+  local function update()
+    is_pending = false
+    local is_attached = vim.iter(vim.api.nvim_list_uis()):any(function(ui)
+      return ui.chan == channel
+    end)
+    if not is_attached then
       return
     end
-    pending = true
-    vim.schedule(function()
-      pending = false
+    if is_custom ~= (vim.o.tabline ~= "") then
+      is_custom = not is_custom
+      reported = nil
+      pcall(vim.rpcnotify, channel, "nimb_custom_tabline", is_custom)
+    end
+    if is_custom then
+      local lists = tabline_lists()
+      if not vim.deep_equal(lists, reported) then
+        reported = lists
+        pcall(vim.rpcnotify, channel, "nimb_tabline", unpack(lists))
+      end
+    elseif needs_redraw then
       pcall(vim.cmd.redrawtabline)
-    end)
+    end
+    needs_redraw = false
   end
+
+  local function schedule()
+    if not is_pending then
+      is_pending = true
+      vim.schedule(update)
+    end
+  end
+  local function buffer_list_changed()
+    needs_redraw = true
+    schedule()
+  end
+
   vim.api.nvim_create_autocmd({ "BufAdd", "BufDelete", "BufWipeout", "BufFilePost" }, {
     group = group,
-    callback = redraw,
+    callback = buffer_list_changed,
   })
-  vim.api.nvim_create_autocmd("OptionSet", { group = group, pattern = "buflisted", callback = redraw })
+  vim.api.nvim_create_autocmd("OptionSet", { group = group, pattern = "buflisted", callback = buffer_list_changed })
+  -- BufEnter also catches a plugin loaded by an autocommand, whose 'tabline'
+  -- sets off no OptionSet.
+  vim.api.nvim_create_autocmd({ "UIEnter", "BufEnter", "WinEnter", "TabEnter", "TabClosed" }, {
+    group = group,
+    callback = schedule,
+  })
+  vim.api.nvim_create_autocmd("OptionSet", { group = group, pattern = "tabline", callback = schedule })
 end
 
 ---Tells Nimb which file the current window shows, for the title bar icon and
@@ -491,7 +560,7 @@ function M.attach(channel)
     callback = report,
   })
   forward_notifications(channel, group)
-  redraw_tabline_on_buffer_list_change(group)
+  follow_tabline(channel, group)
   vim.api.nvim_create_user_command("NimbSettings", function(opts)
     pcall(vim.rpcnotify, channel, "nimb_settings", opts.args)
   end, {

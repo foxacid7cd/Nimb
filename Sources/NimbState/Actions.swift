@@ -145,6 +145,28 @@ public enum Actions {
     }
   }
 
+  public struct SetTabline: Action {
+    public var event: UIEvent.TablineUpdate
+
+    public init(
+      event: UIEvent.TablineUpdate,
+    ) {
+      self.event = event
+    }
+
+    public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
+      do {
+        let tabline = try Tabline(event)
+        let updates = tabline.updates(since: state.tabline)
+        state.tabline = tabline
+        return .init(needFlush: updates.hasUpdates, tabline: updates)
+      } catch {
+        handleError(error)
+        return .init()
+      }
+    }
+  }
+
   public struct SetDocument: Action {
     public var url: URL? = nil
 

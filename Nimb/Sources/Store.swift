@@ -139,6 +139,15 @@ public final nonisolated class Store: Sendable {
           redrawBatches.reserveCapacity(neovimNotificationsBatch.count)
           var closedChannelNumber: Int?
 
+          func yieldRedrawBatches() {
+            guard !redrawBatches.isEmpty else {
+              return
+            }
+            let receivedAt = renderStats.isEnabled ? CACurrentMediaTime() : nil
+            pendingActionsContinuation.yield(.redrawBatches(redrawBatches, receivedAt: receivedAt))
+            redrawBatches.removeAll()
+          }
+
           for notification in neovimNotificationsBatch {
             switch notification {
             case let .redraw(uiEvents):
@@ -154,6 +163,14 @@ public final nonisolated class Store: Sendable {
 
             case .vimEntered:
               pendingActionsContinuation.yield(.single(Actions.SetVimEntered()))
+
+            case let .customTabline(isCustom):
+              api.setTablineExternal(!isCustom)
+
+            case let .tabline(event):
+              // After any tabline_update sent before it, which it supersedes.
+              yieldRedrawBatches()
+              pendingActionsContinuation.yield(.single(Actions.SetTabline(event: event)))
 
             case let .settings(tab):
               settingsRequestsContinuation.yield(tab)
@@ -172,10 +189,7 @@ public final nonisolated class Store: Sendable {
             }
           }
 
-          if !redrawBatches.isEmpty {
-            let receivedAt = renderStats.isEnabled ? CACurrentMediaTime() : nil
-            pendingActionsContinuation.yield(.redrawBatches(redrawBatches, receivedAt: receivedAt))
-          }
+          yieldRedrawBatches()
           if let closedChannelNumber {
             pendingActionsContinuation.yield(.single(Actions.SetClosedChannel(number: closedChannelNumber)))
           }

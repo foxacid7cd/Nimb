@@ -6,6 +6,10 @@ public enum NeovimNotification: Sendable, Equatable {
   case nimbNotify([NimbNotify])
   /// Path of the file the current window shows, nil when it shows none.
   case document(String?)
+  /// Whether the config draws the tabline itself.
+  case customTabline(Bool)
+  /// Stands in for tabline_update while it does.
+  case tabline(UIEvent.TablineUpdate)
   /// Startup has finished, the config included.
   case vimEntered
   /// :NimbSettings was run, with the tab it names if any.

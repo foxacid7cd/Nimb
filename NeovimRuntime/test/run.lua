@@ -60,6 +60,7 @@ local originals = {
   notify = vim.notify,
   rpcnotify = vim.rpcnotify,
   rpcrequest = vim.rpcrequest,
+  nvim_list_uis = vim.api.nvim_list_uis,
 }
 
 ---Records the calls Nimb's channel would receive.
@@ -80,12 +81,14 @@ local function reset()
   vim.notify = originals.notify
   vim.rpcnotify = originals.rpcnotify
   vim.rpcrequest = originals.rpcrequest
+  vim.api.nvim_list_uis = originals.nvim_list_uis
   pcall(vim.api.nvim_del_augroup_by_name, "nimb-gui")
   pcall(vim.api.nvim_del_user_command, "NimbSettings")
   pcall(vim.api.nvim_del_user_command, "NimbNewWindow")
   vim.g.clipboard = nil
   vim.g.nimb_langmap = nil
   vim.o.langmap = ""
+  vim.o.tabline = ""
   feed("<Esc>")
   vim.cmd("silent! tabonly!")
   vim.cmd("silent! only!")
