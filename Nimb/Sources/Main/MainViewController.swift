@@ -146,7 +146,11 @@ public class MainViewController: NSViewController, Rendering {
   public func render() {
     renderLoadingIndicator()
 
-    if updates.isFontUpdated {
+    if
+      updates.isFontUpdated,
+      state.pendingFonts.isEmpty,
+      state.outerGrid?.size != fittingOuterGridSize(font: state.font)
+    {
       reportOuterGridSizeChanged()
     }
 
@@ -178,12 +182,15 @@ public class MainViewController: NSViewController, Rendering {
 
   public func reportOuterGridSizeChanged() -> IntegerSize {
     let outerGridSize = IntegerSize(
-      columnsCount: Int(gridsContainerView.frame.width / state.font.cellWidth),
-      rowsCount: Int(gridsContainerView.frame.height / state.font.cellHeight),
+      columnsCount: Int(gridsContainerView.frame.width / state.latestFont.cellWidth),
+      rowsCount: Int(gridsContainerView.frame.height / state.latestFont.cellHeight),
     )
-    reportOuterGridSizeChangedContinuation
-      .yield(outerGridSize)
+    requestOuterGridSize(outerGridSize)
     return outerGridSize
+  }
+
+  func requestOuterGridSize(_ size: IntegerSize) {
+    reportOuterGridSizeChangedContinuation.yield(size)
   }
 
   @discardableResult

@@ -215,6 +215,10 @@ public class MainWindowController: NSWindowController, Rendering {
     viewController.fittingOuterGridSize(font: font)
   }
 
+  func requestOuterGridSize(_ size: IntegerSize) {
+    viewController.requestOuterGridSize(size)
+  }
+
   private func renderIsMouseUserInteractionEnabled() {
     if state.isMouseUserInteractionEnabled {
       customWindow.styleMask.insert(.resizable)

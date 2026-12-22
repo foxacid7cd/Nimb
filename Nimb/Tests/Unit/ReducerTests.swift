@@ -68,6 +68,42 @@ struct ReducerTests {
     harness.expectClean()
   }
 
+  @Test func `pending font arrives with the grid resized for it`() throws {
+    var harness = ReducerHarness()
+    try harness.frame(Redraw.call("grid_resize", [1, 8, 4]), Redraw.flush)
+    let font = harness.state.font
+    let larger = font.withLineSpace(4)
+    let largest = font.withLineSpace(8)
+
+    harness.apply(Actions.SetFontOnResize(value: larger, outerGridSize: .init(columnsCount: 8, rowsCount: 3)))
+    harness.apply(Actions.SetFontOnResize(value: largest, outerGridSize: .init(columnsCount: 8, rowsCount: 2)))
+    #expect(harness.state.font == font)
+    #expect(harness.state.latestFont == largest)
+
+    let first = try harness.frame(Redraw.call("grid_resize", [1, 8, 3]), Redraw.flush)
+    #expect(first.isFontUpdated)
+    #expect(harness.state.font == larger)
+
+    let second = try harness.frame(Redraw.call("grid_resize", [1, 8, 2]), Redraw.flush)
+    #expect(second.isFontUpdated)
+    #expect(harness.state.font == largest)
+    #expect(harness.state.pendingFonts.isEmpty)
+    harness.expectClean()
+  }
+
+  @Test func `pending font applies without its resize when told to`() throws {
+    var harness = ReducerHarness()
+    try harness.frame(Redraw.call("grid_resize", [1, 8, 4]), Redraw.flush)
+    let font = harness.state.font.withLineSpace(4)
+
+    harness.apply(Actions.SetFontOnResize(value: font, outerGridSize: .init(columnsCount: 8, rowsCount: 3)))
+    let frame = try harness.frame(Actions.ApplyPendingFont(value: font))
+    #expect(frame.isFontUpdated)
+    #expect(harness.state.font == font)
+    #expect(harness.apply(Actions.ApplyPendingFont(value: font)) == nil)
+    harness.expectClean()
+  }
+
   @Test func `action in the middle of a frame waits for its flush`() throws {
     var harness = ReducerHarness()
 

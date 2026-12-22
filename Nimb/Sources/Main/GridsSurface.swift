@@ -436,9 +436,10 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   /// Presents what this render pass changed: synchronously, in the Core
   /// Animation transaction that moves and resizes the grid views, when a layout
   /// change asked for it, so nothing stale shows between the two. Otherwise, or
-  /// when it cannot, on the queue.
+  /// when it cannot, on the queue. `jumpingCursor` puts the cursor in place at
+  /// once, for a resize that moves it without it leaving its text.
   @MainActor
-  func flush() {
+  func flush(jumpingCursor: Bool = false) {
     guard isSynchronousPresentRequested else {
       schedulePresentation()
       return
@@ -446,6 +447,9 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     isSynchronousPresentRequested = false
     state.withLock { $0.hasPendingFrame = false }
     presentationQueue.sync { }
+    if jumpingCursor {
+      state.withLock { $0.cursorAnimation = .init() }
+    }
     guard
       state.withLock(\.isActive),
       drawableSize.width > 0,

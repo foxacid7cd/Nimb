@@ -120,8 +120,8 @@ final class SettingsModel {
   }
 
   func update(state: State) {
-    if state.font != font {
-      font = state.font
+    if state.latestFont != font {
+      font = state.latestFont
       let appKitFont = font.appKit()
       let name = (appKitFont.displayName ?? appKitFont.fontName).trimmingCharacters(in: .whitespacesAndNewlines)
       fontDescription = "\(name), \(appKitFont.pointSize.formatted()) pt"

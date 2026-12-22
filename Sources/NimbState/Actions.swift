@@ -207,7 +207,46 @@ public enum Actions {
 
     public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
       state.font = value
+      state.pendingFonts = []
       state.flushDrawRuns()
+      return .init(needFlush: true, isFontUpdated: true)
+    }
+  }
+
+  /// Holds the font back until Neovim resizes the outer grid to `outerGridSize`,
+  /// so both change in one frame.
+  public struct SetFontOnResize: Action {
+    public var value: Font
+    public var outerGridSize: IntegerSize
+
+    public init(
+      value: Font,
+      outerGridSize: IntegerSize,
+    ) {
+      self.value = value
+      self.outerGridSize = outerGridSize
+    }
+
+    public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
+      state.pendingFonts.append(.init(font: value, outerGridSize: outerGridSize))
+      return .init(needFlush: true)
+    }
+  }
+
+  /// Applies a font still pending, for when Neovim settled on another size.
+  public struct ApplyPendingFont: Action {
+    public var value: Font
+
+    public init(
+      value: Font,
+    ) {
+      self.value = value
+    }
+
+    public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
+      guard state.applyPendingFont(where: { $0.font == value }) else {
+        return .init()
+      }
       return .init(needFlush: true, isFontUpdated: true)
     }
   }
@@ -222,10 +261,15 @@ public enum Actions {
     }
 
     public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
+      for index in state.pendingFonts.indices {
+        state.pendingFonts[index].font = state.pendingFonts[index].font.withLigaturesEnabled(value)
+      }
       guard state.font.isLigaturesEnabled != value else {
         return .init()
       }
-      return SetFont(value: state.font.withLigaturesEnabled(value)).apply(to: &state, handleError: handleError)
+      state.font = state.font.withLigaturesEnabled(value)
+      state.flushDrawRuns()
+      return .init(needFlush: true, isFontUpdated: true)
     }
   }
 

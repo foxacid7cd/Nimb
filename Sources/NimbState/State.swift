@@ -254,6 +254,11 @@ public struct State: Sendable {
     }
   }
 
+  public struct PendingFont: Sendable, Equatable {
+    public var font: Font
+    public var outerGridSize: IntegerSize
+  }
+
   public struct PendingReattach: Sendable, Equatable {
     public var address: String
     /// Channel properties `:restart` hands over, restored before attaching.
@@ -272,6 +277,8 @@ public struct State: Sendable {
   public var rawOptions: OrderedDictionary<String, Value> = [:]
   public var title: String? = nil
   public var font: Font
+  /// Fonts waiting for Neovim to resize the outer grid to fit them, oldest first.
+  public internal(set) var pendingFonts = [PendingFont]()
   public var appearance: Appearance = .init()
   public var modeInfo: ModeInfo? = nil
   public var mode: Mode? = nil
@@ -304,6 +311,11 @@ public struct State: Sendable {
 
   /// Whether Neovim has finished starting up, its config included.
   public var isVimEntered = false
+
+  /// The font last asked for, whether or not it shows yet.
+  public var latestFont: Font {
+    pendingFonts.last?.font ?? font
+  }
 
   public var outerGrid: Grid? {
     get {
@@ -539,5 +551,16 @@ public struct State: Sendable {
       )
       try body(id, frame, Double(index))
     }
+  }
+
+  /// Switches to the newest pending font that matches, dropping older ones.
+  mutating func applyPendingFont(where matches: (PendingFont) -> Bool) -> Bool {
+    guard let index = pendingFonts.lastIndex(where: matches) else {
+      return false
+    }
+    font = pendingFonts[index].font
+    pendingFonts.removeSubrange(...index)
+    flushDrawRuns()
+    return true
   }
 }

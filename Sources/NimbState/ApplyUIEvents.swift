@@ -208,6 +208,9 @@ public extension Actions {
               columnsCount: params.width,
               rowsCount: params.height,
             )
+            if params.grid == Grid.OuterID, state.applyPendingFont(where: { $0.outerGridSize == size }) {
+              updates.isFontUpdated = true
+            }
             if
               state.grids[params.grid]?.size != size
             {

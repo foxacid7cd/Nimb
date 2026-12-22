@@ -446,6 +446,12 @@ public class GridsView: NSView, Rendering {
       }
     }
 
+    let isResized = updatedLayoutGridIDs.contains(Grid.OuterID)
+    if isResized {
+      // The surface is sized with this view, and has to be before it presents below.
+      superview?.layoutSubtreeIfNeeded()
+    }
+
     if
       !updatedLayoutGridIDs.isEmpty
       || updates.isGridsHierarchyUpdated
@@ -521,7 +527,7 @@ public class GridsView: NSView, Rendering {
     )
     surfaceView.surfaceLayer.setCursorShader(UserDefaults.standard.cursorShader)
     renderChildren(arrangedGridViews.values.lazy.map(\.self))
-    surfaceView.surfaceLayer.flush()
+    surfaceView.surfaceLayer.flush(jumpingCursor: isResized)
 
     if updates.isMouseOnUpdated || updates.isBusyUpdated || !updatedLayoutGridIDs.isEmpty || hoveredLink != nil {
       updateMouseCursorUnderPointer()

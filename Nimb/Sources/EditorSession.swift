@@ -214,7 +214,7 @@ final class EditorSession: Rendering {
     guard state.isVimEntered else {
       return
     }
-    var font = state.font
+    var font = state.latestFont
     if case let .string(guifont)? = state.rawOptions["guifont"], guifont != appliedGuifont {
       appliedGuifont = guifont
       if guifont == "*" {
@@ -224,7 +224,7 @@ final class EditorSession: Rendering {
       let resolved = Font.parseGuifont(guifont)
         .lazy
         .compactMap { entry in
-          NSFont(name: entry.name, size: entry.size ?? state.font.appKit().pointSize)
+          NSFont(name: entry.name, size: entry.size ?? state.latestFont.appKit().pointSize)
         }
         .first
       if let resolved {
@@ -235,11 +235,29 @@ final class EditorSession: Rendering {
     if case let .integer(lineSpace)? = state.rawOptions["linespace"] {
       font = font.withLineSpace(Double(lineSpace))
     } else {
-      font = font.withLineSpace(state.font.lineSpace)
+      font = font.withLineSpace(state.latestFont.lineSpace)
     }
     font = font.withLigaturesEnabled(UserDefaults.standard.isLigaturesEnabled)
-    if font != state.font {
+    if font != state.latestFont {
+      apply(font: font, state: state)
+    }
+  }
+
+  private func apply(font: Font, state: State) {
+    guard
+      let outerGrid = state.outerGrid,
+      let outerGridSize = windowController.fittingOuterGridSize(font: font),
+      outerGridSize != outerGrid.size || !state.pendingFonts.isEmpty
+    else {
       store.dispatch(Actions.SetFont(value: font))
+      return
+    }
+    Task {
+      await store.dispatchAndWait(Actions.SetFontOnResize(value: font, outerGridSize: outerGridSize))
+      windowController.requestOuterGridSize(outerGridSize)
+      // Neovim may clamp or postpone the resize; the font should not wait on it.
+      try? await Task.sleep(for: .milliseconds(500))
+      store.dispatch(Actions.ApplyPendingFont(value: font))
     }
   }
 

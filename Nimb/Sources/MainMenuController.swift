@@ -85,6 +85,7 @@ final class MainMenuController: NSObject, Rendering {
   )
   private let viewMenu = NSMenu(title: "View")
   private var actionTask: Task<Void, Never>? = nil
+  private var guifontAnnouncementTask: Task<Void, Never>? = nil
 
   private var workingDirectoryURL: URL? {
     state.workingDirectory.map { URL(filePath: $0, directoryHint: .isDirectory) }
@@ -222,7 +223,7 @@ final class MainMenuController: NSObject, Rendering {
   @objc func handleFont() {
     let fontManager = NSFontManager.shared
     fontManager.target = self
-    fontManager.setSelectedFont(state.font.appKit(), isMultiple: false)
+    fontManager.setSelectedFont(state.latestFont.appKit(), isMultiple: false)
     fontManager.fontPanel(true)!.makeKeyAndOrderFront(nil)
   }
 
@@ -349,7 +350,7 @@ final class MainMenuController: NSObject, Rendering {
   }
 
   private func changeFontSize(_ modifier: (_ fontSize: Double) -> Double) {
-    let currentFont = state.font.appKit()
+    let currentFont = state.latestFont.appKit()
     let newFontSize = modifier(currentFont.pointSize)
     guard newFontSize != currentFont.pointSize else {
       return
@@ -370,11 +371,19 @@ final class MainMenuController: NSObject, Rendering {
     ))
   }
 
+  /// Once the choice settles: the resize each font brings would wipe the message.
   private func announceGuifontPersist(for font: Font) {
-    store.api.fastCall(APIFunctions.NvimEcho(
-      chunks: [[.string("Add 'set guifont=\(font.guifontEntry)' to your config to persist this font."), .string("")]],
-      history: true,
-    ))
+    let store = store!
+    guifontAnnouncementTask?.cancel()
+    guifontAnnouncementTask = Task {
+      guard await (try? Task.sleep(for: .seconds(1))) != nil else {
+        return
+      }
+      store.api.fastCall(APIFunctions.NvimEcho(
+        chunks: [[.string("Add 'set guifont=\(font.guifontEntry)' to your config to persist this font."), .string("")]],
+        history: true,
+      ))
+    }
   }
 
   @objc private func handleUndo() {
@@ -452,7 +461,7 @@ extension MainMenuController: NSFontChanging {
     guard let sender else {
       return
     }
-    let font = Font(sender.convert(state.font.appKit()))
+    let font = Font(sender.convert(state.latestFont.appKit()))
     setGuifont(to: font)
     announceGuifontPersist(for: font)
   }
