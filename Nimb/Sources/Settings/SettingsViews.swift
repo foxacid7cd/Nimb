@@ -20,53 +20,40 @@ struct SettingsGeneralView: View {
 
   var body: some View {
     Form {
-      Section {
+      Section("Keyboard") {
+        Picker(selection: $model.optionAsMeta) {
+          ForEach(OptionAsMeta.allCases, id: \.self) { Text($0.title) }
+        } label: {
+          Text("Option key as Meta")
+          Text("Sends <M-…> chords instead of the characters it types.")
+        }
+        Toggle(isOn: $model.mapsLayoutToASCII) {
+          Text("Commands use the English layout")
+          Text("On any layout, Normal, Visual and Operator-pending keys act as on the English one, unless your config sets 'langmap'. Typed text stays as it is.")
+        }
+      }
+
+      Section("Scrolling") {
         LabeledContent {
           HStack {
-            Button("Reset", action: model.resetFont)
-            Button("Choose…", action: model.chooseFont)
-          }
-        } label: {
-          Text("Font")
-          Text(model.fontDescription)
-        }
-        Picker("Option key as Meta", selection: $model.optionAsMeta) {
-          ForEach(OptionAsMeta.allCases, id: \.self) { Text($0.title) }
-        }
-        Toggle("Commands use the English layout", isOn: $model.mapsLayoutToASCII)
-        LabeledContent("Scroll speed") {
-          HStack {
             Slider(value: $model.scrollSpeed, in: 0.5 ... 3, step: 0.25)
+              .frame(width: 160)
             Text(model.scrollSpeed.formatted(.number.precision(.fractionLength(0 ... 2))) + "×")
               .monospacedDigit()
               .frame(width: 44, alignment: .trailing)
           }
+        } label: {
+          Text("Speed")
+          Text("At 1×, text follows your fingers.")
         }
         Toggle("Smooth scrolling", isOn: $model.isSmoothScrollingEnabled)
-        Toggle("Frosted floating windows", isOn: $model.isFloatingWindowEffectsEnabled)
-        Toggle("Floating command line", isOn: $model.isCommandLineFloating)
-        Toggle("Ligatures", isOn: $model.isLigaturesEnabled)
-        Toggle("Animated cursor", isOn: $model.isCursorAnimationEnabled)
-        Picker("Cursor shader", selection: $model.cursorShader) {
-          ForEach(CursorShader.allCases, id: \.self) { shader in
-            Text(shader.title)
-          }
-        }
-        .disabled(!model.isCursorAnimationEnabled)
-      } header: {
-        Text("Editor")
-      } footer: {
-        footnote(
-          "The font sets 'guifont' for this session; set it in your config to keep it. Ligatures controls whether the font combines sequences like -> or !=. An Option key acting as Meta sends <M-…> chords instead of the characters it types on your layout. On another layout, keys in Normal, Visual and Operator-pending mode act as on your English one through 'langmap', unless your config sets its own; typed text and the command line stay as typed. Ctrl, Command and Meta chords always use the English layout. At a scroll speed of 1×, text follows your fingers on the trackpad. Glide fades the cursor's whole trail, Warp makes it a solid smear, Comet adds a glow around the cursor and its trail, Blaze outlines it and Rainbow colours it. The cursor glides only while Reduce motion is off in Accessibility settings. Frosted floating windows blur what is behind them and fade in and out; off, they are opaque and show at once. Floating command line shows it near the top of the window instead of in the last row, unless noice.nvim is there to draw it.",
-        )
       }
 
-      Section {
-        Toggle("Keep Neovim running when the last window closes", isOn: $model.keepsNeovimRunningWhenWindowCloses)
-      } header: {
-        Text("Window")
-      } footer: {
-        footnote("Closing the last window then hides it with every buffer, terminal and undo history intact; click the Dock icon to bring it back. Closing any other window quits its Neovim.")
+      Section("Window") {
+        Toggle(isOn: $model.keepsNeovimRunningWhenWindowCloses) {
+          Text("Keep Neovim running when the last window closes")
+          Text("Click the Dock icon to bring the window back as it was. Closing any other window quits its Neovim.")
+        }
       }
 
       Section {
@@ -85,15 +72,71 @@ struct SettingsGeneralView: View {
           Text(commandStatusDescription)
         }
       } header: {
-        Text("Command Line")
+        Text("Terminal")
       } footer: {
         footnote(
-          "Opens files and folders from a terminal: \(CommandLineTool.name) [path[:line[:column]] …]. Use \(CommandLineTool.name) --wait as $EDITOR, and \(CommandLineTool.name) - to read stdin.",
+          "Opens files and folders: \(CommandLineTool.name) [path[:line[:column]] …]. Use \(CommandLineTool.name) --wait as $EDITOR, and \(CommandLineTool.name) - to read stdin.",
         )
       }
     }
     .settingsFormStyle()
     .onAppear(perform: model.refreshCommandStatus)
+  }
+}
+
+struct SettingsAppearanceView: View {
+  @Bindable var model: SettingsModel
+
+  var body: some View {
+    Form {
+      Section {
+        LabeledContent {
+          HStack {
+            Button("Reset", action: model.resetFont)
+            Button("Choose…", action: model.chooseFont)
+          }
+        } label: {
+          Text("Font")
+          Text(model.fontDescription)
+        }
+        Toggle(isOn: $model.isLigaturesEnabled) {
+          Text("Ligatures")
+          Text("Combine sequences such as -> and !=, if the font can.")
+        }
+      } header: {
+        Text("Text")
+      } footer: {
+        footnote("The font is for this session. To keep it, set 'guifont' in your config.")
+      }
+
+      Section("Cursor") {
+        Toggle(isOn: $model.isCursorAnimationEnabled) {
+          Text("Animated cursor")
+          Text("Stays still while Reduce motion is on in Accessibility settings.")
+        }
+        Picker(selection: $model.cursorShader) {
+          ForEach(CursorShader.allCases, id: \.self) { shader in
+            Text(shader.title)
+          }
+        } label: {
+          Text("Cursor shader")
+          Text(model.cursorShader.summary)
+        }
+        .disabled(!model.isCursorAnimationEnabled)
+      }
+
+      Section("Floating Windows") {
+        Toggle(isOn: $model.isFloatingWindowEffectsEnabled) {
+          Text("Frosted floating windows")
+          Text("Blur what is behind them, and fade in and out.")
+        }
+        Toggle(isOn: $model.isCommandLineFloating) {
+          Text("Floating command line")
+          Text("Near the top of the window instead of in the last row, unless noice.nvim draws it.")
+        }
+      }
+    }
+    .settingsFormStyle()
   }
 }
 
@@ -237,6 +280,16 @@ private extension CursorShader {
     case .comet: "Comet"
     case .blaze: "Blaze"
     case .rainbow: "Rainbow"
+    }
+  }
+
+  var summary: String {
+    switch self {
+    case .glide: "The whole trail fades."
+    case .warp: "The trail is a solid smear."
+    case .comet: "The cursor and its trail glow."
+    case .blaze: "The trail has an outline."
+    case .rainbow: "The trail has the colours of a rainbow."
     }
   }
 }

@@ -583,7 +583,7 @@ function M.attach(channel)
   end, {
     nargs = "?",
     complete = function()
-      return { "general", "startup", "advanced" }
+      return { "general", "appearance", "startup", "advanced" }
     end,
     desc = "Open the Nimb Settings window, at a tab if one is given",
   })

@@ -22,6 +22,7 @@ public final class SettingsViewController: NSTabViewController, Rendering {
 
     tabStyle = .toolbar
     addTab(title: "General", symbol: "gearshape", view: SettingsGeneralView(model: model))
+    addTab(title: "Appearance", symbol: "paintbrush", view: SettingsAppearanceView(model: model))
     addTab(title: "Startup", symbol: "power", view: SettingsStartupView(model: model))
     addTab(title: "Advanced", symbol: "wrench.and.screwdriver", view: SettingsAdvancedView(model: model))
   }

@@ -23,6 +23,8 @@ Notable changes to Nimb. The format follows
 - The scrollbar is the system's own: it shows only while the text scrolls,
   widens under the pointer, and a click on its track follows **System Settings →
   Appearance**. Moving the cursor no longer brings it up.
+- Settings has an Appearance tab for the font, the cursor and floating windows,
+  and explains each setting under its name.
 
 ### Removed
 
