@@ -171,13 +171,13 @@ struct SettingsStartupView: View {
       }
 
       Section {
-        ForEach($model.environment) { $variable in
+        ForEach(model.environment) { variable in
           HStack {
-            TextField("Name", text: $variable.name, prompt: Text("NAME"))
+            TextField("Name", text: model.binding(\.name, of: variable), prompt: Text("NAME"))
               .labelsHidden()
               .font(.body.monospaced())
               .frame(width: 200)
-            TextField("Value", text: $variable.value, prompt: Text("value"))
+            TextField("Value", text: model.binding(\.value, of: variable), prompt: Text("value"))
               .labelsHidden()
               .font(.body.monospaced())
             Button {
@@ -239,6 +239,24 @@ struct SettingsAdvancedView: View {
 }
 
 private extension SettingsModel {
+  /// By id, not index as ForEach's own: a text field still reads its binding
+  /// after its variable is removed.
+  func binding(
+    _ keyPath: WritableKeyPath<EnvironmentVariable, String>,
+    of variable: EnvironmentVariable,
+  )
+    -> Binding<String>
+  {
+    .init(
+      get: { (self.environment.first { $0.id == variable.id } ?? variable)[keyPath: keyPath] },
+      set: { value in
+        if let index = self.environment.firstIndex(where: { $0.id == variable.id }) {
+          self.environment[index][keyPath: keyPath] = value
+        }
+      },
+    )
+  }
+
   func debugBinding(
     _ keyPath: KeyPath<NimbState.State.Debug, Bool>,
     toggle: @escaping () -> any Action,
