@@ -6,6 +6,11 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The cursor lands at once on a step of a cell or two, so it no longer lags
+  behind the text as you type or delete, and other short moves are quicker.
+
 ## [0.5.0] - 2026-12-22
 
 ### Added

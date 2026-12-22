@@ -55,12 +55,12 @@ public struct GridCursorAnimation: Sendable {
   }
 
   /// Seconds for the cursor, and for the end of its trail, to settle: after a
-  /// short move, after a long one, and after a step of one cell as in typing.
-  public static let shortLeadingDuration = 0.07
+  /// short move, after a long one, and after a change of shape in place.
+  public static let shortLeadingDuration = 0.04
   public static let leadingDuration = 0.1
-  public static let shortTrailingDuration = 0.15
+  public static let shortTrailingDuration = 0.08
   public static let trailingDuration = 0.22
-  public static let typingDuration = 0.04
+  public static let shapeDuration = 0.04
   /// The same, once moves come in a quick stream, so it glides instead of stepping.
   public static let streamLeadingDuration = 0.1
   public static let streamTrailingDuration = 0.14
@@ -109,8 +109,8 @@ public struct GridCursorAnimation: Sendable {
     ]
   }
 
-  /// Heads for `rect` from wherever the cursor is now, or jumps there when
-  /// not animated or when there was no cursor before.
+  /// Heads for `rect` from wherever the cursor is now. Jumps there when not
+  /// animated, with no cursor before, or on a step of a cell or two as in typing.
   public mutating func move(to rect: CGRect, at now: CFTimeInterval, isAnimated: Bool) {
     guard rect != target else {
       return
@@ -123,28 +123,31 @@ public struct GridCursorAnimation: Sendable {
     moveInterval += (min(now - lastMoveTime, 1) - moveInterval) / 2
     lastMoveTime = now
     targetCorners = Self.corners(of: rect)
-    guard isAnimated, previousTarget != nil, corners.count == 4 else {
+    let travel = corners.count == 4
+      ? targetCenter - corners.map(\.position).reduce(.zero, +) / 4
+      : .zero
+    let isStep = abs(travel.y) < 0.5 && abs(travel.x) <= rect.height * 1.25
+    guard isAnimated, let previousTarget, corners.count == 4, !isStep || previousTarget.size != rect.size else {
       corners = targetCorners.map { Spring(position: $0) }
       tailSpring = .init(position: targetCenter)
       time = now
       return
     }
 
-    let travel = targetCenter - corners.map(\.position).reduce(.zero, +) / 4
     let distance = (travel * travel).sum().squareRoot()
-    // Short of two cursor heights, it moves quicker, and a step of one cell is all but instant.
+    // Short of two cursor heights, it moves quicker.
     let reach = min(1, distance / (2 * max(rect.width, rect.height, 1)))
     // 0 for moves 100 ms or more apart, 1 for 40 ms or less, like key repeat or a fast scroll.
     let streaming = min(1, max(0, (0.1 - moveInterval) / 0.06))
-    let isTyping = abs(travel.y) < 0.5 && abs(travel.x) <= rect.height * 0.75
-    let reachLeading = isTyping
-      ? Self.typingDuration
+    let reachLeading = isStep
+      ? Self.shapeDuration
       : Self.shortLeadingDuration + (Self.leadingDuration - Self.shortLeadingDuration) * reach
-    let reachTrailing = isTyping
-      ? Self.typingDuration
+    let reachTrailing = isStep
+      ? Self.shapeDuration
       : Self.shortTrailingDuration + (Self.trailingDuration - Self.shortTrailingDuration) * reach
-    let leadingDuration = reachLeading + (Self.streamLeadingDuration - reachLeading) * streaming
-    let trailingDuration = reachTrailing + (Self.streamTrailingDuration - reachTrailing) * streaming
+    let smoothing = isStep ? 0 : streaming
+    let leadingDuration = reachLeading + (Self.streamLeadingDuration - reachLeading) * smoothing
+    let trailingDuration = reachTrailing + (Self.streamTrailingDuration - reachTrailing) * smoothing
     for index in corners.indices {
       corners[index].frequency = 4 / leadingDuration
     }

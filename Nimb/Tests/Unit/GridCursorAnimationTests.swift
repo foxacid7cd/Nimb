@@ -73,13 +73,25 @@ struct GridCursorAnimationTests {
   @Test func `a short move trails less than a long one`() {
     var short = GridCursorAnimation()
     short.move(to: Self.start, at: 0, isAnimated: true)
-    short.move(to: Self.start.offsetBy(dx: 8, dy: 0), at: 1, isAnimated: true)
+    short.move(to: Self.start.offsetBy(dx: 24, dy: 0), at: 1, isAnimated: true)
     var long = moving()
     _ = short.corners(at: 1.05)
     _ = long.corners(at: 1.05)
-    let shortLag = 12 - short.tail.x
+    let shortLag = 28 - short.tail.x
     let longLag = 84 - long.tail.x
-    #expect(shortLag / 8 < longLag / 80)
+    #expect(shortLag / 24 < longLag / 80)
+  }
+
+  @Test func `held backspace keeps the cursor on the text`() {
+    var animation = GridCursorAnimation()
+    animation.move(to: Self.end, at: 0, isAnimated: true)
+    for step in 1 ... 8 {
+      let rect = Self.end.offsetBy(dx: Double(-8 * step), dy: 0)
+      let time = 1 + Double(step) * 0.03
+      animation.move(to: rect, at: time, isAnimated: true)
+      #expect(animation.corners(at: time) == Self.corners(of: rect))
+      #expect(animation.isAtRest)
+    }
   }
 
   @Test func `the trail of a diagonal move straightens as it lands`() {
@@ -110,10 +122,10 @@ struct GridCursorAnimationTests {
     var animation = GridCursorAnimation()
     animation.move(to: Self.start, at: 0, isAnimated: true)
     animation.shift(by: .init(0, 32))
-    animation.move(to: Self.start.offsetBy(dx: 8, dy: 32), at: 1, isAnimated: true)
+    animation.move(to: Self.start.offsetBy(dx: 80, dy: 32), at: 1, isAnimated: true)
     let corners = animation.corners(at: 1.02)
     #expect(corners.allSatisfy { $0.y == 32 || $0.y == 48 })
-    #expect(corners[0].x > 0 && corners[0].x < 8)
+    #expect(corners[0].x > 0 && corners[0].x < 80)
   }
 
   @Test func `a quick stream of moves glides at an even pace`() throws {
