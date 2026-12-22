@@ -6,14 +6,7 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
-## [0.5.1] - 2026-12-22
-
-### Changed
-
-- The cursor lands at once on a step of a cell or two, so it no longer lags
-  behind the text as you type or delete, and other short moves are quicker.
-
-## [0.5.0] - 2026-12-22
+## [0.5.2] - 2026-12-22
 
 ### Added
 
@@ -26,6 +19,8 @@ Notable changes to Nimb. The format follows
 
 - The cursor's trail tapers from the cursor to a rounded tip and straightens as
   it lands, instead of ending as a slanted block.
+- The cursor lands at once on a step of a cell or two, so it no longer lags
+  behind the text as you type or delete, and other short moves are quicker.
 
 ## [0.4.0] - 2026-12-21
 
@@ -89,9 +84,8 @@ Neovim 0.13.0.
   waits for closed files as `$EDITOR`.
 - `:NimbSettings`, `:NimbNewWindow` and `:checkhealth nimb-gui`.
 
-[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.5.1...HEAD
-[0.5.1]: https://github.com/foxacid7cd/Nimb/compare/v0.5.0...v0.5.1
-[0.5.0]: https://github.com/foxacid7cd/Nimb/compare/v0.4.0...v0.5.0
+[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/foxacid7cd/Nimb/compare/v0.4.0...v0.5.2
 [0.4.0]: https://github.com/foxacid7cd/Nimb/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/foxacid7cd/Nimb/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/foxacid7cd/Nimb/compare/v0.1.1...v0.2.0
