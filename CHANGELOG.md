@@ -6,6 +6,11 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+### Removed
+
+- The Debug menu. Its switches are in **Settings → Advanced**; dumping the
+  application state is gone.
+
 ## [0.5.2] - 2026-12-22
 
 ### Added

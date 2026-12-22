@@ -84,7 +84,6 @@ final class MainMenuController: NSObject, Rendering {
     keyEquivalent: "a",
   )
   private let viewMenu = NSMenu(title: "View")
-  private let debugMenu = NSMenu(title: "Debug")
   private var actionTask: Task<Void, Never>? = nil
 
   private var workingDirectoryURL: URL? {
@@ -179,8 +178,6 @@ final class MainMenuController: NSObject, Rendering {
 
     viewMenu.delegate = self
 
-    debugMenu.delegate = self
-
     // The standard items, so Command-M and friends do what they do in every
     // app rather than reaching Neovim as <D-…> chords.
     let windowMenu = NSMenu(title: "Window")
@@ -208,7 +205,6 @@ final class MainMenuController: NSObject, Rendering {
       fileMenu,
       editMenu,
       viewMenu,
-      debugMenu,
       windowMenu,
       helpMenu,
     ]
@@ -427,67 +423,6 @@ final class MainMenuController: NSObject, Rendering {
     store.api.fastCall(APIFunctions.NvimPaste(data: text, crlf: false, phase: -1))
   }
 
-  @objc private func handleToggleUIEventsLogging() {
-    store.dispatch(Actions.ToggleDebugUIEventsLogging())
-  }
-
-  @objc private func handleToggleMessagePackInspector() {
-    store.dispatch(Actions.ToggleDebugMessagePackInspector())
-  }
-
-  @objc private func handleToggleStoreActionsLogging() {
-    store.dispatch(Actions.ToggleStoreActionsLogging())
-  }
-
-  @objc private func handleToggleCoreGraphicsRendering() {
-    store.dispatch(Actions.ToggleCoreGraphicsRendering())
-  }
-
-  @objc private func handleToggleFrameStatsLogging() {
-    store.dispatch(Actions.ToggleFrameStatsLogging())
-  }
-
-  @objc private func handleToggleReducingOnMainThread() {
-    store.dispatch(Actions.ToggleReducingOnMainThread())
-  }
-
-  @objc private func handleToggleUpdatesVerification() {
-    store.dispatch(Actions.ToggleUpdatesVerification())
-  }
-
-  @objc private func handleLogState() {
-    Task {
-      var dump = dumped(self.state, maxDepth: 2)
-
-      do {
-        let log = try await lastLogEntries()
-        dump.append(log)
-      } catch {
-        logger.error("lastLogEntries error: \(error)")
-      }
-
-      let temporaryFileURL = FileManager.default.temporaryDirectory
-        .appending(path: "Nimb_state_dump_\(UUID().uuidString).txt")
-      FileManager.default.createFile(
-        atPath: temporaryFileURL.path(percentEncoded: false),
-        contents: nil,
-      )
-
-      do {
-        let fileHandle = try FileHandle(forWritingTo: temporaryFileURL)
-        try fileHandle.write(contentsOf: dump.data(using: .utf8)!)
-        try fileHandle.close()
-
-        NSWorkspace.shared.open(temporaryFileURL)
-      } catch {
-        logger
-          .error(
-            "could not create or write file handle to temporary file with error \(error)",
-          )
-      }
-    }
-  }
-
   private func requestText(nimbMethod: String) async -> String? {
     guard
       let mode = state.mode,
@@ -571,92 +506,6 @@ extension MainMenuController: NSMenuDelegate {
           )
         }
       }
-
-    case debugMenu:
-      let toggleUIEventsLoggingMenuItem = NSMenuItem(
-        title: state.debug
-          .isUIEventsLoggingEnabled ? "Disable UI events logging" :
-          "Enable UI events logging",
-        action: #selector(handleToggleUIEventsLogging),
-        keyEquivalent: "",
-      )
-      toggleUIEventsLoggingMenuItem.target = self
-
-      let logStateMenuItem = NSMenuItem(
-        title: "Dump current application state",
-        action: #selector(handleLogState),
-        keyEquivalent: "",
-      )
-      logStateMenuItem.target = self
-
-      let toggleMessagePackInspector = NSMenuItem(
-        title: state.debug
-          .isMessagePackInspectorEnabled ? "Disable msgpack data capturing" :
-          "Enable msgpack data capturing",
-        action: #selector(handleToggleMessagePackInspector),
-        keyEquivalent: "",
-      )
-      toggleMessagePackInspector.target = self
-
-      let toggleStoreActionsLoggingMenuItem = NSMenuItem(
-        title: state.debug
-          .isStoreActionsLoggingEnabled ? "Disable store actions logging" :
-          "Enable store actions logging",
-        action: #selector(handleToggleStoreActionsLogging),
-        keyEquivalent: "",
-      )
-      toggleStoreActionsLoggingMenuItem.target = self
-
-      let toggleCoreGraphicsRenderingMenuItem = NSMenuItem(
-        title: state.debug
-          .isCoreGraphicsRenderingEnabled ? "Render with Metal" :
-          "Render with CoreGraphics",
-        action: #selector(handleToggleCoreGraphicsRendering),
-        keyEquivalent: "",
-      )
-      toggleCoreGraphicsRenderingMenuItem.target = self
-
-      let toggleFrameStatsLoggingMenuItem = NSMenuItem(
-        title: state.debug
-          .isFrameStatsLoggingEnabled ? "Disable frame stats logging" :
-          "Enable frame stats logging",
-        action: #selector(handleToggleFrameStatsLogging),
-        keyEquivalent: "",
-      )
-      toggleFrameStatsLoggingMenuItem.target = self
-
-      // Read when the store is built, so the label says what a toggle now
-      // actually does rather than pretending it took effect.
-      let toggleReducingOnMainThreadMenuItem = NSMenuItem(
-        title: state.debug
-          .isReducingOnMainThreadEnabled ? "Reduce off main thread after restart" :
-          "Reduce on main thread after restart",
-        action: #selector(handleToggleReducingOnMainThread),
-        keyEquivalent: "",
-      )
-      toggleReducingOnMainThreadMenuItem.target = self
-
-      let toggleUpdatesVerificationMenuItem = NSMenuItem(
-        title: state.debug
-          .isUpdatesVerificationEnabled ? "Disable updates verification" :
-          "Enable updates verification",
-        action: #selector(handleToggleUpdatesVerification),
-        keyEquivalent: "",
-      )
-      toggleUpdatesVerificationMenuItem.target = self
-
-      menu.items = [
-        logStateMenuItem,
-        NSMenuItem.separator(),
-        toggleUIEventsLoggingMenuItem,
-        toggleMessagePackInspector,
-        toggleStoreActionsLoggingMenuItem,
-        toggleUpdatesVerificationMenuItem,
-        NSMenuItem.separator(),
-        toggleCoreGraphicsRenderingMenuItem,
-        toggleFrameStatsLoggingMenuItem,
-        toggleReducingOnMainThreadMenuItem,
-      ]
 
     case openRecentMenu:
       let urls = NSDocumentController.shared.recentDocumentURLs
