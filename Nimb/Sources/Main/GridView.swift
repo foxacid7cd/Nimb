@@ -282,6 +282,10 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     // false on the first render: the flag is restored, not toggled.
     let didSwitchRenderingMode = renderingMode != isCoreGraphics
     if didSwitchRenderingMode {
+      if renderingMode == false {
+        // So the surface empties in the transaction that shows the layer.
+        surface.requestSynchronousPresent()
+      }
       renderingMode = isCoreGraphics
       // Each keeps what it last drew, so drop the outgoing one and make the
       // incoming one repaint from scratch.
