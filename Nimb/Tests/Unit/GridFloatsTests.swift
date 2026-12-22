@@ -58,7 +58,7 @@ struct GridFloatAnimationTests {
     let second = animation.progress(of: 2, at: 10.03)
     #expect(first > 0 && first < second && second < 1)
     animation.update(visible: [2: Self.rect], at: 10.2, isAnimated: true)
-    #expect(animation.progress(of: 2, at: 10.2) == 1 && !animation.isRunning)
+    #expect(animation.progress(of: 2, at: 10.2) == 1)
   }
 
   @Test func `a window replacing another shows at once`() {
@@ -74,7 +74,41 @@ struct GridFloatAnimationTests {
   @Test func `nothing animates when motion is reduced`() {
     var animation = GridFloatAnimation()
     animation.update(visible: [2: Self.rect], at: 10, isAnimated: false)
-    #expect(animation.progress(of: 2, at: 10) == 1 && !animation.isRunning)
+    #expect(animation.progress(of: 2, at: 10) == 1)
+    animation.update(visible: [:], at: 11, isAnimated: false)
+    #expect(animation.closing(at: 11).isEmpty)
+  }
+
+  @Test func `a closed window goes out`() throws {
+    var animation = GridFloatAnimation()
+    animation.update(visible: [2: Self.rect], at: 10, isAnimated: true)
+    animation.update(visible: [:], at: 11, isAnimated: true)
+    let first = try #require(animation.closing(at: 11)[2])
+    let second = try #require(animation.closing(at: 11.05)[2])
+    #expect(first < 1 && second < first)
+    #expect(animation.closing(at: 11.2).isEmpty)
+  }
+
+  @Test func `a replaced window does not linger`() {
+    var animation = GridFloatAnimation()
+    animation.update(visible: [2: Self.rect], at: 10, isAnimated: true)
+    animation.update(visible: [:], at: 11, isAnimated: true)
+    animation.update(visible: [3: Self.rect], at: 11.02, isAnimated: true)
+    #expect(animation.closing(at: 11.02).isEmpty)
+  }
+
+  @Test func `a window is filled once, and only soon after it opened`() {
+    var animation = GridFloatAnimation()
+    animation.update(visible: [2: Self.rect], at: 10, isAnimated: true)
+    animation.update(visible: [2: Self.rect], at: 10.2, isAnimated: true)
+    let isFilled = animation.fill(2, at: 10.2)
+    #expect(isFilled && animation.progress(of: 2, at: 10.2) < 1)
+    let isFilledAgain = animation.fill(2, at: 10.3)
+    #expect(!isFilledAgain)
+    animation.update(visible: [2: Self.rect, 3: Self.rect.offsetBy(dx: 200, dy: 0)], at: 11, isAnimated: true)
+    animation.update(visible: [2: Self.rect, 3: Self.rect.offsetBy(dx: 200, dy: 0)], at: 12, isAnimated: true)
+    let isFilledLate = animation.fill(3, at: 12)
+    #expect(!isFilledLate)
   }
 }
 
