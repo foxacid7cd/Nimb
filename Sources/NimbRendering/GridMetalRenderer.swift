@@ -533,6 +533,39 @@ public final class GridMetalRenderer: @unchecked Sendable {
     return float4(mix(behind, in.color.rgb, in.color.a * glass.tint), 1.0);
   }
 
+  struct Outline {
+    float4 rect;
+    // Premultiplied, as is what the fragment returns.
+    float4 borderColor;
+    float borderWidth;
+    float shadowDeviation;
+    float shadowOffset;
+    float shadowOpacity;
+    float opacity;
+  };
+
+  static float4 gaussianIntegral(float4 x) {
+    float4 a = abs(x);
+    float4 b = 1.0 + (0.278393 + (0.230389 + 0.078108 * a * a) * a) * a;
+    b *= b;
+    return 0.5 + 0.5 * (sign(x) - sign(x) / (b * b));
+  }
+
+  // The border inside a window's edge and the shadow outside it.
+  fragment float4 outlineFragment(float4 position [[position]], constant Outline &outline [[buffer(0)]]) {
+    float2 p = position.xy;
+    float2 inside = min(p - outline.rect.xy, outline.rect.zw - p);
+    float depth = min(inside.x, inside.y);
+    if (depth > 0.0) {
+      return depth < outline.borderWidth ? outline.borderColor * outline.opacity : float4(0.0);
+    }
+    p.y -= outline.shadowOffset;
+    float4 edges = float4(p - outline.rect.xy, p - outline.rect.zw) * (M_SQRT1_2_F / outline.shadowDeviation);
+    float4 integral = gaussianIntegral(edges);
+    float shadow = (integral.x - integral.z) * (integral.y - integral.w);
+    return float4(0.0, 0.0, 0.0, shadow * outline.shadowOpacity * outline.opacity);
+  }
+
   // A copy that lets through what is there.
   fragment float4 fadeFragment(
     float4 position [[position]],
@@ -562,6 +595,8 @@ public final class GridMetalRenderer: @unchecked Sendable {
   public let glassPipelineState: MTLRenderPipelineState
   /// A floating window that is opening or closing.
   public let fadePipelineState: MTLRenderPipelineState
+  /// The border and shadow of the command line.
+  public let outlinePipelineState: MTLRenderPipelineState
   public let glyphSamplerState: MTLSamplerState
 
   private let glyphAtlases = Mutex<[Int: GridMetalGlyphAtlas]>([:])
@@ -596,7 +631,8 @@ public final class GridMetalRenderer: @unchecked Sendable {
       let backdropShrinkFragment = library.makeFunction(name: "backdropShrinkFragment"),
       let backdropBlurFragment = library.makeFunction(name: "backdropBlurFragment"),
       let glassFragment = library.makeFunction(name: "glassFragment"),
-      let fadeFragment = library.makeFunction(name: "fadeFragment")
+      let fadeFragment = library.makeFunction(name: "fadeFragment"),
+      let outlineFragment = library.makeFunction(name: "outlineFragment")
     else {
       logger.error("Metal shader entry points missing")
       return nil
@@ -702,6 +738,12 @@ public final class GridMetalRenderer: @unchecked Sendable {
         device: device,
         vertexFunction: screenVertex,
         fragmentFunction: fadeFragment,
+        premultiplied: true,
+      )
+      outlinePipelineState = try Self.makePipelineState(
+        device: device,
+        vertexFunction: screenVertex,
+        fragmentFunction: outlineFragment,
         premultiplied: true,
       )
     } catch {

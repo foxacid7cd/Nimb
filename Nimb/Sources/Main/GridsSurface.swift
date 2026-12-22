@@ -439,6 +439,11 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   /// How floating windows look, in points.
   private static let floatTint = 0.62
   private static let floatBlurDeviation = 7.0
+  private static let commandLineBorderWidth = 1.0
+  private static let commandLineBorderOpacity: Float = 0.16
+  private static let commandLineShadowDeviation = 7.0
+  private static let commandLineShadowOffset = 3.0
+  private static let commandLineShadowOpacity: Float = 0.3
 
   /// Called once a grid's first frame has finished rendering.
   nonisolated(unsafe) var onFirstFrameReady: (@MainActor @Sendable (Grid.ID) -> Void)? = nil
@@ -1295,6 +1300,53 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
         commandBuffer: commandBuffer,
       )
     }
+    for float in layer where float.grid.id == Grid.CommandLineID && float.style == .panel {
+      encodeOutline(of: float, canvas: textures.canvas, scale: scale, renderer: renderer, commandBuffer: commandBuffer)
+    }
+  }
+
+  private func encodeOutline(
+    of float: DrawnFloat,
+    canvas: MTLTexture,
+    scale: CGFloat,
+    renderer: GridMetalRenderer,
+    commandBuffer: MTLCommandBuffer,
+  ) {
+    let textureSize = (width: canvas.width, height: canvas.height)
+    let reach = Self.commandLineShadowDeviation * 3 + Self.commandLineShadowOffset
+    let descriptor = MTLRenderPassDescriptor()
+    descriptor.colorAttachments[0].texture = canvas
+    descriptor.colorAttachments[0].loadAction = .load
+    descriptor.colorAttachments[0].storeAction = .store
+    guard
+      let edges = scissorRect(float.grid.frame, scale: scale, textureSize: textureSize),
+      let area = scissorRect(float.grid.frame.insetBy(dx: -reach, dy: -reach), scale: scale, textureSize: textureSize),
+      let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor)
+    else {
+      return
+    }
+    let background = float.grid.metalFrame.clearColor
+    let isDark = background.red * 0.2126 + background.green * 0.7152 + background.blue * 0.0722 < 0.5
+    let shade: Float = isDark ? Self.commandLineBorderOpacity : 0
+    var outline = GridMetalOutline(
+      rect: .init(
+        Float(edges.x),
+        Float(edges.y),
+        Float(edges.x + edges.width),
+        Float(edges.y + edges.height),
+      ),
+      borderColor: .init(shade, shade, shade, Self.commandLineBorderOpacity),
+      borderWidth: Float(Self.commandLineBorderWidth * scale),
+      shadowDeviation: Float(Self.commandLineShadowDeviation * scale),
+      shadowOffset: Float(Self.commandLineShadowOffset * scale),
+      shadowOpacity: Self.commandLineShadowOpacity,
+      opacity: Float(float.progress),
+    )
+    encoder.setRenderPipelineState(renderer.outlinePipelineState)
+    encoder.setScissorRect(area)
+    encoder.setFragmentBytes(&outline, length: MemoryLayout<GridMetalOutline>.stride, index: 0)
+    encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+    encoder.endEncoding()
   }
 
   /// Draws the windows of a layer that are equally far open. Ones not all the
