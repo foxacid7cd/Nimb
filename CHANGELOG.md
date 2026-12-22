@@ -6,6 +6,11 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Jumps of a screen or more, such as `gg`, `G` or a distant search match, slide
+  the last few rows into place, showing which way the text went.
+
 ### Removed
 
 - The Debug menu. Its switches are in **Settings → Advanced**; dumping the
@@ -13,6 +18,9 @@ Notable changes to Nimb. The format follows
 
 ### Fixed
 
+- Scrolling and cursor animations move evenly: each frame is drawn for the
+  moment it reaches the screen.
+- `<C-b>` scrolls smoothly, as `<C-f>` does.
 - Changing the font no longer jerks: the text, the grid's new size and the
   cursor change together in one frame.
 - The cursor no longer trails behind the text when deleting one character at a

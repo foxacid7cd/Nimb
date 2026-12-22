@@ -84,6 +84,9 @@ public struct State: Sendable {
     public var updatedViewportGridIDs: Set<Grid.ID> = []
     public var gridUpdates: [Grid.ID: Grid.UpdateResult] = [:]
     public var gridScrolls: [Grid.ID: Grid.ScrollUpdate] = [:]
+    /// Rows each window's text moved up by, while it showed the same lines.
+    /// Unlike `gridScrolls`, also when Neovim redrew the window instead.
+    public var viewportScrolls: [Grid.ID: Int] = [:]
     public var destroyedGridIDs: Set<Grid.ID> = []
     public var isGridsHierarchyUpdated: Bool = false
     public var isCursorBlinkingPhaseUpdated: Bool = false
@@ -127,6 +130,7 @@ public struct State: Sendable {
       updatedViewportGridIDs: Set<Grid.ID> = [],
       gridUpdates: [Grid.ID: Grid.UpdateResult] = [:],
       gridScrolls: [Grid.ID: Grid.ScrollUpdate] = [:],
+      viewportScrolls: [Grid.ID: Int] = [:],
       destroyedGridIDs: Set<Grid.ID> = [],
       isGridsHierarchyUpdated: Bool = false,
       isCursorBlinkingPhaseUpdated: Bool = false,
@@ -158,6 +162,7 @@ public struct State: Sendable {
       self.updatedViewportGridIDs = updatedViewportGridIDs
       self.gridUpdates = gridUpdates
       self.gridScrolls = gridScrolls
+      self.viewportScrolls = viewportScrolls
       self.destroyedGridIDs = destroyedGridIDs
       self.isGridsHierarchyUpdated = isGridsHierarchyUpdated
       self.isCursorBlinkingPhaseUpdated = isCursorBlinkingPhaseUpdated
@@ -193,6 +198,7 @@ public struct State: Sendable {
       updatedViewportGridIDs.formUnion(other.updatedViewportGridIDs)
       gridUpdates.formUnion(other.gridUpdates)
       gridScrolls.formUnion(other.gridScrolls)
+      viewportScrolls.merge(other.viewportScrolls, uniquingKeysWith: +)
       isGridsHierarchyUpdated = isGridsHierarchyUpdated || other.isGridsHierarchyUpdated
       isCursorBlinkingPhaseUpdated = isCursorBlinkingPhaseUpdated || other.isCursorBlinkingPhaseUpdated
       isBusyUpdated = isBusyUpdated || other.isBusyUpdated
@@ -215,6 +221,7 @@ public struct State: Sendable {
         updatedLayoutGridIDs.remove(gridID)
         gridUpdates.removeValue(forKey: gridID)
         gridScrolls.removeValue(forKey: gridID)
+        viewportScrolls.removeValue(forKey: gridID)
         destroyedGridIDs.insert(gridID)
       }
     }

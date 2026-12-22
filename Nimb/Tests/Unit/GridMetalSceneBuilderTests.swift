@@ -259,6 +259,31 @@ struct GridMetalSceneBuilderTests {
     ))
   }
 
+  /// Rows to scroll by, rows to animate and rows shown past the edge.
+  @Test(arguments: [(6, 6, 6, false), (-6, -6, 6, false), (8, 5, 5, true), (-300, -5, 5, true)])
+  func `a redraw that scrolls the window slides the old rows out`(scrolled: Int, animated: Int, ghosts: Int, isJump: Bool) throws {
+    let renderer = try #require(GridMetalRenderer.shared)
+    let builder = GridMetalSceneBuilder(renderer: renderer)
+    var session = Session(seed: 0)
+    let lines = { (first: String) in (0 ..< 8).map { Redraw.line(row: $0, $0 == 0 ? first : "same") } }
+    func frame(_ calls: [Value], updates change: (inout State.Updates) -> Void = { _ in }) throws -> GridPreparedMetalFrame {
+      var updates = try #require(try session.harness.apply(Actions.ApplyUIEvents(uiEvents: Redraw.events(calls + [Redraw.flush]))))
+      change(&updates)
+      let (snapshot, bounds) = try session.snapshot(scrolls: true)
+      return try #require(builder.makeFrame(gridID: 1, snapshot: snapshot, updates: updates, bounds: bounds, scale: 2))
+    }
+    _ = try frame([
+      Redraw.call("grid_resize", [1, 10, 8]),
+      Redraw.call("default_colors_set", [0xDDDDDD, 0x202020, 0xFF0000, 0, 0]),
+    ] + lines("old"))
+    _ = try frame([Redraw.line(row: 1, "same")])
+    let jumped = try frame(lines("new")) { $0.viewportScrolls = [1: scrolled] }
+
+    #expect(jumped.isJump == isJump)
+    #expect(jumped.scrolledBy == CGFloat(animated) * session.harness.state.font.cellHeight)
+    #expect(jumped.scene.rowOffsets.count { $0.y == GridMetalRowKind.ghost.rawValue } == ghosts)
+  }
+
   @Test(arguments: 0 ..< 40)
   func `a builder with caches draws what a fresh one does`(seed: UInt64) throws {
     let renderer = try #require(GridMetalRenderer.shared)

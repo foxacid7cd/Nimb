@@ -70,7 +70,7 @@ struct ReducerTests {
 
   @Test func `pending font arrives with the grid resized for it`() throws {
     var harness = ReducerHarness()
-    try harness.frame(Redraw.call("grid_resize", [1, 8, 4]), Redraw.flush)
+    _ = try harness.frame(Redraw.call("grid_resize", [1, 8, 4]), Redraw.flush)
     let font = harness.state.font
     let larger = font.withLineSpace(4)
     let largest = font.withLineSpace(8)
@@ -93,7 +93,7 @@ struct ReducerTests {
 
   @Test func `pending font applies without its resize when told to`() throws {
     var harness = ReducerHarness()
-    try harness.frame(Redraw.call("grid_resize", [1, 8, 4]), Redraw.flush)
+    _ = try harness.frame(Redraw.call("grid_resize", [1, 8, 4]), Redraw.flush)
     let font = harness.state.font.withLineSpace(4)
 
     harness.apply(Actions.SetFontOnResize(value: font, outerGridSize: .init(columnsCount: 8, rowsCount: 3)))

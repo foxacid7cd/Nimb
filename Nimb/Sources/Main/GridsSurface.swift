@@ -23,6 +23,7 @@ final class GridsSurfaceView: NSView {
   let surfaceLayer = GridsSurfaceLayer()
 
   private var backingScale: CGFloat = 0
+  private var screenObserver: (any NSObjectProtocol)? = nil
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
@@ -53,12 +54,33 @@ final class GridsSurfaceView: NSView {
       apply(backingScale: scale)
     }
     surfaceLayer.setActive(window != nil)
+    if let screenObserver {
+      NotificationCenter.default.removeObserver(screenObserver)
+    }
+    screenObserver = window.map { window in
+      NotificationCenter.default.addObserver(
+        forName: NSWindow.didChangeScreenNotification,
+        object: window,
+        queue: .main,
+      ) { [weak self] _ in
+        MainActor.assumeIsolated {
+          self?.updateRefreshPeriod()
+        }
+      }
+    }
+    updateRefreshPeriod()
   }
 
   override func viewDidChangeBackingProperties() {
     super.viewDidChangeBackingProperties()
     if let scale = window?.backingScaleFactor {
       apply(backingScale: scale)
+    }
+  }
+
+  private func updateRefreshPeriod() {
+    if let framesPerSecond = window?.screen?.maximumFramesPerSecond, framesPerSecond > 0 {
+      surfaceLayer.setRefreshPeriod(1 / Double(framesPerSecond))
     }
   }
 
@@ -249,6 +271,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     var hasPendingFrame = false
     var isPresenting = false
     var redrawReceivedAt: CFTimeInterval? = nil
+    var frameClock = GridFrameClock()
     var cursorAnimation = GridCursorAnimation()
     var cursorGridID: Grid.ID? = nil
     var isCursorAnimated = true
@@ -319,6 +342,10 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     fatalError("init(coder:) has not been implemented")
   }
 
+  func setRefreshPeriod(_ period: CFTimeInterval) {
+    state.withLock { $0.frameClock.refreshPeriod = period }
+  }
+
   /// Off, the cursor jumps straight to where it goes.
   func setCursorAnimated(_ isAnimated: Bool) {
     state.withLock { $0.isCursorAnimated = isAnimated }
@@ -385,6 +412,9 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       entry.input = renderInput
       if let metalFrame = renderInput?.metalFrame {
         if let scrolledBy = metalFrame.scrolledBy, let region = metalFrame.scrollRegion {
+          if metalFrame.isJump {
+            entry.scrollSpring = .init()
+          }
           if scrolledBy != 0 {
             entry.scrollSpring.move(
               by: -scrolledBy,
@@ -587,8 +617,8 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   )
     -> (grids: [DrawnGrid], cursor: DrawnCursor?, redrawReceivedAt: CFTimeInterval?)
   {
-    let now = CACurrentMediaTime()
-    return state.withLock { state in
+    state.withLock { state in
+      let now = state.frameClock.nextFrameTime(at: CACurrentMediaTime())
       defer { state.redrawReceivedAt = nil }
       let grids = state.order.compactMap { id -> DrawnGrid? in
         guard

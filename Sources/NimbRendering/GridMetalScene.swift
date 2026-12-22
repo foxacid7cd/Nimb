@@ -16,6 +16,9 @@ public struct GridPreparedMetalFrame: @unchecked Sendable {
   /// How far the text in the region moved up since the previous frame. nil
   /// when it jumped in a way that cannot be animated.
   public var scrolledBy: CGFloat? = nil
+  /// The text jumped a screen or more, and `scrolledBy` is only a short slide
+  /// that shows which way.
+  public var isJump = false
   /// The rows grid_scroll moved since the previous frame, smooth or not.
   public var textScroll: GridMetalTextScroll? = nil
 }

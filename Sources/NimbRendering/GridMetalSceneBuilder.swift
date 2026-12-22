@@ -7,6 +7,22 @@ import NimbCore
 import NimbState
 
 public final class GridMetalSceneBuilder {
+  /// How the text in the scroll region moved since the previous frame.
+  private struct TextMove {
+    static let still = Self(rows: 0)
+
+    /// Rows up. A jump counts as one screen, as if the two were next to each other.
+    var rows: Int
+    var isJump = false
+    /// Neovim drew every row anew, so one that looks the same did not stay put.
+    var isRedrawn = false
+
+    /// Rows to animate.
+    var animatedRows: Int {
+      isJump ? rows.signum() * min(abs(rows), GridMetalSceneBuilder.jumpSlideRows) : rows
+    }
+  }
+
   /// One row's geometry, in the coordinates it was built at. Kept whole so an
   /// unchanged row can be copied out again rather than rebuilt.
   private struct CachedRow {
@@ -27,6 +43,8 @@ public final class GridMetalSceneBuilder {
     var columns: Range<Int>
   }
 
+  private static let jumpSlideRows = 5
+
   private let renderer: GridMetalRenderer
   /// Instance counts from the previous frame, used to size this frame's arrays
   /// up front rather than growing them from empty.
@@ -44,7 +62,7 @@ public final class GridMetalSceneBuilder {
   /// scroll has something to show where they were.
   private var ghostRows: [CachedRow] = []
   private var ghostRegion: Range<CGFloat>? = nil
-  private var frameScroll: (region: Range<CGFloat>?, scrolledBy: CGFloat?) = (nil, nil)
+  private var frameScroll: (region: Range<CGFloat>?, scrolledBy: CGFloat?, isJump: Bool) = (nil, nil, false)
 
   /// Row slots handed out to cached rows, and the ones going spare. A slot is
   /// baked into the row's instances, so it outlives scrolling. Zero and the
@@ -63,6 +81,36 @@ public final class GridMetalSceneBuilder {
     return .init(
       rect: (rectangle * snapshot.font.cellSize).applying(snapshot.upsideDownTransform),
       shift: CGFloat(scroll.rowsCount) * snapshot.font.cellHeight,
+    )
+  }
+
+  /// nil when the text moved in a way that cannot be followed.
+  private static func textMove(gridID: Grid.ID, updates: State.Updates, snapshot: GridDrawSnapshot) -> TextMove? {
+    if let scroll = updates.gridScrolls[gridID] {
+      guard
+        let rectangle = scroll.rectangle,
+        let rows = snapshot.scrollRows,
+        rectangle.rows == rows,
+        rectangle.columns == 0 ..< snapshot.size.columnsCount,
+        abs(scroll.rowsCount) < rows.count
+      else {
+        return nil
+      }
+      return .init(rows: scroll.rowsCount)
+    }
+    // Neovim redraws instead of scrolling from two rows short of a screen.
+    guard
+      let rows = snapshot.scrollRows,
+      rows.count > 3,
+      let scrolled = updates.viewportScrolls[gridID],
+      abs(scrolled) >= rows.count - 2
+    else {
+      return .still
+    }
+    return .init(
+      rows: max(-rows.count, min(rows.count, scrolled)),
+      isJump: abs(scrolled) >= rows.count,
+      isRedrawn: true,
     )
   }
 
@@ -97,6 +145,7 @@ public final class GridMetalSceneBuilder {
         clearColor: snapshot.appearance.defaultBackgroundColor.metalClearColor,
         scrollRegion: frameScroll.region,
         scrolledBy: frameScroll.scrolledBy,
+        isJump: frameScroll.isJump,
         textScroll: Self.textScroll(updates.gridScrolls[gridID], snapshot: snapshot),
       )
     }
@@ -159,7 +208,7 @@ public final class GridMetalSceneBuilder {
       glyphAtlas.usePages(scene.glyphs.pages)
     {
       renderStats.count(.staticScenesReused)
-      frameScroll = (scrollRegion, scrollRegion == nil ? nil : 0)
+      frameScroll = (scrollRegion, scrollRegion == nil ? nil : 0, false)
       appendCursorIfVisible(
         snapshot: snapshot,
         boundingRect: boundingRect,
@@ -171,20 +220,7 @@ public final class GridMetalSceneBuilder {
       return scene
     }
 
-    var scrolledRows: Int? = 0
-    if let scroll = updates.gridScrolls[gridID] {
-      if
-        let rectangle = scroll.rectangle,
-        let rows = snapshot.scrollRows,
-        rectangle.rows == rows,
-        rectangle.columns == 0 ..< snapshot.size.columnsCount,
-        abs(scroll.rowsCount) < rows.count
-      {
-        scrolledRows = scroll.rowsCount
-      } else {
-        scrolledRows = nil
-      }
-    }
+    var textMove = Self.textMove(gridID: gridID, updates: updates, snapshot: snapshot)
     if
       scrollRegion == nil
       || scrollRegion != ghostRegion
@@ -192,9 +228,9 @@ public final class GridMetalSceneBuilder {
       || cachedStaticBounds != bounds
       || updates.isAppearanceUpdated
     {
-      scrolledRows = nil
+      textMove = nil
     }
-    if scrolledRows == nil {
+    if textMove == nil {
       releaseSlots(of: ghostRows)
       ghostRows.removeAll()
     }
@@ -213,6 +249,7 @@ public final class GridMetalSceneBuilder {
     // their slots go back on the free list before this frame hands any out.
     releaseSlots(of: cachedRows.values)
     cachedRows.removeAll(keepingCapacity: true)
+    let leavingRows = textMove.map { rowsLeaving($0, region: scrollRegion, cellHeight: cellHeight) } ?? []
 
     // A row at a time rather than a draw run at a time: the row's id moves with
     // its contents, so an unchanged row stays recognisable after a scroll.
@@ -270,9 +307,10 @@ public final class GridMetalSceneBuilder {
       cachedRows[rowDrawRun.id] = built
     }
 
-    if let scrolledRows, let scrollRegion {
+    if let textMove, let scrollRegion {
       appendGhostRows(
-        scrolledBy: CGFloat(scrolledRows) * cellHeight,
+        leavingRows,
+        scrolledBy: CGFloat(textMove.rows) * cellHeight,
         region: scrollRegion,
         cellHeight: cellHeight,
         glyphAtlas: glyphAtlas,
@@ -280,7 +318,11 @@ public final class GridMetalSceneBuilder {
       )
     }
     ghostRegion = scrollRegion
-    frameScroll = (scrollRegion, scrolledRows.map { CGFloat($0) * cellHeight })
+    frameScroll = (
+      scrollRegion,
+      textMove.map { CGFloat($0.animatedRows) * cellHeight },
+      textMove?.isJump == true,
+    )
 
     let cursorRow = snapshot.drawRuns.cursorDrawRun?.origin.row
     setRowOffset(
@@ -423,10 +465,44 @@ public final class GridMetalSceneBuilder {
     scene.rowOffsets[slot] = .init(offset, kind.rawValue)
   }
 
+  /// Copies of last frame's rows that a redraw moves out of the region, taken
+  /// before the new rows claim the ones that happen to look the same.
+  private func rowsLeaving(_ move: TextMove, region: Range<CGFloat>?, cellHeight: CGFloat) -> [CachedRow] {
+    guard move.isRedrawn, let region else {
+      return []
+    }
+    let tolerance = 0.5
+    let shift = CGFloat(move.rows) * cellHeight
+    let reach = CGFloat(abs(move.animatedRows)) * cellHeight
+    return carriedRows.values.filter { row in
+      let y = row.y + shift
+      return row.y >= region.lowerBound - tolerance
+        && row.y + cellHeight <= region.upperBound + tolerance
+        && (y + cellHeight <= region.lowerBound + tolerance || y >= region.upperBound - tolerance)
+        && y + cellHeight > region.lowerBound - reach
+        && y < region.upperBound + reach
+    }
+    .map { row in
+      var copy = row
+      copy.slot = takeSlot()
+      for index in copy.backgroundQuads.indices {
+        copy.backgroundQuads[index].rowSlot = Float(copy.slot)
+      }
+      for index in copy.decorationQuads.indices {
+        copy.decorationQuads[index].rowSlot = Float(copy.slot)
+      }
+      for index in copy.glyphs.instances.indices {
+        copy.glyphs.instances[index].rowSlot = Float(copy.slot)
+      }
+      return copy
+    }
+  }
+
   /// Moves last frame's ghosts and the region's rows that just left it along
   /// with the text, and keeps those that ended up within a region's height
-  /// past its edge.
+  /// past its edge. `leavingRows` stand in for the latter after a redraw.
   private func appendGhostRows(
+    _ leavingRows: [CachedRow],
     scrolledBy delta: CGFloat,
     region: Range<CGFloat>,
     cellHeight: CGFloat,
@@ -434,9 +510,9 @@ public final class GridMetalSceneBuilder {
     to scene: inout GridMetalScene,
   ) {
     let tolerance = 0.5
-    var candidates = ghostRows
+    var candidates = ghostRows + leavingRows
     ghostRows.removeAll()
-    if delta != 0 {
+    if delta != 0, leavingRows.isEmpty {
       for (id, row) in carriedRows
         where row.y >= region.lowerBound - tolerance && row.y + cellHeight <= region.upperBound + tolerance
       {

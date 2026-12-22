@@ -453,6 +453,15 @@ public extension Actions {
 
         case let .winViewport(batch):
           for params in batch {
+            // Another line count means an edit or another buffer, not a scroll.
+            if
+              params.scrollDelta != 0,
+              let previous = state.viewports[params.grid],
+              previous.windowID == params.windowID,
+              previous.lineCount == params.lineCount
+            {
+              updates.viewportScrolls[params.grid, default: 0] += params.scrollDelta
+            }
             state.viewports[params.grid] = .init(
               windowID: params.windowID,
               topLine: params.topline,

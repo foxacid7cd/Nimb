@@ -128,6 +128,22 @@ struct WindowEventsTests {
     harness.expectClean()
   }
 
+  @Test func `win_viewport reports a scroll only within the same lines`() throws {
+    var harness = ReducerHarness()
+    _ = try harness.frame(
+      Redraw.call("grid_resize", [1, 10, 6]),
+      Redraw.call("win_viewport", [2, Redraw.window(5), 0, 4, 1, 0, 200, 0]),
+      Redraw.flush,
+    )
+
+    let jump = try harness.frame(Redraw.call("win_viewport", [2, Redraw.window(5), 150, 154, 151, 0, 200, 150]), Redraw.flush)
+    #expect(jump.viewportScrolls == [2: 150])
+
+    let otherBuffer = try harness.frame(Redraw.call("win_viewport", [2, Redraw.window(5), 0, 4, 1, 0, 90, -150]), Redraw.flush)
+    #expect(otherBuffer.viewportScrolls.isEmpty)
+    harness.expectClean()
+  }
+
   @Test func `win_viewport and its margins are kept per grid`() throws {
     var harness = try harness()
 
