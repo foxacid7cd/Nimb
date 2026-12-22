@@ -448,7 +448,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   /// How floating windows look, in points.
   private static let floatTint = 0.62
   private static let floatBlurDeviation = 7.0
-  private static let cardCornerRadius = 6.0
+  private static let cardCornerRadius = 9.0
   private static let cardBorderWidth = 1.0
   private static let cardBorderOpacity: Float = 0.16
   private static let cardShadowDeviation = 3.5
