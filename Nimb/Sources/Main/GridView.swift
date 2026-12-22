@@ -289,7 +289,7 @@ public class GridView: NSView, CALayerDelegate, Rendering {
       updateMetalPresentation()
     }
 
-    guard let renderInput = makeRenderInput() else {
+    guard var renderInput = makeRenderInput() else {
       builtBounds = nil
       surface.update(gridID: gridID, renderInput: nil)
       coreGraphicsLayer.update(renderInput: nil)
@@ -299,11 +299,15 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     guard didSwitchRenderingMode || isAffectedByCurrentUpdates else {
       return
     }
+    if didSwitchRenderingMode {
+      // The incoming renderer missed every change since it was last in use.
+      renderInput.updates.isAppearanceUpdated = true
+    }
     renderStats.count(.gridsBuilt)
     // Any split layout change in this frame, this grid's or another's, so
     // grids, separators and status lines reach the screen together. Floats
     // move with every completion keystroke and stay on the queue.
-    let isLayoutChange = builtBounds != bounds || updates.isFontUpdated
+    let isLayoutChange = didSwitchRenderingMode || builtBounds != bounds || updates.isFontUpdated
       || updates.updatedLayoutGridIDs.contains { id in
         if id == Grid.OuterID {
           return true

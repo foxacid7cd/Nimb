@@ -10,7 +10,7 @@ import Synchronization
 
 struct GridRenderInput: Sendable {
   let snapshot: GridDrawSnapshot
-  let updates: State.Updates
+  var updates: State.Updates
   let metalFrame: GridPreparedMetalFrame?
   var redrawReceivedAt: CFTimeInterval? = nil
   /// Order of the snapshot, so a frame built late cannot replace a newer one.

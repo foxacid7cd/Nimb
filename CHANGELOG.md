@@ -43,6 +43,8 @@ Notable changes to Nimb. The format follows
   cursor change together in one frame.
 - The cursor no longer trails behind the text when deleting one character at a
   time in fonts whose width is not a whole number of pixels.
+- Switching the renderer in **Settings → Advanced** redraws the window at once,
+  instead of leaving it empty or out of date until the text changes.
 
 ## [0.5.2] - 2026-12-22
 
