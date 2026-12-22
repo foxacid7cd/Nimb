@@ -6,6 +6,8 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-22
+
 ### Added
 
 - **Settings → Ligatures** turns off a font's ligatures, such as `->` or `!=`
@@ -80,7 +82,8 @@ Neovim 0.13.0.
   waits for closed files as `$EDITOR`.
 - `:NimbSettings`, `:NimbNewWindow` and `:checkhealth nimb-gui`.
 
-[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/foxacid7cd/Nimb/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/foxacid7cd/Nimb/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/foxacid7cd/Nimb/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/foxacid7cd/Nimb/compare/v0.1.1...v0.2.0
