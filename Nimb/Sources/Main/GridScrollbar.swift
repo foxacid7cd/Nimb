@@ -127,10 +127,32 @@ final class GridScrollbar: NSScrollView {
     }
     requestedTopLines = []
     if contentView.bounds.minY != geometry.offset {
-      contentView.scroll(to: .init(x: 0, y: geometry.offset))
-      reflectScrolledClipView(contentView)
-      flashScrollers()
+      asScrollGesture {
+        contentView.scroll(to: .init(x: 0, y: geometry.offset))
+        reflectScrolledClipView(contentView)
+        flashScrollers()
+      }
     }
+  }
+
+  /// AppKit widens and keeps the scroller under the pointer only after a scroll
+  /// gesture, which never reaches this view, and has no public call for one.
+  private func asScrollGesture(_ scroll: () -> Void) {
+    let pairSelector = NSSelectorFromString("scrollerImpPair")
+    let beginSelector = NSSelectorFromString("beginScrollGesture")
+    let endSelector = NSSelectorFromString("endScrollGesture")
+    guard
+      responds(to: pairSelector),
+      let pair = perform(pairSelector)?.takeUnretainedValue() as? NSObject,
+      pair.responds(to: beginSelector),
+      pair.responds(to: endSelector)
+    else {
+      scroll()
+      return
+    }
+    pair.perform(beginSelector)
+    scroll()
+    pair.perform(endSelector)
   }
 
   private func isAnswer(_ topLine: Int) -> Bool {
