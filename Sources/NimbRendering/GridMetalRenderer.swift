@@ -500,22 +500,29 @@ public final class GridMetalRenderer: @unchecked Sendable {
   }
 
   // One direction of a Gaussian blur; `spread` is its deviation along each axis.
-  fragment float4 backdropBlurFragment(
-    float4 position [[position]],
-    texture2d<float> source [[texture(0)]],
-    constant float2 &spread [[buffer(0)]]
-  ) {
+  static float4 blurred(float2 p, texture2d<float> source, float2 spread) {
     float deviation = max(spread.x, spread.y);
+    if (deviation < 0.25) {
+      return source.sample(backdropSampler, p);
+    }
     float2 direction = spread / deviation;
     int reach = int(ceil(deviation * 2.5));
     float4 color = float4(0.0);
     float totalWeight = 0.0;
     for (int i = -reach; i <= reach; i++) {
       float weight = exp(-0.5 * float(i * i) / (deviation * deviation));
-      color += source.sample(backdropSampler, position.xy + direction * float(i)) * weight;
+      color += source.sample(backdropSampler, p + direction * float(i)) * weight;
       totalWeight += weight;
     }
     return color / totalWeight;
+  }
+
+  fragment float4 backdropBlurFragment(
+    float4 position [[position]],
+    texture2d<float> source [[texture(0)]],
+    constant float2 &spread [[buffer(0)]]
+  ) {
+    return blurred(position.xy, source, spread);
   }
 
   struct Glass {
@@ -533,14 +540,15 @@ public final class GridMetalRenderer: @unchecked Sendable {
     return float4(mix(behind, in.color.rgb, in.color.a * glass.tint), 1.0);
   }
 
-  struct Outline {
+  struct Card {
     float4 rect;
-    // Premultiplied, as is what the fragment returns.
     float4 borderColor;
+    float cornerRadius;
     float borderWidth;
     float shadowDeviation;
     float shadowOffset;
     float shadowOpacity;
+    float blurDeviation;
     float opacity;
   };
 
@@ -551,19 +559,28 @@ public final class GridMetalRenderer: @unchecked Sendable {
     return 0.5 + 0.5 * (sign(x) - sign(x) / (b * b));
   }
 
-  // The border inside a window's edge and the shadow outside it.
-  fragment float4 outlineFragment(float4 position [[position]], constant Outline &outline [[buffer(0)]]) {
+  // A window cut to a rounded shape, with a border inside its edge and a shadow
+  // outside. `source` is blurred across already, and gets blurred down here.
+  fragment float4 cardFragment(
+    float4 position [[position]],
+    texture2d<float> source [[texture(0)]],
+    constant Card &card [[buffer(0)]]
+  ) {
     float2 p = position.xy;
-    float2 inside = min(p - outline.rect.xy, outline.rect.zw - p);
-    float depth = min(inside.x, inside.y);
-    if (depth > 0.0) {
-      return depth < outline.borderWidth ? outline.borderColor * outline.opacity : float4(0.0);
+    float2 halfSize = 0.5 * (card.rect.zw - card.rect.xy);
+    float2 q = abs(p - card.rect.xy - halfSize) - halfSize + card.cornerRadius;
+    float distance = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - card.cornerRadius;
+    float coverage = saturate(0.5 - distance);
+    float3 color = float3(0.0);
+    if (coverage > 0.0) {
+      color = blurred(p, source, float2(0.0, card.blurDeviation)).rgb;
+      color = mix(color, card.borderColor.rgb, card.borderColor.a * saturate(distance + card.borderWidth + 0.5));
     }
-    p.y -= outline.shadowOffset;
-    float4 edges = float4(p - outline.rect.xy, p - outline.rect.zw) * (M_SQRT1_2_F / outline.shadowDeviation);
+    p.y -= card.shadowOffset;
+    float4 edges = float4(p - card.rect.xy, p - card.rect.zw) * (M_SQRT1_2_F / card.shadowDeviation);
     float4 integral = gaussianIntegral(edges);
-    float shadow = (integral.x - integral.z) * (integral.y - integral.w);
-    return float4(0.0, 0.0, 0.0, shadow * outline.shadowOpacity * outline.opacity);
+    float shadow = (integral.x - integral.z) * (integral.y - integral.w) * card.shadowOpacity;
+    return float4(color * coverage, mix(shadow, 1.0, coverage)) * card.opacity;
   }
 
   // A copy that lets through what is there.
@@ -595,8 +612,8 @@ public final class GridMetalRenderer: @unchecked Sendable {
   public let glassPipelineState: MTLRenderPipelineState
   /// A floating window that is opening or closing.
   public let fadePipelineState: MTLRenderPipelineState
-  /// The border and shadow of the command line.
-  public let outlinePipelineState: MTLRenderPipelineState
+  /// The command line, with its rounded shape, border and shadow.
+  public let cardPipelineState: MTLRenderPipelineState
   public let glyphSamplerState: MTLSamplerState
 
   private let glyphAtlases = Mutex<[Int: GridMetalGlyphAtlas]>([:])
@@ -632,7 +649,7 @@ public final class GridMetalRenderer: @unchecked Sendable {
       let backdropBlurFragment = library.makeFunction(name: "backdropBlurFragment"),
       let glassFragment = library.makeFunction(name: "glassFragment"),
       let fadeFragment = library.makeFunction(name: "fadeFragment"),
-      let outlineFragment = library.makeFunction(name: "outlineFragment")
+      let cardFragment = library.makeFunction(name: "cardFragment")
     else {
       logger.error("Metal shader entry points missing")
       return nil
@@ -740,10 +757,10 @@ public final class GridMetalRenderer: @unchecked Sendable {
         fragmentFunction: fadeFragment,
         premultiplied: true,
       )
-      outlinePipelineState = try Self.makePipelineState(
+      cardPipelineState = try Self.makePipelineState(
         device: device,
         vertexFunction: screenVertex,
-        fragmentFunction: outlineFragment,
+        fragmentFunction: cardFragment,
         premultiplied: true,
       )
     } catch {

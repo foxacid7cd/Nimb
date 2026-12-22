@@ -363,7 +363,13 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     let isAttached: Bool
     /// How much of it there is, up to 1, while it opens or closes.
     let progress: Double
+    let isClosing: Bool
     let isTranslucent: Bool
+
+    /// The command line, set apart by its shape.
+    var isCard: Bool {
+      grid.id == Grid.CommandLineID && style == .panel
+    }
   }
 
   private struct DrawnFrame {
@@ -392,6 +398,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     let canvas: MTLTexture
     /// The canvas as it was before a layer, or with windows that open or close.
     let snapshot: MTLTexture
+    let opening: MTLTexture
     /// A quarter of the size.
     let blurred: MTLTexture
     let blurring: MTLTexture
@@ -411,6 +418,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       guard
         let canvas = makeTexture(width, height),
         let snapshot = makeTexture(width, height),
+        let opening = makeTexture(width, height),
         let blurred = makeTexture((width + 3) / 4, (height + 3) / 4),
         let blurring = makeTexture((width + 3) / 4, (height + 3) / 4)
       else {
@@ -418,6 +426,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       }
       self.canvas = canvas
       self.snapshot = snapshot
+      self.opening = opening
       self.blurred = blurred
       self.blurring = blurring
     }
@@ -439,11 +448,13 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
   /// How floating windows look, in points.
   private static let floatTint = 0.62
   private static let floatBlurDeviation = 7.0
-  private static let commandLineBorderWidth = 1.0
-  private static let commandLineBorderOpacity: Float = 0.16
-  private static let commandLineShadowDeviation = 3.5
-  private static let commandLineShadowOffset = 1.5
-  private static let commandLineShadowOpacity: Float = 0.2
+  private static let cardCornerRadius = 6.0
+  private static let cardBorderWidth = 1.0
+  private static let cardBorderOpacity: Float = 0.16
+  private static let cardShadowDeviation = 3.5
+  private static let cardShadowOffset = 1.5
+  private static let cardShadowOpacity: Float = 0.2
+  private static let cardOpeningDeviation = 4.0
 
   /// Called once a grid's first frame has finished rendering.
   nonisolated(unsafe) var onFirstFrameReady: (@MainActor @Sendable (Grid.ID) -> Void)? = nil
@@ -495,7 +506,8 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     let effects = state.floatEffects
     let windows = grids.filter { state.floats[$0.id] == .window }
     let progress = updateFloats(windows, state: &state, at: now)
-    let floats = grids.filter { state.floats[$0.id] != nil } + state.closingFloats
+    let openFloats = grids.filter { state.floats[$0.id] != nil }
+    let floats = openFloats + state.closingFloats
     let layers = GridFloatLayers(
       frames: floats.map { ($0.frame, state.floats[$0.id] == .messages) },
       surfaceSize: surfaceSize,
@@ -513,6 +525,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
             style: item.style,
             isAttached: item.host != nil,
             progress: progress(floats[item.host ?? item.index].id),
+            isClosing: item.index >= openFloats.count,
             isTranslucent: effects.isTranslucent,
           )
         }
@@ -1289,7 +1302,9 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
         commandBuffer: commandBuffer,
       )
     }
-    for (progress, floats) in Dictionary(grouping: layer, by: \.progress).sorted(by: { $0.key > $1.key }) {
+    let groups = Dictionary(grouping: layer.filter { !$0.isCard }, by: \.progress).sorted { $0.key > $1.key }
+    let cards = layer.filter(\.isCard).map { (key: $0.progress, value: [$0]) }
+    for (progress, floats) in groups + cards {
       encode(
         floats,
         progress: progress,
@@ -1300,57 +1315,73 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
         commandBuffer: commandBuffer,
       )
     }
-    for float in layer where float.grid.id == Grid.CommandLineID && float.style == .panel {
-      encodeOutline(of: float, canvas: textures.canvas, scale: scale, renderer: renderer, commandBuffer: commandBuffer)
-    }
   }
 
-  private func encodeOutline(
-    of float: DrawnFloat,
-    canvas: MTLTexture,
+  /// Puts the command line, drawn in `textures.snapshot`, onto the canvas.
+  private func encodeCard(
+    _ float: DrawnFloat,
+    textures: FloatTextures,
     scale: CGFloat,
     renderer: GridMetalRenderer,
     commandBuffer: MTLCommandBuffer,
   ) {
-    let textureSize = (width: canvas.width, height: canvas.height)
-    let reach = Self.commandLineShadowDeviation * 3 + Self.commandLineShadowOffset
-    let descriptor = MTLRenderPassDescriptor()
-    descriptor.colorAttachments[0].texture = canvas
-    descriptor.colorAttachments[0].loadAction = .load
-    descriptor.colorAttachments[0].storeAction = .store
+    let textureSize = (width: textures.canvas.width, height: textures.canvas.height)
+    let reach = Self.cardShadowDeviation * 3 + Self.cardShadowOffset
     guard
       let edges = scissorRect(float.grid.frame, scale: scale, textureSize: textureSize),
-      let area = scissorRect(float.grid.frame.insetBy(dx: -reach, dy: -reach), scale: scale, textureSize: textureSize),
-      let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor)
+      let area = scissorRect(float.grid.frame.insetBy(dx: -reach, dy: -reach), scale: scale, textureSize: textureSize)
     else {
+      return
+    }
+    let blurDeviation = float.isClosing ? 0 : Self.cardOpeningDeviation * scale * (1 - float.progress)
+    if blurDeviation > 0 {
+      encodeScreenPass(
+        renderer.backdropBlurPipelineState,
+        from: textures.snapshot,
+        to: textures.opening,
+        area: CGRect(x: edges.x, y: edges.y, width: edges.width, height: edges.height)
+          .insetBy(dx: 0, dy: -(blurDeviation * 2.5).rounded(.up) - 1),
+        spread: .init(Float(blurDeviation), 0),
+        commandBuffer: commandBuffer,
+      )
+    }
+
+    let descriptor = MTLRenderPassDescriptor()
+    descriptor.colorAttachments[0].texture = textures.canvas
+    descriptor.colorAttachments[0].loadAction = .load
+    descriptor.colorAttachments[0].storeAction = .store
+    guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
       return
     }
     let background = float.grid.metalFrame.clearColor
     let isDark = background.red * 0.2126 + background.green * 0.7152 + background.blue * 0.0722 < 0.5
-    let shade: Float = isDark ? Self.commandLineBorderOpacity : 0
-    var outline = GridMetalOutline(
+    let shade: Float = isDark ? 1 : 0
+    var card = GridMetalCard(
       rect: .init(
         Float(edges.x),
         Float(edges.y),
         Float(edges.x + edges.width),
         Float(edges.y + edges.height),
       ),
-      borderColor: .init(shade, shade, shade, Self.commandLineBorderOpacity),
-      borderWidth: Float(Self.commandLineBorderWidth * scale),
-      shadowDeviation: Float(Self.commandLineShadowDeviation * scale),
-      shadowOffset: Float(Self.commandLineShadowOffset * scale),
-      shadowOpacity: Self.commandLineShadowOpacity,
+      borderColor: .init(shade, shade, shade, Self.cardBorderOpacity),
+      cornerRadius: Float(Self.cardCornerRadius * scale),
+      borderWidth: Float(Self.cardBorderWidth * scale),
+      shadowDeviation: Float(Self.cardShadowDeviation * scale),
+      shadowOffset: Float(Self.cardShadowOffset * scale),
+      shadowOpacity: Self.cardShadowOpacity,
+      blurDeviation: Float(blurDeviation),
       opacity: Float(float.progress),
     )
-    encoder.setRenderPipelineState(renderer.outlinePipelineState)
+    encoder.setRenderPipelineState(renderer.cardPipelineState)
     encoder.setScissorRect(area)
-    encoder.setFragmentBytes(&outline, length: MemoryLayout<GridMetalOutline>.stride, index: 0)
+    encoder.setFragmentTexture(blurDeviation > 0 ? textures.opening : textures.snapshot, index: 0)
+    encoder.setFragmentBytes(&card, length: MemoryLayout<GridMetalCard>.stride, index: 0)
     encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     encoder.endEncoding()
   }
 
   /// Draws the windows of a layer that are equally far open. Ones not all the
-  /// way there are drawn aside, then faded onto the canvas.
+  /// way there are drawn aside, then faded onto the canvas, as is a card always.
   private func encode(
     _ layer: [DrawnFloat],
     progress: Double,
@@ -1361,8 +1392,8 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     commandBuffer: MTLCommandBuffer,
   ) {
     let textureSize = (width: textures.canvas.width, height: textures.canvas.height)
-    let isOpening = progress < 1
-    if isOpening || layer.contains(where: { $0.style == .sheet }), let encoder = commandBuffer.makeBlitCommandEncoder() {
+    let isAside = progress < 1 || layer.contains(where: \.isCard)
+    if isAside || layer.contains(where: { $0.style == .sheet }), let encoder = commandBuffer.makeBlitCommandEncoder() {
       encoder.copy(from: textures.canvas, to: textures.snapshot)
       encoder.endEncoding()
     }
@@ -1373,7 +1404,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
         return (float.grid, nil)
 
       case .sheet:
-        return (float.grid, .init(uniforms: uniforms, backdrop: isOpening ? textures.canvas : textures.snapshot))
+        return (float.grid, .init(uniforms: uniforms, backdrop: isAside ? textures.canvas : textures.snapshot))
 
       case .panel:
         uniforms.tint = float.isTranslucent ? Float(Self.floatTint) : 1
@@ -1391,7 +1422,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     )
 
     let renderPassDescriptor = MTLRenderPassDescriptor()
-    renderPassDescriptor.colorAttachments[0].texture = isOpening ? textures.snapshot : textures.canvas
+    renderPassDescriptor.colorAttachments[0].texture = isAside ? textures.snapshot : textures.canvas
     renderPassDescriptor.colorAttachments[0].loadAction = .load
     renderPassDescriptor.colorAttachments[0].storeAction = .store
     guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: renderPassDescriptor) else {
@@ -1410,10 +1441,14 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     }
     encoder.endEncoding()
 
-    guard isOpening else {
+    guard isAside else {
       return
     }
-    for float in layer where !float.isAttached {
+    for float in layer where !float.isAttached || float.isCard {
+      if float.isCard {
+        encodeCard(float, textures: textures, scale: scale, renderer: renderer, commandBuffer: commandBuffer)
+        continue
+      }
       guard let scissor = scissorRect(float.grid.frame, scale: scale, textureSize: textureSize) else {
         continue
       }

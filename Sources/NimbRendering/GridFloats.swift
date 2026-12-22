@@ -80,6 +80,8 @@ public struct GridFloatAnimation: Sendable {
   }
 
   private static let duration: CFTimeInterval = 0.08
+  /// Long enough for its blur to be seen.
+  private static let commandLineOpeningDuration: CFTimeInterval = 0.15
   /// A window opening this soon where another closed replaces it, as a
   /// completion menu does on every key, and shows at once.
   private static let replacementLimit: CFTimeInterval = 0.25
@@ -91,8 +93,12 @@ public struct GridFloatAnimation: Sendable {
   public init() { }
 
   /// The first frame already counts as one refresh in.
-  private static func remaining(since start: CFTimeInterval, at now: CFTimeInterval) -> Double {
+  private static func remaining(since start: CFTimeInterval, at now: CFTimeInterval, of duration: CFTimeInterval = duration) -> Double {
     max(0, 1 - (max(0, now - start) + 1.0 / 120) / duration)
+  }
+
+  private static func openingDuration(of id: Grid.ID) -> CFTimeInterval {
+    id == Grid.CommandLineID ? commandLineOpeningDuration : duration
   }
 
   /// `visible` are the floating windows this frame draws.
@@ -111,7 +117,7 @@ public struct GridFloatAnimation: Sendable {
         openedAt[id] = now
       }
     }
-    openedAt = openedAt.filter { isAnimated && now - $0.value < Self.duration }
+    openedAt = openedAt.filter { isAnimated && now - $0.value < Self.openingDuration(of: $0.key) }
     frames = visible
   }
 
@@ -120,7 +126,7 @@ public struct GridFloatAnimation: Sendable {
     guard let openedAt = openedAt[id] else {
       return 1
     }
-    let remaining = Self.remaining(since: openedAt, at: now)
+    let remaining = Self.remaining(since: openedAt, at: now, of: Self.openingDuration(of: id))
     return 1 - remaining * remaining * remaining
   }
 
