@@ -36,7 +36,7 @@ struct GridCursorRenderingTests {
     #expect(red[0][0] == 0 && red[15][15] == 0)
   }
 
-  @Test func `glide keeps an even width and fades toward the tail`() throws {
+  @Test func `glide narrows and fades toward the tail`() throws {
     let red = try render([.init(12, 12), .init(16, 12), .init(16, 4), .init(12, 4)], tail: .init(0, 8), effectRadius: 2)
     #expect(red[8][13] == 255 && red[8][15] == 255)
     #expect(red[5][9] > 200 && red[11][9] == red[5][9])
@@ -44,15 +44,15 @@ struct GridCursorRenderingTests {
     #expect(red[8][4] > 60 && red[8][4] < 200)
     #expect(red[8][1] < red[8][4])
     #expect(red[3][9] == 0 && red[12][9] == 0)
+    #expect(red[4][2] == 0 && red[11][2] == 0)
     #expect(red[4][13] == 255)
   }
 
   @Test func `the trail has a rounded end`() throws {
     let red = try render([.init(12, 12), .init(16, 12), .init(16, 4), .init(12, 4)], tail: .init(8, 8), effectRadius: 2)
-    #expect(red[4][4] == 0)
-    #expect(red[5][8] > 70)
-    #expect(red[5][4] > 0 && red[5][4] < red[5][8])
-    #expect(red[7][4] > red[5][4])
+    #expect(red[8][5] == 0 && red[5][6] == 0)
+    #expect(red[6][6] > 0 && red[6][6] < red[7][6])
+    #expect(red[9][6] == red[6][6] && red[8][6] == red[7][6])
   }
 
   @Test func `the trail spans the cursor across its direction of travel`() {
@@ -137,11 +137,11 @@ struct GridCursorRenderingTests {
   }
 
   @Test(arguments: [CursorShader.glide, .warp, .blaze, .rainbow])
-  func `a diagonal trail joins the vertical cursor along its screen edge`(shader: CursorShader) throws {
+  func `a diagonal trail joins the whole side of a vertical cursor`(shader: CursorShader) throws {
     let corners: [SIMD2<Float>] = [.init(16, 4), .init(18, 4), .init(18, 18), .init(16, 18)]
     let pixels = try renderPixels(corners, tail: .init(3, 19), effectRadius: 1, shader: shader)
     #expect(pixels[6][15].alpha > 0 && pixels[14][15].alpha > 0)
-    #expect(pixels[18][16].alpha == 0)
+    #expect(pixels[6][18].alpha == 0 && pixels[14][18].alpha == 0)
   }
 
   @Test func `the comet shader glows around its head`() throws {
@@ -233,7 +233,7 @@ struct GridCursorRenderingTests {
   @Test func `the blaze shader has a brighter core than its edge`() throws {
     let blaze = try renderPixels(tail: .init(0, 8), effectRadius: 2, shader: .blaze)
     #expect(blaze[8][9].red > 200)
-    #expect(blaze[4][9].red > 100 && blaze[4][9].red < blaze[8][9].red)
+    #expect(blaze[4][10].red > 70 && blaze[4][10].red < blaze[8][10].red)
   }
 
   @Test func `the rainbow shader cycles colours along the trail`() throws {

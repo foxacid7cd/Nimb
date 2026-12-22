@@ -82,6 +82,21 @@ struct GridCursorAnimationTests {
     #expect(shortLag / 8 < longLag / 80)
   }
 
+  @Test func `the trail of a diagonal move straightens as it lands`() {
+    var animation = GridCursorAnimation()
+    animation.move(to: Self.start, at: 0, isAnimated: true)
+    animation.move(to: Self.start.offsetBy(dx: 40, dy: 32), at: 1, isAnimated: true)
+    func slope(at time: Double) -> Double {
+      let corners = animation.corners(at: time)
+      let offset = corners.reduce(.zero, +) / 4 - animation.tail
+      return offset.y / offset.x
+    }
+    let flying = slope(at: 1.05)
+    let landing = slope(at: 1.15)
+    #expect(flying < 0.8)
+    #expect(landing > 0 && landing < flying)
+  }
+
   @Test func `a cursor carried by scrolled text does not animate`() {
     var animation = GridCursorAnimation()
     animation.move(to: Self.start, at: 0, isAnimated: true)

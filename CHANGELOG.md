@@ -13,6 +13,11 @@ Notable changes to Nimb. The format follows
 - Ligatures now cross highlight boundaries: adjacent text in one font is shaped
   together even when its colours differ.
 
+### Changed
+
+- The cursor's trail tapers from the cursor to a rounded tip and straightens as
+  it lands, instead of ending as a slanted block.
+
 ## [0.4.0] - 2026-12-21
 
 ### Added

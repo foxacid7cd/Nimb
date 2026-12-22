@@ -189,7 +189,9 @@ public final class GridMetalRenderer: @unchecked Sendable {
   struct CursorOut {
     float4 position [[position]];
     float3 trailJoin [[flat]];
-    float trailHalfWidth [[flat]];
+    float2 leftNormal [[flat]];
+    float2 rightNormal [[flat]];
+    float tailRadius [[flat]];
     float trailVisibility [[flat]];
   };
 
@@ -259,6 +261,55 @@ public final class GridMetalRenderer: @unchecked Sendable {
     return float3(rearNormal, rearDepth);
   }
 
+  // The normal of the line that touches the tail's circle and the cursor on one side of the trail.
+  static float2 cursorTangentNormal(constant CursorShape &shape, float radius, float side) {
+    float2 best = float2(0.0);
+    float smallestOverhang = INFINITY;
+    for (uint i = 0; i < 4; i++) {
+      float2 corner = shape.corners[i] - shape.tail;
+      float cornerDistance = length(corner);
+      if (cornerDistance <= radius) {
+        continue;
+      }
+      float2 direction = corner / cornerDistance;
+      float cosine = radius / cornerDistance;
+      float2 normal = direction * cosine
+        + side * float2(-direction.y, direction.x) * sqrt(1.0 - cosine * cosine);
+      float overhang = 0.0;
+      for (uint j = 0; j < 4; j++) {
+        overhang = max(overhang, dot(shape.corners[j] - shape.corners[i], normal));
+      }
+      if (overhang < smallestOverhang) {
+        smallestOverhang = overhang;
+        best = normal;
+      }
+    }
+    return best;
+  }
+
+  // Distance to the convex hull of the cursor and the tail's circle.
+  static float cursorTrailDistance(float2 p, CursorOut in, constant CursorShape &shape) {
+    float2 offset = p - shape.tail;
+    float distance = max(dot(offset, in.leftNormal), dot(offset, in.rightNormal)) - in.tailRadius;
+    float2x2 leftCap = float2x2(in.leftNormal, offset);
+    float2x2 rightCap = float2x2(offset, in.rightNormal);
+    if (determinant(leftCap) >= 0.0 && determinant(rightCap) >= 0.0) {
+      distance = max(distance, length(offset) - in.tailRadius);
+    }
+    for (uint i = 0; i < 4; i++) {
+      float2 a = shape.corners[i];
+      float2 edge = shape.corners[(i + 1) % 4] - a;
+      float edgeLength = length(edge);
+      if (edgeLength > 0.001) {
+        float2 normal = float2(edge.y, -edge.x) / edgeLength;
+        if (dot(shape.tail - a, normal) + in.tailRadius <= 0.0) {
+          distance = max(distance, dot(p - a, normal));
+        }
+      }
+    }
+    return distance;
+  }
+
   vertex CursorOut cursorVertex(
     uint vertexID [[vertex_id]],
     constant CursorShape &shape [[buffer(0)]]
@@ -276,6 +327,7 @@ public final class GridMetalRenderer: @unchecked Sendable {
       maximum = max(maximum, corner);
     }
     float trailHalfWidth = shape.trailHalfWidth;
+    float tailRadius = min(shape.effectRadius, trailHalfWidth);
     float trailVisibility = 0.0;
     float3 trailJoin = float3(0.0);
     bool comet = shape.shader == CursorShader::comet;
@@ -288,22 +340,21 @@ public final class GridMetalRenderer: @unchecked Sendable {
         : max(1.0, trailHalfWidth * 0.75);
       float motion = saturate((visibleLength - minimumLength) / fadeLength);
       trailVisibility = motion * motion * motion * (motion * (motion * 6.0 - 15.0) + 10.0);
-      float exposedHalfWidth = comet ? min(trailHalfWidth, visibleLength) : trailHalfWidth;
-      float tipHalfWidth = min(shape.effectRadius, exposedHalfWidth);
-      trailHalfWidth = mix(tipHalfWidth, exposedHalfWidth, trailVisibility);
       trailJoin = float3(rearFace.xy, visibleLength * dot(direction, rearFace.xy));
     }
     if (trailVisibility > 0.0) {
       float2 tail = inverseBasis * (shape.tail - origin);
-      minimum = min(minimum, tail - trailHalfWidth);
-      maximum = max(maximum, tail + float2(axisLength, 0.0) + trailHalfWidth);
+      minimum = min(minimum, tail - tailRadius);
+      maximum = max(maximum, tail + tailRadius);
     }
     float glow = comet && trailVisibility > 0.0 ? shape.effectRadius * cometGlowReach : 0.0;
     float padding = 1.0 + glow;
     float2 point = origin + basis * mix(minimum - padding, maximum + padding, quadCorners[vertexID]);
     CursorOut out;
     out.trailJoin = trailJoin;
-    out.trailHalfWidth = trailHalfWidth;
+    out.leftNormal = cursorTangentNormal(shape, tailRadius, 1.0);
+    out.rightNormal = cursorTangentNormal(shape, tailRadius, -1.0);
+    out.tailRadius = tailRadius;
     out.trailVisibility = trailVisibility;
     out.position = float4(
       point.x / shape.textureSize.x * 2.0 - 1.0,
@@ -328,10 +379,9 @@ public final class GridMetalRenderer: @unchecked Sendable {
     float along = saturate(dot(offset, axis) / lengthSquared);
     float radius = shape.effectRadius;
     float distance = length(offset - axis * along);
-    float trailDistance = distance - in.trailHalfWidth;
+    float trailDistance = cursorTrailDistance(p, in, shape);
     float body = saturate(0.5 - trailDistance);
     float joinDistance = dot(offset, in.trailJoin.xy) - in.trailJoin.z;
-    float join = 1.0 - smoothstep(-0.5, max(0.5, radius * 0.5), joinDistance);
     float trailAlpha = body * (0.35 + 0.65 * smoothstep(0.0, 0.75, along));
     float3 trailColor = shape.color.rgb;
     float headGlow = 0.0;
@@ -367,12 +417,8 @@ public final class GridMetalRenderer: @unchecked Sendable {
     }
 
     float opacity = in.trailVisibility * shape.color.a * cursorTrailOpacity;
-    trailAlpha = (trailAlpha * join + trailGlow) * opacity;
-    if (shape.shader == CursorShader::glide) {
-      float alpha = max(cursorAlpha, trailAlpha);
-      return float4(shape.color.rgb * alpha, alpha);
-    }
-    float visibleTrailAlpha = trailAlpha * (1.0 - cursorAlpha);
+    trailAlpha = (trailAlpha + trailGlow) * opacity;
+    float visibleTrailAlpha = max(trailAlpha - cursorAlpha, 0.0);
     float visibleHeadGlow = max(headGlow * opacity - trailAlpha, 0.0) * (1.0 - cursorAlpha);
     return float4(
       shape.color.rgb * (cursorAlpha + visibleHeadGlow) + trailColor * visibleTrailAlpha,

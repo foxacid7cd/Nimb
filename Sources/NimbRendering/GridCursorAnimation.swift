@@ -76,10 +76,17 @@ public struct GridCursorAnimation: Sendable {
   /// The time between recent moves, smoothed so one late move doesn't break a stream.
   private var moveInterval = 1.0
 
-  /// Where the trail ends, as of the last `corners(at:)`. At the cursor's
-  /// centre while it is at rest.
+  /// Where the trail ends, as of the last `corners(at:)`. Offsets within the
+  /// cursor's own size shrink sooner, so the trail of a diagonal move lands straight.
   public var tail: SIMD2<Double> {
-    tailSpring.position
+    guard let target, corners.count == 4 else {
+      return tailSpring.position
+    }
+    let center = corners.map(\.position).reduce(.zero, +) / 4
+    let offset = tailSpring.position - center
+    let distance = SIMD2(abs(offset.x), abs(offset.y))
+    let halfSize = SIMD2(max(target.width / 2, 0.5), max(target.height / 2, 0.5))
+    return center + offset * distance / (distance + halfSize)
   }
 
   public var isAtRest: Bool {
