@@ -102,17 +102,24 @@ public extension API {
     ] as [any APIFunction])
   }
 
-  /// Whether Nimb may draw the command line, which a plugin may do instead.
+  /// Whether Nimb may draw the command line and messages, which a plugin may do
+  /// instead.
   func allowsExternalCommandLine() async throws -> Bool {
     try await nimb(method: "allows_external_cmdline") == .boolean(true)
   }
 
-  /// Hands the command line and its completions to Nimb, or back to Neovim.
+  /// Hands the command line, its completions and messages to Nimb, or back to
+  /// Neovim. Messages need the command line, so they come last and go first.
   func setCommandLineExternal(_ isExternal: Bool) {
-    fastCallsTransaction(with: [
-      APIFunctions.NvimUISetOption(name: UIOption.extCmdline.rawValue, value: .boolean(isExternal)),
-      APIFunctions.NvimUISetOption(name: UIOption.extWildmenu.rawValue, value: .boolean(isExternal)),
-    ] as [any APIFunction])
+    let options = [UIOption.extCmdline, .extWildmenu, .extMessages]
+    fastCallsTransaction(with: (isExternal ? options : options.reversed()).map { option in
+      APIFunctions.NvimUISetOption(name: option.rawValue, value: .boolean(isExternal))
+    } as [any APIFunction])
+  }
+
+  /// Opens the messages `:messages` or `g<` listed in a window of Neovim's own.
+  func showMessageHistory(_ history: UIEvent.MsgHistoryShow) {
+    nimbFast(method: "show_messages", parameters: [.array(history.entries), .boolean(history.prevCmd)])
   }
 
   /// nil once Neovim draws the command line again.

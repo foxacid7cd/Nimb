@@ -299,14 +299,109 @@ function M.set_langmap(value)
   vim.g.nimb_langmap = value
 end
 
----Whether Nimb may draw the command line. noice.nvim draws its own, and gives
----up under a UI that does.
+---Whether Nimb may draw the command line and messages. noice.nvim draws its
+---own, and gives up under a UI that does. So does ui2, once a config enables it.
 function M.allows_external_cmdline()
   local lazy = package.loaded["lazy.core.config"]
   local has_noice = package.loaded.noice ~= nil
     or (lazy and lazy.plugins and lazy.plugins["noice.nvim"] ~= nil)
     or #vim.api.nvim_get_runtime_file("lua/noice/init.lua", false) > 0
-  return r.success(not has_noice)
+  local ui2 = package.loaded["vim._core.ui2"]
+  local has_ui2 = ui2 ~= nil and vim.tbl_get(ui2, "msg") ~= nil and vim.tbl_get(ui2, "cfg", "enable") == true
+  return r.success(not has_noice and not has_ui2)
+end
+
+local messages_namespace = vim.api.nvim_create_namespace("nimb-messages")
+
+---The lines of messages, and what to highlight in them.
+---@param entries [string, [integer, string, integer][], boolean][]
+local function message_lines(entries)
+  local lines, highlights = {}, {}
+  local ends_line = true
+  for _, entry in ipairs(entries) do
+    local _, chunks, appends = unpack(entry)
+    if not appends or #lines == 0 then
+      if not ends_line or #lines == 0 then
+        table.insert(lines, "")
+      end
+      ends_line = false
+    end
+    for _, chunk in ipairs(chunks) do
+      local _, text, highlight = unpack(chunk)
+      local start = { #lines - 1, #lines[#lines] }
+      for index, line in ipairs(vim.split((text:gsub("\r\n", "\n")), "\n", { plain = true })) do
+        if index > 1 then
+          table.insert(lines, "")
+        end
+        lines[#lines] = lines[#lines] .. line
+      end
+      if text ~= "" then
+        ends_line = vim.endswith(text, "\n")
+      end
+      if highlight and highlight > 0 then
+        table.insert(highlights, { start = start, finish = { #lines - 1, #lines[#lines] }, group = highlight })
+      end
+    end
+  end
+  if ends_line and #lines > 1 then
+    table.remove(lines)
+  end
+  return lines, highlights
+end
+
+---Lists messages in a window below the others, where they can be searched and
+---copied from.
+---@param entries [string, [integer, string, integer][], boolean][] as msg_history_show has them
+---@param is_last_command boolean shown from the start, unlike the history
+function M.show_messages(entries, is_last_command)
+  if #entries == 0 or vim.fn.getcmdwintype() ~= "" then
+    return
+  end
+  local lines, highlights = message_lines(entries)
+
+  local buffer = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(buffer, 0, -1, false, lines)
+  for _, highlight in ipairs(highlights) do
+    vim.api.nvim_buf_set_extmark(buffer, messages_namespace, highlight.start[1], highlight.start[2], {
+      end_row = highlight.finish[1],
+      end_col = highlight.finish[2],
+      hl_group = highlight.group,
+      strict = false,
+    })
+  end
+  vim.b[buffer].nimb_messages = true
+  vim.bo[buffer].bufhidden = "wipe"
+  vim.bo[buffer].modifiable = false
+  vim.keymap.set("n", "q", "<Cmd>close<CR>", { buffer = buffer, nowait = true, desc = "Close messages" })
+
+  local window = vim.iter(vim.api.nvim_tabpage_list_wins(0)):find(function(candidate)
+    return vim.b[vim.api.nvim_win_get_buf(candidate)].nimb_messages
+  end)
+  vim.cmd.stopinsert()
+  if window then
+    vim.api.nvim_win_set_buf(window, buffer)
+    vim.api.nvim_set_current_win(window)
+  else
+    window = vim.api.nvim_open_win(buffer, true, { split = "below", win = -1 })
+  end
+  for option, value in pairs({
+    cursorline = false,
+    foldcolumn = "0",
+    list = false,
+    number = false,
+    relativenumber = false,
+    signcolumn = "no",
+    spell = false,
+    winfixheight = true,
+    wrap = true,
+  }) do
+    vim.wo[window][0][option] = value
+  end
+  local height = vim.api.nvim_win_text_height(window, { max_height = vim.o.lines }).all
+  vim.api.nvim_win_set_height(window, math.max(1, math.min(height, math.floor(vim.o.lines / 2))))
+  vim.api.nvim_win_set_cursor(window, { is_last_command and 1 or #lines, 0 })
+  -- Last, for a FileType autocommand to have the final say.
+  vim.bo[buffer].filetype = "pager"
 end
 
 ---Where completion plugins look for a command line outside the last row.

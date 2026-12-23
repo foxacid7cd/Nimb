@@ -64,6 +64,14 @@ describe("command line", function()
     package.loaded.noice = nil
   end)
 
+  it("is left to ui2 once that is enabled", function()
+    package.loaded["vim._core.ui2"] = { cfg = { enable = true } }
+    eq({ success = true }, M.allows_external_cmdline())
+    package.loaded["vim._core.ui2"] = { cfg = { enable = true }, msg = {} }
+    eq(nil, M.allows_external_cmdline())
+    package.loaded["vim._core.ui2"] = nil
+  end)
+
   it("tells completion plugins where it is", function()
     M.set_cmdline_position(7, 12)
     eq({ 7, 12 }, vim.g.ui_cmdline_pos)

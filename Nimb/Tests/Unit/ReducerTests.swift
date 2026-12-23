@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 import NimbCore
+import NimbNeovim
 import NimbState
 import Testing
 
@@ -48,12 +49,15 @@ struct ReducerTests {
       isVimEnteredUpdated: true,
       isBellRung: true,
       isVisualBellRung: true,
+      isStatusUpdated: true,
+      messageHistory: .init(entries: [], prevCmd: true),
     )
     #expect(unsetFlags(of: all).isEmpty && unsetFlags(of: all.tabline).isEmpty)
 
     var merged = State.Updates()
     merged.formUnion(all)
     #expect(unsetFlags(of: merged).isEmpty && unsetFlags(of: merged.tabline).isEmpty)
+    #expect(merged.messageHistory == all.messageHistory)
   }
 
   @Test func `redraw batch without flush waits for the one with it`() throws {

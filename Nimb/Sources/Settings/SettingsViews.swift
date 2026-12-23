@@ -132,7 +132,7 @@ struct SettingsAppearanceView: View {
         }
         Toggle(isOn: $model.isCommandLineFloating) {
           Text("Floating command line")
-          Text("Near the top of the window instead of in the last row, unless noice.nvim draws it.")
+          Text("Shows it near the top of the window and messages in a corner, instead of in the last row. Plugins such as noice.nvim keep drawing their own.")
         }
       }
     }

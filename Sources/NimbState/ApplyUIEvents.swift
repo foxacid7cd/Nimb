@@ -32,24 +32,7 @@ public extension Actions {
       }
 
       func cursorUpdated(oldCursor: Cursor? = nil) {
-        if let oldCursor {
-          apply(update: .clearCursor, toGridWithID: oldCursor.gridID)
-        }
-        if
-          let cursor = state.cursor,
-          let style = state.currentCursorStyle
-        {
-          apply(
-            update: .cursor(style: style, position: cursor.position),
-            toGridWithID: cursor.gridID,
-          )
-        }
-        updates.isCursorUpdated = true
-        // A moved cursor shows at once, in the same frame as the move.
-        if !state.cursorBlinkingPhase {
-          state.cursorBlinkingPhase = true
-          updates.isCursorBlinkingPhaseUpdated = true
-        }
+        state.cursorUpdated(from: oldCursor, updates: &updates)
       }
 
       func updatedLayout(forGridWithID gridID: Grid.ID) {
@@ -61,165 +44,36 @@ public extension Actions {
       }
 
       func mergeGridUpdate(_ gridUpdate: Grid.UpdateResult, forGridWithID gridID: Grid.ID) {
-        if let existingUpdate = updates.gridUpdates[gridID] {
-          var mergedUpdate = existingUpdate
-          mergedUpdate.formUnion(gridUpdate)
-          updates.gridUpdates[gridID] = mergedUpdate
-        } else {
-          updates.gridUpdates[gridID] = gridUpdate
-        }
+        updates.merge(gridUpdate, forGridWithID: gridID)
       }
 
       func apply(update: Grid.Update, toGridWithID gridID: Grid.ID) {
-        let font = state.font
-        let appearance = state.appearance
-        if state.grids[gridID] == nil {
-          // Read inline rather than hoisted: a local would keep a second
-          // reference to the cells alive and make the mutation below copy.
-          var grid = Grid(
-            id: gridID,
-            size: state.outerGrid!.size,
-            font: font,
-            appearance: appearance,
-          )
-          grid.isHidden = true
-          state.grids[gridID] = grid
-        }
-
-        // Mutated in place through the dictionary's _modify accessor, so the
-        // first write inside `apply` does not copy the whole cell buffer.
-        let result = state.grids[gridID]!.apply(
-          update: update,
-          font: font,
-          appearance: appearance,
-        )
-
-        if let result {
-          mergeGridUpdate(result, forGridWithID: gridID)
-        }
+        state.apply(update, toGridWithID: gridID, updates: &updates)
       }
 
       func isBusyUpdated() {
         updates.isBusyUpdated = true
       }
 
-      func commandLineChunks(raw: Value) throws -> [CommandLine.Chunk] {
+      func commandLineChunks(raw: Value) throws -> [TextChunk] {
         guard case let .array(chunks) = raw else {
           throw Failure("invalid cmdline block line", raw)
         }
-        return try chunks.map(CommandLine.Chunk.init(raw:))
+        return try chunks.map(TextChunk.init(raw:))
       }
 
-      func show(_ panel: CommandLine.Panel?, inGridWithID gridID: Grid.ID, compositingIndex: Int) {
-        guard let panel else {
-          if state.grids[gridID]?.isHidden == false {
-            state.grids[gridID]!.isHidden = true
-            state.gridsHierarchy.removeNode(id: gridID)
-            updates.isGridsHierarchyUpdated = true
-            updatedLayout(forGridWithID: gridID)
-          }
-          return
+      func updateMessages(_ update: (inout Messages) throws -> Void) {
+        let status = state.status
+        do {
+          try update(&state.messages)
+        } catch {
+          handleError(error)
         }
-
-        let font = state.font
-        let appearance = state.appearance
-        let size = panel.rectangle.size
-        if state.grids[gridID] == nil {
-          state.grids[gridID] = .init(id: gridID, size: size, font: font, appearance: appearance)
-          mergeGridUpdate(.needsDisplay, forGridWithID: gridID)
-        } else if state.grids[gridID]!.size != size {
-          apply(update: .resize(size), toGridWithID: gridID)
-        }
-        let dirtyRectangles = state.grids[gridID]!.applyLineUpdates(
-          panel.rows.enumerated().map { .init(originColumn: 0, cells: $1, row: $0) },
-          font: font,
-          appearance: appearance,
-        )
-        if !dirtyRectangles.isEmpty {
-          mergeGridUpdate(.dirtyRectangles(dirtyRectangles), forGridWithID: gridID)
-        }
-
-        state.grids[gridID]!.associatedWindow = .floating(.init(
-          id: .current,
-          anchorGridID: Grid.OuterID,
-          screenRow: panel.rectangle.minRow,
-          screenColumn: panel.rectangle.minColumn,
-          isFocusable: false,
-          zIndex: compositingIndex,
-          compositingIndex: compositingIndex,
-        ))
-        state.grids[gridID]!.isHidden = false
-        state.gridsHierarchy.addNode(id: gridID, parent: Grid.OuterID)
-        updates.isGridsHierarchyUpdated = true
-        updatedLayout(forGridWithID: gridID)
-      }
-
-      // The scrolled messages, if they are a question: Neovim ends one with a
-      // newline, unlike what `:echo` leaves there.
-      func scrolledMessageLines(outerRowsCount: Int) -> [[CommandLine.Chunk]] {
-        guard let messages = state.scrolledMessages, let cells = state.grids[messages.gridID]?.layout.cells else {
-          return []
-        }
-        let lines = (0 ..< min(cells.rowsCount, max(0, outerRowsCount - messages.row))).map { row in
-          var chunks = [CommandLine.Chunk]()
-          for cell in cells.rowSlice(row).reversed().drop(while: \.isWhitespace).reversed() {
-            guard let character = cell.character else {
-              continue
-            }
-            if chunks.last?.highlightID == cell.highlightID {
-              chunks[chunks.count - 1].text.append(character)
-            } else {
-              chunks.append(.init(highlightID: cell.highlightID, text: String(character)))
-            }
-          }
-          return chunks
-        }
-        guard lines.last?.isEmpty == true else {
-          return []
-        }
-        return Array(lines.drop(while: \.isEmpty).reversed().drop(while: \.isEmpty).reversed())
-      }
-
-      func setScrolledMessagesHidden(_ isHidden: Bool) {
-        guard let gridID = state.scrolledMessages?.gridID, state.grids[gridID]?.isHidden == !isHidden else {
-          return
-        }
-        state.grids[gridID]!.isHidden = isHidden
-        if isHidden {
-          state.gridsHierarchy.removeNode(id: gridID)
-        } else {
-          state.gridsHierarchy.addNode(id: gridID, parent: Grid.OuterID)
-        }
-        updates.isGridsHierarchyUpdated = true
-        updatedLayout(forGridWithID: gridID)
-      }
-
-      func layoutCommandLine() {
-        guard let outerSize = state.outerGrid?.size else {
-          return
-        }
-        state.commandLine.messageLines = state.commandLine.isPrompt
-          ? scrolledMessageLines(outerRowsCount: outerSize.rowsCount)
-          : []
-        let commandLine = state.commandLine
-        let panel = commandLine.isVisible ? commandLine.panel(outerSize: outerSize, appearance: state.appearance) : nil
-        let completionsPanel = panel.flatMap {
-          commandLine.completionsPanel(below: $0, outerSize: outerSize, appearance: state.appearance)
-        }
-        show(panel, inGridWithID: Grid.CommandLineID, compositingIndex: .max - 1)
-        show(completionsPanel, inGridWithID: Grid.CompletionsID, compositingIndex: .max)
-        setScrolledMessagesHidden(panel?.showsMessages ?? false)
-
-        let cursor = panel?.cursor.map { Cursor(gridID: Grid.CommandLineID, position: $0) }
-          ?? state.neovimCursor.flatMap { state.grids[$0.gridID] == nil ? nil : $0 }
-        if cursor != state.cursor {
-          let oldCursor = state.cursor
-          state.cursor = cursor
-          cursorUpdated(oldCursor: oldCursor)
-        }
+        updates.isStatusUpdated = updates.isStatusUpdated || state.status != status
       }
 
       var needsCommandLineLayout = false
+      var needsMessagesLayout = false
       var lastUIEvent: UIEvent?
 
       for uiEvent in uiEvents {
@@ -254,6 +108,10 @@ public extension Actions {
             if params.name == UIOption.extCmdline.rawValue, state.commandLine.isVisible, params.value == .boolean(false) {
               state.commandLine = .init()
               needsCommandLineLayout = true
+            }
+            if params.name == UIOption.extMessages.rawValue, params.value == .boolean(false) {
+              updateMessages { $0 = .init() }
+              needsMessagesLayout = true
             }
           }
           updates.isRawOptionsUpdated = true
@@ -344,8 +202,9 @@ public extension Actions {
 
                 cursorUpdated(oldCursor: cursor)
               }
-              if params.grid == Grid.OuterID, state.commandLine.isVisible {
-                needsCommandLineLayout = true
+              if params.grid == Grid.OuterID {
+                needsCommandLineLayout = needsCommandLineLayout || state.commandLine.isVisible
+                needsMessagesLayout = true
               }
 
               updatedLayout(forGridWithID: params.grid)
@@ -448,6 +307,7 @@ public extension Actions {
             updatedLayout(forGridWithID: params.grid)
           }
           updates.isGridsHierarchyUpdated = true
+          needsMessagesLayout = true
 
         case let .winFloatPos(batch):
           for params in batch {
@@ -546,12 +406,6 @@ public extension Actions {
               state.gridsHierarchy.addNode(id: params.grid, parent: Grid.OuterID)
             }
 
-            let isScrolled = params.scrolled && params.row > 0 && state.grids[params.grid]?.isHidden == false
-            state.scrolledMessages = isScrolled ? (params.grid, params.row) : nil
-            if state.commandLine.isVisible {
-              needsCommandLineLayout = true
-            }
-
             updatedLayout(forGridWithID: params.grid)
           }
           updates.isGridsHierarchyUpdated = true
@@ -605,7 +459,7 @@ public extension Actions {
         case let .cmdlineShow(batch):
           for params in batch {
             do {
-              state.commandLine.levels[params.level] = try .init(params)
+              try state.commandLine.show(params)
             } catch {
               handleError(error)
             }
@@ -630,6 +484,9 @@ public extension Actions {
           }
           if state.commandLine.levels.isEmpty {
             state.commandLine.completions = []
+            if state.messages.commandLineClosed() {
+              needsMessagesLayout = true
+            }
           }
           needsCommandLineLayout = true
 
@@ -646,7 +503,7 @@ public extension Actions {
         case let .cmdlineBlockAppend(batch):
           do {
             for params in batch {
-              try state.commandLine.blockLines.append(params.lines.map(CommandLine.Chunk.init(raw:)))
+              try state.commandLine.blockLines.append(params.lines.map(TextChunk.init(raw:)))
             }
           } catch {
             handleError(error)
@@ -673,6 +530,47 @@ public extension Actions {
         case .wildmenuHide:
           state.commandLine.completions = []
           needsCommandLineLayout = true
+
+        case let .msgShow(batch):
+          for params in batch {
+            do {
+              if params.kind == "confirm" {
+                try state.commandLine.ask(params)
+              } else {
+                try state.messages.show(params)
+              }
+            } catch {
+              handleError(error)
+            }
+          }
+          needsMessagesLayout = true
+
+        case .msgClear:
+          state.messages.clear()
+          needsMessagesLayout = true
+
+        case let .msgShowmode(batch):
+          for params in batch {
+            updateMessages { try $0.setMode(params.content) }
+          }
+
+        case let .msgShowcmd(batch):
+          for params in batch {
+            updateMessages { try $0.setPendingKeys(params.content) }
+          }
+
+        case let .msgRuler(batch):
+          for params in batch {
+            updateMessages { try $0.setRuler(params.content) }
+          }
+
+        case let .msgHistoryShow(batch):
+          updates.messageHistory = batch.last
+
+        case .flush:
+          if state.messages.endFrame() {
+            needsMessagesLayout = true
+          }
 
         case let .restart(batch):
           for params in batch {
@@ -728,6 +626,7 @@ public extension Actions {
           if state.commandLine.isVisible {
             needsCommandLineLayout = true
           }
+          needsMessagesLayout = true
 
         case let .hlAttrDefine(batch):
           var updatedHighlightIDs = Set<Highlight.ID>()
@@ -824,7 +723,7 @@ public extension Actions {
             }
 
             state.appearance.highlights[params.id] = highlight
-            updatedHighlightIDs.insert(params.id)
+            updatedHighlightIDs.formUnion([params.id, -params.id])
             updates.isHighlightsUpdated = true
 
             for rawInfoItem in params.info {
@@ -944,7 +843,10 @@ public extension Actions {
       }
 
       if needsCommandLineLayout {
-        layoutCommandLine()
+        state.layoutCommandLine(updates: &updates)
+      }
+      if needsMessagesLayout {
+        state.layoutMessages(updates: &updates)
       }
 
       updates.isFromRedrawBatch = true

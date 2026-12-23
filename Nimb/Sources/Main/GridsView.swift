@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 import AppKit
+import Carbon
 import NimbCore
 import NimbNeovim
 import NimbState
@@ -220,6 +221,7 @@ public class GridsView: NSView, Rendering {
       leftMouseInteractionTarget = nil
       return
     }
+    dismissMessages()
     leftMouseInteractionTarget = gridView(for: event)
     leftMouseInteractionTarget?
       .report(mouseButton: "left", action: "press", with: event)
@@ -322,6 +324,11 @@ public class GridsView: NSView, Rendering {
 
   override public func keyDown(with event: NSEvent) {
     GridView.cancelMomentumScroll()
+    if isRendered, state.isQuestionScrollable, [kVK_PageUp, kVK_PageDown].contains(Int(event.keyCode)) {
+      store.dispatch(Actions.ScrollQuestion(isBackwards: Int(event.keyCode) == kVK_PageUp))
+      return
+    }
+    dismissMessages()
     // No menu item took it, so it is Neovim's to map as <D-…>.
     if event.modifierFlags.contains(.command) {
       if let keys = chordKeys(for: event, modifiers: commandModifiers(of: event.modifierFlags)) {
@@ -936,6 +943,18 @@ public class GridsView: NSView, Rendering {
     )
     markedTextView.backgroundColor = state.appearance.defaultBackgroundColor.appKit
     markedTextView.isHidden = false
+  }
+
+  /// Waits a moment, since the key may open a command line, which keeps them.
+  private func dismissMessages() {
+    guard isRendered, state.hasMessagesAwaitingKey else {
+      return
+    }
+    let number = state.lastMessageNumber
+    Task { [store] in
+      try? await Task.sleep(for: .milliseconds(100))
+      store.dispatch(Actions.DismissMessages(through: number))
+    }
   }
 
   private func clearMarkedText() {

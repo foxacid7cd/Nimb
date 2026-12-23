@@ -24,6 +24,7 @@ public struct Appearance: Sendable {
     case msgSeparator = "MsgSeparator"
     case title = "Title"
     case modeMsg = "ModeMsg"
+    case moreMsg = "MoreMsg"
     case winSeparator = "WinSeparator"
   }
 
@@ -106,7 +107,7 @@ public struct Appearance: Sendable {
   }
 
   public func isItalic(for highlightID: Highlight.ID) -> Bool {
-    guard highlightID != .zero, let highlight = highlights[highlightID] else {
+    guard highlightID != .zero, let highlight = highlight(for: highlightID) else {
       return false
     }
 
@@ -114,7 +115,7 @@ public struct Appearance: Sendable {
   }
 
   public func isBold(for highlightID: Highlight.ID) -> Bool {
-    guard highlightID != .zero, let highlight = highlights[highlightID] else {
+    guard highlightID != .zero, let highlight = highlight(for: highlightID) else {
       return false
     }
 
@@ -122,7 +123,7 @@ public struct Appearance: Sendable {
   }
 
   public func isReverse(for highlightID: Highlight.ID) -> Bool {
-    guard highlightID != .zero, let highlight = highlights[highlightID] else {
+    guard highlightID != .zero, let highlight = highlight(for: highlightID) else {
       return false
     }
 
@@ -132,7 +133,7 @@ public struct Appearance: Sendable {
   public func decorations(for highlightID: Highlight.ID) -> Highlight
     .Decorations
   {
-    guard highlightID != .zero, let highlight = highlights[highlightID] else {
+    guard highlightID != .zero, let highlight = highlight(for: highlightID) else {
       return .init()
     }
 
@@ -140,7 +141,7 @@ public struct Appearance: Sendable {
   }
 
   public func foregroundColor(for highlightID: Highlight.ID) -> Color {
-    guard highlightID != .zero, let highlight = highlights[highlightID] else {
+    guard highlightID != .zero, let highlight = highlight(for: highlightID) else {
       return defaultForegroundColor
     }
 
@@ -150,7 +151,7 @@ public struct Appearance: Sendable {
   }
 
   public func backgroundColor(for highlightID: Highlight.ID) -> Color {
-    guard highlightID != .zero, let highlight = highlights[highlightID] else {
+    guard highlightID != .zero, let highlight = highlight(for: highlightID) else {
       return defaultBackgroundColor
     }
 
@@ -162,11 +163,37 @@ public struct Appearance: Sendable {
   }
 
   public func specialColor(for highlightID: Highlight.ID) -> Color {
-    guard highlightID != .zero, let highlight = highlights[highlightID] else {
+    guard highlightID != .zero, let highlight = highlight(for: highlightID) else {
       return defaultSpecialColor
     }
 
     return highlight.specialColor ?? foregroundColor(for: highlightID)
+  }
+
+  /// A highlight as Nimb's own panels show it: whatever it leaves unset comes
+  /// from NormalFloat instead of the editor. Neovim's IDs are all positive.
+  func panelHighlightID(for highlightID: Highlight.ID) -> Highlight.ID {
+    highlightID == Highlight.defaultID ? observedHighlights[.normalFloat] ?? Highlight.defaultID : -highlightID
+  }
+
+  func panelHighlightID(for name: ObservedHighlightName) -> Highlight.ID {
+    panelHighlightID(for: observedHighlights[name] ?? Highlight.defaultID)
+  }
+
+  private func highlight(for highlightID: Highlight.ID) -> Highlight? {
+    guard highlightID < 0 else {
+      return highlights[highlightID]
+    }
+    let panel = observedHighlight(.normalFloat)
+    guard var highlight = highlights[-highlightID] else {
+      return panel
+    }
+    highlight.foregroundColor = highlight.foregroundColor ?? panel?.foregroundColor
+    if highlight.backgroundColor == nil {
+      highlight.backgroundColor = panel?.backgroundColor
+      highlight.blend = panel?.blend ?? highlight.blend
+    }
+    return highlight
   }
 }
 

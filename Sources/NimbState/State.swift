@@ -77,6 +77,9 @@ public struct State: Sendable {
     public var isVimEnteredUpdated: Bool = false
     public var isBellRung: Bool = false
     public var isVisualBellRung: Bool = false
+    public var isStatusUpdated: Bool = false
+    /// What `:messages` or `g<` asked to show, for the app to open.
+    public var messageHistory: UIEvent.MsgHistoryShow? = nil
 
     public var isOuterGridLayoutUpdated: Bool {
       updatedLayoutGridIDs.contains(Grid.OuterID)
@@ -121,6 +124,8 @@ public struct State: Sendable {
       isVimEnteredUpdated: Bool = false,
       isBellRung: Bool = false,
       isVisualBellRung: Bool = false,
+      isStatusUpdated: Bool = false,
+      messageHistory: UIEvent.MsgHistoryShow? = nil,
     ) {
       self.needFlush = needFlush
       self.isFromRedrawBatch = isFromRedrawBatch
@@ -153,6 +158,8 @@ public struct State: Sendable {
       self.isVimEnteredUpdated = isVimEnteredUpdated
       self.isBellRung = isBellRung
       self.isVisualBellRung = isVisualBellRung
+      self.isStatusUpdated = isStatusUpdated
+      self.messageHistory = messageHistory
     }
 
     /// Merges in newer updates. A new stored property has to be added here too.
@@ -188,6 +195,14 @@ public struct State: Sendable {
       isVimEnteredUpdated = isVimEnteredUpdated || other.isVimEnteredUpdated
       isBellRung = isBellRung || other.isBellRung
       isVisualBellRung = isVisualBellRung || other.isVisualBellRung
+      isStatusUpdated = isStatusUpdated || other.isStatusUpdated
+      messageHistory = other.messageHistory ?? messageHistory
+    }
+
+    mutating func merge(_ gridUpdate: Grid.UpdateResult, forGridWithID gridID: Grid.ID) {
+      if gridUpdates[gridID]?.formUnion(gridUpdate) == nil {
+        gridUpdates[gridID] = gridUpdate
+      }
     }
 
     /// A destroyed grid retracts whatever the frame had already accumulated for
@@ -299,8 +314,7 @@ public struct State: Sendable {
   /// line while that shows.
   var neovimCursor: Cursor? = nil
   var commandLine = CommandLine()
-  /// Messages that scrolled the screen up, and the row they start at.
-  var scrolledMessages: (gridID: Grid.ID, row: Int)? = nil
+  var messages = Messages()
 
   /// The font last asked for, whether or not it shows yet.
   public var latestFont: Font {
@@ -436,6 +450,7 @@ public struct State: Sendable {
     )
     check("documentURL", updates.isDocumentUpdated, documentURL != previous.documentURL)
     check("isVimEntered", updates.isVimEnteredUpdated, isVimEntered != previous.isVimEntered)
+    check("status", updates.isStatusUpdated, status != previous.status)
 
     return undeclared
   }

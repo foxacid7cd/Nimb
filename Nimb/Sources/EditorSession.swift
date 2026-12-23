@@ -56,6 +56,7 @@ final class EditorSession: Rendering {
   private var reportedFocus: Bool? = nil
   private var appliedLangmap: String? = nil
   private var isCommandLineFloating = false
+  private var lastMessageNumber = 0
   private var reportedCommandLinePosition: IntegerPoint? = nil
   private var keyboardLayoutObserver: NSObjectProtocol? = nil
 
@@ -186,6 +187,19 @@ final class EditorSession: Rendering {
     store.api.setCommandLinePosition(position)
   }
 
+  /// Gives new messages the time Neovim's own message window does.
+  private func expireMessages(state: State) {
+    let number = state.lastMessageNumber
+    guard number != lastMessageNumber else {
+      return
+    }
+    lastMessageNumber = number
+    Task { [store] in
+      try? await Task.sleep(for: .seconds(4))
+      store.dispatch(Actions.ExpireMessages(through: number))
+    }
+  }
+
   private func openPendingURLs() {
     guard isNeovimAttached, isVimEntered, !pendingOpenURLs.isEmpty else {
       return
@@ -311,6 +325,10 @@ final class EditorSession: Rendering {
     applyLangmapIfNeeded()
     applyCommandLineSetting()
     reportCommandLinePosition(state: state)
+    expireMessages(state: state)
+    if let messageHistory = updates.messageHistory {
+      store.api.showMessageHistory(messageHistory)
+    }
     if updates.isRawOptionsUpdated || updates.isVimEnteredUpdated {
       applyFontOptionsIfNeeded(state: state)
     }

@@ -366,9 +366,9 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     let isClosing: Bool
     let isTranslucent: Bool
 
-    /// The command line, set apart by its shape.
+    /// The command line and messages, set apart by their shape.
     var isCard: Bool {
-      grid.id == Grid.CommandLineID && style == .panel
+      [Grid.CommandLineID, Grid.MessagesID].contains(grid.id) && style == .panel
     }
   }
 

@@ -50,6 +50,7 @@ public enum Actions {
         isClosedChannelUpdated: true,
         isDocumentUpdated: true,
         isVimEnteredUpdated: true,
+        isStatusUpdated: true,
       )
     }
   }
@@ -262,6 +263,69 @@ public enum Actions {
     public func apply(to state: inout State, handleError: (any Error) -> Void) -> State.Updates {
       state.isApplicationActive = value
       return .init(needFlush: true, isApplicationActiveUpdated: true)
+    }
+  }
+
+  /// Ends the time messages up to a number had.
+  public struct ExpireMessages: Action {
+    public var number: Int
+
+    public init(
+      through number: Int,
+    ) {
+      self.number = number
+    }
+
+    public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
+      guard state.messages.expire(through: number) else {
+        return .init()
+      }
+      var updates = State.Updates(needFlush: true)
+      state.layoutMessages(updates: &updates)
+      return updates
+    }
+  }
+
+  /// A key was pressed: messages up to a number are read, unless the key opened
+  /// a command line, which they may be for.
+  public struct DismissMessages: Action {
+    public var number: Int
+
+    public init(
+      through number: Int,
+    ) {
+      self.number = number
+    }
+
+    public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
+      guard !state.commandLine.isVisible, state.messages.dismiss(through: number) else {
+        return .init()
+      }
+      var updates = State.Updates(needFlush: true)
+      state.layoutMessages(updates: &updates)
+      return updates
+    }
+  }
+
+  /// Pages through a question too long for the window.
+  public struct ScrollQuestion: Action {
+    public var isBackwards: Bool
+
+    public init(
+      isBackwards: Bool,
+    ) {
+      self.isBackwards = isBackwards
+    }
+
+    public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
+      guard state.isQuestionScrollable, let grid = state.grids[Grid.CommandLineID] else {
+        return .init()
+      }
+      let pageRowsCount = max(1, grid.rowsCount - 4)
+      state.commandLine.scrollQuestion(by: isBackwards ? pageRowsCount : -pageRowsCount)
+      var updates = State.Updates(needFlush: true)
+      state.layoutCommandLine(updates: &updates)
+      return updates
     }
   }
 }

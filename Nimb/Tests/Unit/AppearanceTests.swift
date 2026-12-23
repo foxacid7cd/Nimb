@@ -75,6 +75,23 @@ struct AppearanceTests {
     #expect(!appearance.isReverse(for: 5))
   }
 
+  @Test func `a negative highlight takes what it leaves unset from NormalFloat`() {
+    var appearance = appearance(
+      Highlight(id: 1, foregroundColor: .init(rgb: 0x111111), backgroundColor: .init(rgb: 0x222222), blend: 50),
+      Highlight(id: 2, foregroundColor: .init(rgb: 0x333333), isBold: true),
+      Highlight(id: 3, backgroundColor: .init(rgb: 0x444444)),
+    )
+    #expect(appearance.backgroundColor(for: -2) == background)
+
+    appearance.observedHighlights[.normalFloat] = 1
+    #expect(appearance.foregroundColor(for: -2) == Color(rgb: 0x333333))
+    #expect(appearance.backgroundColor(for: -2) == Color(rgb: 0x222222).with(alpha: 0.5))
+    #expect(appearance.isBold(for: -2))
+    #expect(appearance.foregroundColor(for: -3) == Color(rgb: 0x111111))
+    #expect(appearance.backgroundColor(for: -3) == Color(rgb: 0x444444))
+    #expect(appearance.backgroundColor(for: -9) == appearance.backgroundColor(for: 1))
+  }
+
   @Test func `highlight table grows only for definitions`() {
     var table = HighlightTable()
 

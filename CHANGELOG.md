@@ -6,6 +6,26 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- With **Floating command line** on, `:messages` and `g<` open in a window below
+  the others, where they can be searched and copied from. `q` closes it.
+
+### Changed
+
+- **Floating command line** now covers messages too, through Neovim's
+  `ext_messages`. They show in the lower right corner for a few seconds, and
+  output of several lines until the next key, so the "Press ENTER" prompt and the
+  empty last row are gone. Keys typed so far, a macro being recorded and the ruler
+  are in the title bar.
+- It also steps aside for Neovim's own ui2, as it does for noice.nvim.
+- Text in the floating command line keeps its colors.
+
+### Fixed
+
+- With **Floating command line** on, a question longer than half the window shows
+  in the command line too. Page Up and Page Down scroll one that does not fit.
+
 ## [0.7.0] - 2026-12-23
 
 ### Added

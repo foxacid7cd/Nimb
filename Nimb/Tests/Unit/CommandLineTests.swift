@@ -89,55 +89,72 @@ struct CommandLineTests {
     harness.expectClean()
   }
 
-  @Test func `a prompt takes in the question Neovim printed as a message, and gives it back`() throws {
+  @Test func `a prompt shows below its question, also when Neovim asks again`() throws {
     var harness = try harness()
-    try harness.redraw(
-      Redraw.call("grid_resize", [3, 40, 20]),
-      Redraw.call("msg_set_pos", [3, 16, true, " ", 200, 1]),
-      Redraw.call("grid_line", [3, 1, 0, [["O", 0], ["n"], ["e"]], false], [3, 2, 0, [["T", 0], ["w"], ["o"]], false]),
-      Redraw.flush,
-    )
-    #expect(harness.state.grids[3]?.isHidden == false)
+    let prompt = "[Y]es, (N)o: "
+    try harness.redraw(ask("One\nTwo"), Redraw.flush)
+    #expect(harness.state.grids[Grid.CommandLineID] == nil)
+    #expect(harness.state.grids[Grid.MessagesID] == nil)
 
-    try harness.redraw(show("", at: 0, firstCharacter: "", prompt: "[Y]es, (N)o: "), Redraw.flush)
+    try harness.redraw(show("", at: 0, firstCharacter: "", prompt: prompt), Redraw.flush)
     #expect(try text(harness) == ["  One", "  Two", "  [Y]es, (N)o:"])
     #expect(harness.state.cursor?.position == .init(column: 15, row: 3))
-    #expect(harness.state.grids[3]?.isHidden == true)
 
     try harness.redraw(Redraw.call("cmdline_hide", [1, false]), Redraw.flush)
-    #expect(harness.state.grids[3]?.isHidden == false)
-
-    try harness.redraw(show("q", at: 1), Redraw.flush)
-    #expect(try text(harness) == ["  :q"])
-    #expect(harness.state.grids[3]?.isHidden == false)
+    #expect(harness.state.grids[Grid.CommandLineID]?.isHidden == true)
+    try harness.redraw(show("", at: 0, firstCharacter: "", prompt: prompt), Redraw.flush)
+    #expect(try text(harness) == ["  One", "  Two", "  [Y]es, (N)o:"])
     harness.expectClean()
   }
 
-  @Test func `a prompt leaves alone messages that are not its question`() throws {
+  @Test func `a question goes with its prompt, not with the next one`() throws {
     var harness = try harness()
+    try harness.redraw(ask("One"), show("", at: 0, firstCharacter: "", prompt: "[Y]es: "), Redraw.flush)
+
     try harness.redraw(
-      Redraw.call("grid_resize", [3, 40, 20]),
-      Redraw.call("msg_set_pos", [3, 18, true, " ", 200, 1]),
-      Redraw.call("grid_line", [3, 0, 0, [["a", 0]], false], [3, 1, 0, [["b", 0]], false]),
+      Redraw.call("cmdline_hide", [1, false]),
       show("", at: 0, firstCharacter: "", prompt: "Name: "),
       Redraw.flush,
     )
     #expect(try text(harness) == ["  Name:"])
-    #expect(harness.state.grids[3]?.isHidden == false)
+
+    try harness.redraw(
+      ask("Two"),
+      Redraw.call("cmdline_hide", [1, false]),
+      show("q", at: 1),
+      Redraw.flush,
+    )
+    #expect(try text(harness) == ["  :q"])
+    try harness.redraw(show("", at: 0, firstCharacter: "", prompt: "[Y]es: "), Redraw.flush)
+    #expect(try text(harness) == ["  [Y]es:"])
     harness.expectClean()
   }
 
-  @Test func `a question too long for the panel stays where Neovim printed it`() throws {
+  @Test func `a question too long for the window pages`() throws {
     var harness = try harness()
-    try harness.redraw(
-      Redraw.call("grid_resize", [3, 40, 20]),
-      Redraw.call("msg_set_pos", [3, 4, true, " ", 200, 1]),
-      Redraw.call("grid_line", [3, 0, 0, [["a", 0]], false], [3, 14, 0, [["b", 0]], false]),
-      show("", at: 0, firstCharacter: "", prompt: "Pick: "),
-      Redraw.flush,
-    )
-    #expect(try text(harness) == ["  Pick:"])
-    #expect(harness.state.grids[3]?.isHidden == false)
+    let choices = (1 ... 40).map { "choice \($0)" }.joined(separator: "\n")
+    try harness.redraw(ask(choices), show("", at: 0, firstCharacter: "", prompt: "Pick: "), Redraw.flush)
+
+    var shown = try text(harness)
+    #expect(harness.state.isQuestionScrollable)
+    #expect(shown.count == 18)
+    #expect(shown[0] == "  [+24] Page Up")
+    #expect(shown.suffix(2) == ["  choice 40", "  Pick:"])
+
+    harness.apply(Actions.ScrollQuestion(isBackwards: true))
+    shown = try text(harness)
+    #expect(shown[0] == "  [+8] Page Up")
+    #expect(shown.last == "  choice 25")
+    #expect(harness.state.cursor?.gridID == 1)
+
+    harness.apply(Actions.ScrollQuestion(isBackwards: true))
+    #expect(try text(harness).first == "  choice 1")
+
+    for _ in 0 ..< 3 {
+      harness.apply(Actions.ScrollQuestion(isBackwards: false))
+    }
+    #expect(try text(harness).last == "  Pick:")
+    #expect(harness.state.cursor?.gridID == Grid.CommandLineID)
     harness.expectClean()
   }
 
@@ -215,6 +232,10 @@ struct CommandLineTests {
       Redraw.flush,
     )
     return harness
+  }
+
+  private func ask(_ question: String) -> Value {
+    Redraw.call("msg_show", ["confirm", [[0, .string(question), 0]], false, false, false, 1, "typed_cmd"])
   }
 
   private func show(

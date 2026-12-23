@@ -26,13 +26,15 @@ struct APICommandsTests {
   }
 
   @Test func `nimb-gui functions get their arguments, nil included`() async throws {
-    let requests = try await sent(6) { api in
+    let entries: [Value] = [["echo", [[0, "a", 0]], false]]
+    let requests = try await sent(7) { api in
       api.scrollWindow(Self.window, toTopLine: 40)
       api.openPath("/a b", line: 3, column: nil, in: Self.window)
       api.dropPaths(["/a", "/b"], on: nil)
       api.dropPaths(["/a"], on: Self.window)
       api.setCommandLinePosition(.init(column: 2, row: 7))
       api.setCommandLinePosition(nil)
+      api.showMessageHistory(.init(entries: entries, prevCmd: true))
     }
     let window = Redraw.window(5)
     #expect(requests == [
@@ -42,6 +44,7 @@ struct APICommandsTests {
       lua("drop_paths(...)", [window, ["/a"]]),
       lua("set_cmdline_position(...)", [7, 2]),
       lua("set_cmdline_position()", []),
+      lua("show_messages(...)", [.array(entries), true]),
     ])
   }
 
@@ -55,13 +58,18 @@ struct APICommandsTests {
     ])
   }
 
-  @Test func `the command line and its completions are handed over together`() async throws {
-    let requests = try await sent(2) { api in
+  @Test func `messages are handed over with the command line, never without it`() async throws {
+    let requests = try await sent(6) { api in
       api.setCommandLineExternal(true)
+      api.setCommandLineExternal(false)
     }
     #expect(requests == [
       ["nvim_ui_set_option", "ext_cmdline", true],
       ["nvim_ui_set_option", "ext_wildmenu", true],
+      ["nvim_ui_set_option", "ext_messages", true],
+      ["nvim_ui_set_option", "ext_messages", false],
+      ["nvim_ui_set_option", "ext_wildmenu", false],
+      ["nvim_ui_set_option", "ext_cmdline", false],
     ])
   }
 

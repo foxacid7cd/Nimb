@@ -40,6 +40,7 @@ final class TablineView: NSVisualEffectView, Rendering {
   private let tabsControl = NSSegmentedControl()
   private let titleTextField = NSTextField(labelWithString: "")
   private let documentIconView = TablineDocumentIconView()
+  private let statusTextField = NSTextField(labelWithString: "")
   private lazy var titleStackView = NSStackView(views: [documentIconView, titleTextField])
 
   init(store: Store) {
@@ -78,6 +79,14 @@ final class TablineView: NSVisualEffectView, Rendering {
     tabsControl.centerY(to: self)
     tabsControl.widthToSuperview(nil, multiplier: 0.3, relation: .equalOrLess)
 
+    statusTextField.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize(for: .small), weight: .regular)
+    statusTextField.textColor = .secondaryLabelColor
+    statusTextField.lineBreakMode = .byTruncatingTail
+    addSubview(statusTextField)
+    statusTextField.trailingToLeading(of: tabsControl, offset: -10)
+    statusTextField.centerY(to: self)
+    statusTextField.widthToSuperview(nil, multiplier: 0.3, relation: .equalOrLess)
+
     titleStackView.orientation = .horizontal
     titleStackView.alignment = .centerY
     titleStackView.spacing = 5
@@ -85,7 +94,7 @@ final class TablineView: NSVisualEffectView, Rendering {
     titleStackView.centerX(to: self, priority: .init(rawValue: 100))
     titleStackView.centerY(to: self)
     titleStackView.leadingToTrailing(of: bufferButton, offset: 10, relation: .equalOrGreater)
-    titleStackView.trailingToLeading(of: tabsControl, offset: -10, relation: .equalOrLess)
+    titleStackView.trailingToLeading(of: statusTextField, offset: -10, relation: .equalOrLess)
     titleTextField.lineBreakMode = .byTruncatingTail
     titleTextField.setContentHuggingPriority(.init(rawValue: 100), for: .horizontal)
     titleTextField.setContentCompressionResistancePriority(.init(rawValue: 400), for: .horizontal)
@@ -143,6 +152,10 @@ final class TablineView: NSVisualEffectView, Rendering {
 
     if updates.isModeUpdated {
       modeView.mode = state.mode?.name
+    }
+
+    if updates.isStatusUpdated {
+      statusTextField.stringValue = state.status
     }
 
     if updates.isWindowKeyUpdated {
