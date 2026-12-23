@@ -23,8 +23,9 @@ public struct GridLink: Equatable {
   /// character.
   public static func find(in characters: [Character?], at column: Int) -> GridLink? {
     func isPart(_ index: Int) -> Bool {
+      // The right half of a wide character goes with the left one.
       guard let character = characters[index] else {
-        return false
+        return index > 0 && isPart(index - 1)
       }
       return !character.isWhitespace && !delimiters.contains(character)
     }
