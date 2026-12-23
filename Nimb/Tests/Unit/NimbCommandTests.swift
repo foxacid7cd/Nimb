@@ -78,7 +78,7 @@ final class NimbCommandTests: Sendable {
     #expect(request.opensNewWindow)
     #expect(request.environment?["LINES_OF"] == "a=1\nb\n")
     #expect(request.environment?["EMPTY"] == "")
-    #expect(throws: (any Error).self) { try self.request() }
+    #expect(try requests().isEmpty)
   }
 
   @Test func `stdin is handed over in a file`() async throws {
@@ -120,9 +120,13 @@ final class NimbCommandTests: Sendable {
   }
 
   private func request() throws -> OpenRequest {
+    try #require(requests().first)
+  }
+
+  private func requests() throws -> [OpenRequest] {
     let string = try String(contentsOf: openedURL, encoding: .utf8)
     let url = try #require(URL(string: string))
-    return try #require(OpenRequest.requests(for: [url]).first)
+    return OpenRequest.requests(for: [url])
   }
 
   private func marker() async throws -> String {
