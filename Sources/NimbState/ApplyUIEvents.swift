@@ -163,7 +163,7 @@ public extension Actions {
         let lines = (0 ..< min(cells.rowsCount, max(0, outerRowsCount - messages.row))).map { row in
           var chunks = [CommandLine.Chunk]()
           for cell in cells.rowSlice(row).reversed().drop(while: \.isWhitespace).reversed() {
-            guard let character = cell.character, cell.hasCharacter else {
+            guard let character = cell.character else {
               continue
             }
             if chunks.last?.highlightID == cell.highlightID {

@@ -279,8 +279,9 @@ struct GridMetalSceneBuilderTests {
     _ = try frame([Redraw.line(row: 1, "same")])
     let jumped = try frame(lines("new")) { $0.viewportScrolls = [1: scrolled] }
 
+    let distance: CGFloat = .init(animated) * session.harness.state.font.cellHeight
     #expect(jumped.isJump == isJump)
-    #expect(jumped.scrolledBy == CGFloat(animated) * session.harness.state.font.cellHeight)
+    #expect(jumped.scrolledBy == distance)
     #expect(jumped.scene.rowOffsets.count { $0.y == GridMetalRowKind.ghost.rawValue } == ghosts)
   }
 

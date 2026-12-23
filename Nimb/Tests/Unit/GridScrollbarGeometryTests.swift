@@ -24,7 +24,7 @@ struct GridScrollbarGeometryTests {
   }
 
   @Test func `a buffer that fits has no scrollbar`() {
-    #expect(throws: (any Error).self) { try geometry(lineCount: 20, topLine: 0) }
+    #expect(makeGeometry(lineCount: 20, topLine: 0) == nil)
   }
 
   private func geometry(
@@ -34,7 +34,22 @@ struct GridScrollbarGeometryTests {
     bottomMarginRows: Int = 0,
   ) throws
   -> GridScrollbarGeometry {
-    try #require(GridScrollbarGeometry(
+    try #require(makeGeometry(
+      lineCount: lineCount,
+      topLine: topLine,
+      topMarginRows: topMarginRows,
+      bottomMarginRows: bottomMarginRows,
+    ))
+  }
+
+  private func makeGeometry(
+    lineCount: Int,
+    topLine: Int,
+    topMarginRows: Int = 0,
+    bottomMarginRows: Int = 0,
+  )
+  -> GridScrollbarGeometry? {
+    GridScrollbarGeometry(
       bounds: .init(x: 0, y: 0, width: 200, height: 320),
       gridRows: 20,
       cellHeight: 16,
@@ -42,6 +57,6 @@ struct GridScrollbarGeometryTests {
       bottomMarginRows: bottomMarginRows,
       lineCount: lineCount,
       topLine: topLine,
-    ))
+    )
   }
 }

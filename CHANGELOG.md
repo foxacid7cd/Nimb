@@ -25,6 +25,8 @@ Notable changes to Nimb. The format follows
 - In full screen the bar with the mode, buffers and tabs keeps its height. Its
   contents used to be drawn over the first lines of text.
 - ⌘W in Settings closes Settings, not a split in the editor behind it.
+- The system dictionary lookup no longer gets a stray null character after each
+  wide character, such as in Japanese text.
 
 ## [0.6.0] - 2026-12-23
 

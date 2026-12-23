@@ -34,7 +34,7 @@ public struct Cell: Sendable, Hashable, BitwiseCopyable {
     if isGraphemeCluster {
       return Character(GraphemeTable.string(at: content & ~Self.graphemeFlag))
     }
-    return Unicode.Scalar(content).map(Character.init)
+    return hasCharacter ? Unicode.Scalar(content).map(Character.init) : nil
   }
 
   /// Character.isWhitespace without building a Character for the usual case.
