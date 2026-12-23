@@ -53,7 +53,7 @@ For settings you only want in the GUI, check `vim.g.nimb`:
 
 ```lua
 if vim.g.nimb then
-  vim.o.guifont = "JetBrains Mono:h14"
+  vim.o.guifont = "MesloLGS Nerd Font:h13"
 end
 ```
 
