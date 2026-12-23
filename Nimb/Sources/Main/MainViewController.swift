@@ -18,6 +18,7 @@ public class MainViewController: NSViewController, Rendering {
   private var isWaitingForFirstGridFrame = true
   private var preMaximizeWindowFrame: CGRect? = nil
   private lazy var visualBellView = NSView()
+  private lazy var progressBarView = ProgressBarView()
   private let reportOuterGridSizeChangedContinuation: AsyncStream<IntegerSize>.Continuation
   private var reportOuterGridSizeChangedTask: Task<Void, Never>? = nil
 
@@ -124,6 +125,12 @@ public class MainViewController: NSViewController, Rendering {
     loadingIndicator.centerInSuperview()
     loadingIndicator.startAnimation(nil)
 
+    view.addSubview(progressBarView)
+    progressBarView.bottom(to: topSeparatorView)
+    progressBarView.leading(to: view)
+    progressBarView.trailing(to: view)
+    progressBarView.height(2)
+
     visualBellView.wantsLayer = true
     visualBellView.layer!.backgroundColor = NSColor.white.cgColor
     visualBellView.layer!.opacity = 0
@@ -162,6 +169,10 @@ public class MainViewController: NSViewController, Rendering {
     }
 
     renderChildren(tablineView)
+
+    if updates.isProgressUpdated {
+      progressBarView.progress = state.progress
+    }
 
     if updates.isBellRung {
       NSSound.beep()

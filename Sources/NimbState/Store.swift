@@ -183,6 +183,12 @@ public final class Store: Sendable {
                 .flatMap { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) ? $0 : nil }
               pendingActionsContinuation.yield(.single(Actions.SetDocument(url: url)))
 
+            case let .modified(isModified):
+              pendingActionsContinuation.yield(.single(Actions.SetModified(value: isModified)))
+
+            case let .progress(progress):
+              pendingActionsContinuation.yield(.single(Actions.SetProgress(value: progress)))
+
             case let .channelClosed(number):
               closedChannelNumber = number
             }

@@ -51,6 +51,8 @@ public enum Actions {
         isDocumentUpdated: true,
         isVimEnteredUpdated: true,
         isStatusUpdated: true,
+        isProgressUpdated: true,
+        isModifiedUpdated: true,
       )
     }
   }
@@ -138,6 +140,58 @@ public enum Actions {
       }
       state.documentURL = url
       return .init(needFlush: true, isDocumentUpdated: true)
+    }
+  }
+
+  public struct SetModified: Action {
+    public var value: Bool
+
+    public init(
+      value: Bool,
+    ) {
+      self.value = value
+    }
+
+    public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
+      guard state.isModified != value else {
+        return .init()
+      }
+      state.isModified = value
+      return .init(needFlush: true, isModifiedUpdated: true)
+    }
+  }
+
+  public struct SetProgress: Action {
+    public var value: NimbProgress
+
+    public init(
+      value: NimbProgress,
+    ) {
+      self.value = value
+    }
+
+    public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
+      if value.isRunning {
+        state.progressPercentages.updateValue(value.percent, forKey: value.id)
+      } else {
+        guard state.progressPercentages.removeValue(forKey: value.id) != nil else {
+          return .init()
+        }
+      }
+      return .init(needFlush: true, isProgressUpdated: true)
+    }
+  }
+
+  /// For tasks that never said they ended.
+  public struct ClearProgress: Action {
+    public init() { }
+
+    public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
+      guard !state.progressPercentages.isEmpty else {
+        return .init()
+      }
+      state.progressPercentages = [:]
+      return .init(needFlush: true, isProgressUpdated: true)
     }
   }
 

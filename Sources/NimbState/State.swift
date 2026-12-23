@@ -78,6 +78,8 @@ public struct State: Sendable {
     public var isBellRung: Bool = false
     public var isVisualBellRung: Bool = false
     public var isStatusUpdated: Bool = false
+    public var isProgressUpdated: Bool = false
+    public var isModifiedUpdated: Bool = false
     /// What `:messages` or `g<` asked to show, for the app to open.
     public var messageHistory: UIEvent.MsgHistoryShow? = nil
 
@@ -125,6 +127,8 @@ public struct State: Sendable {
       isBellRung: Bool = false,
       isVisualBellRung: Bool = false,
       isStatusUpdated: Bool = false,
+      isProgressUpdated: Bool = false,
+      isModifiedUpdated: Bool = false,
       messageHistory: UIEvent.MsgHistoryShow? = nil,
     ) {
       self.needFlush = needFlush
@@ -159,6 +163,8 @@ public struct State: Sendable {
       self.isBellRung = isBellRung
       self.isVisualBellRung = isVisualBellRung
       self.isStatusUpdated = isStatusUpdated
+      self.isProgressUpdated = isProgressUpdated
+      self.isModifiedUpdated = isModifiedUpdated
       self.messageHistory = messageHistory
     }
 
@@ -196,6 +202,8 @@ public struct State: Sendable {
       isBellRung = isBellRung || other.isBellRung
       isVisualBellRung = isVisualBellRung || other.isVisualBellRung
       isStatusUpdated = isStatusUpdated || other.isStatusUpdated
+      isProgressUpdated = isProgressUpdated || other.isProgressUpdated
+      isModifiedUpdated = isModifiedUpdated || other.isModifiedUpdated
       messageHistory = other.messageHistory ?? messageHistory
     }
 
@@ -252,6 +260,11 @@ public struct State: Sendable {
     }
   }
 
+  public enum Progress: Sendable, Equatable {
+    case indeterminate
+    case fraction(Double)
+  }
+
   public struct PendingFont: Sendable, Equatable {
     public var font: Font
     public var outerGridSize: IntegerSize
@@ -304,6 +317,9 @@ public struct State: Sendable {
   /// The file the current window shows, when it exists on this machine.
   public var documentURL: URL? = nil
 
+  /// Whether a buffer has unsaved changes.
+  public internal(set) var isModified = false
+
   /// Neovim's working directory, where file panels start.
   public var workingDirectory: String? = nil
 
@@ -318,9 +334,21 @@ public struct State: Sendable {
   var commandLine = CommandLine()
   var messages = Messages()
 
+  /// Percentages of the tasks Neovim reports progress on, nil where unknown.
+  var progressPercentages: [String: Int?] = [:]
+
   /// The font last asked for, whether or not it shows yet.
   public var latestFont: Font {
     pendingFonts.last?.font ?? font
+  }
+
+  /// Of all running tasks together, nil when there is none.
+  public var progress: Progress? {
+    guard !progressPercentages.isEmpty else {
+      return nil
+    }
+    let known = progressPercentages.values.compactMap(\.self)
+    return known.isEmpty ? .indeterminate : .fraction(Double(known.reduce(0, +)) / Double(known.count * 100))
   }
 
   public var outerGrid: Grid? {
@@ -455,6 +483,8 @@ public struct State: Sendable {
     check("documentURL", updates.isDocumentUpdated, documentURL != previous.documentURL)
     check("isVimEntered", updates.isVimEnteredUpdated, isVimEntered != previous.isVimEntered)
     check("status", updates.isStatusUpdated, status != previous.status)
+    check("progress", updates.isProgressUpdated, progress != previous.progress)
+    check("isModified", updates.isModifiedUpdated, isModified != previous.isModified)
 
     return undeclared
   }

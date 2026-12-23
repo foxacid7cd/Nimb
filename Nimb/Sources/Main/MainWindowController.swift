@@ -115,6 +115,10 @@ public class MainWindowController: NSWindowController, Rendering {
       customWindow.title = state.title ?? ""
     }
 
+    if updates.isModifiedUpdated {
+      customWindow.isDocumentEdited = state.isModified
+    }
+
     if updates.isDocumentUpdated, let url = state.documentURL {
       NSDocumentController.shared.noteNewRecentDocumentURL(url)
     }

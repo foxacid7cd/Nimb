@@ -66,6 +66,36 @@ struct ActionsTests {
     harness.expectClean()
   }
 
+  @Test func `unsaved changes are a frame once they start and end`() throws {
+    var harness = ReducerHarness()
+    #expect(harness.apply(Actions.SetModified(value: false)) == nil)
+    #expect(try harness.frame(Actions.SetModified(value: true)).isModifiedUpdated)
+    #expect(harness.state.isModified)
+    #expect(harness.apply(Actions.SetModified(value: true)) == nil)
+    harness.expectClean()
+  }
+
+  @Test func `progress is that of all running tasks`() throws {
+    var harness = ReducerHarness()
+    func report(_ id: String, _ percent: Int?, isRunning: Bool = true) -> State.Progress? {
+      harness.apply(Actions.SetProgress(value: .init(id: id, isRunning: isRunning, percent: percent)))
+      return harness.state.progress
+    }
+
+    #expect(report("a", nil, isRunning: false) == nil)
+    #expect(report("a", nil) == .indeterminate)
+    #expect(report("b", 20) == .fraction(0.2))
+    #expect(report("a", 60) == .fraction(0.4))
+    #expect(report("b", 100, isRunning: false) == .fraction(0.6))
+    #expect(report("a", nil, isRunning: false) == nil)
+
+    #expect(report("c", 10) == .fraction(0.1))
+    #expect(try harness.frame(Actions.ClearProgress()).isProgressUpdated)
+    #expect(harness.state.progress == nil)
+    #expect(harness.apply(Actions.ClearProgress()) == nil)
+    harness.expectClean()
+  }
+
   @Test func `a new font replaces the pending one`() throws {
     var harness = ReducerHarness()
     let pending = try font("Menlo", 20)

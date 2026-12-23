@@ -61,6 +61,7 @@ final class EditorSession: Rendering {
   private var keyboardLayoutObserver: NSObjectProtocol? = nil
 
   private var cursorBlinkTask: Task<Void, Never>? = nil
+  private var progressExpiryTask: Task<Void, Never>? = nil
 
   /// Runs while the server `:restart` or `:connect` handed over to stays
   /// reachable, since there is no process of its own to wait on.
@@ -200,6 +201,22 @@ final class EditorSession: Rendering {
     }
   }
 
+  /// A task that ends without saying so, as one whose plugin failed does,
+  /// would show forever.
+  private func expireProgress(state: State) {
+    progressExpiryTask?.cancel()
+    progressExpiryTask = nil
+    guard state.progress != nil else {
+      return
+    }
+    progressExpiryTask = Task { [store] in
+      guard await (try? Task.sleep(for: .seconds(30))) != nil else {
+        return
+      }
+      store.dispatch(Actions.ClearProgress())
+    }
+  }
+
   private func openPendingURLs() {
     guard isNeovimAttached, isVimEntered, !pendingOpenURLs.isEmpty else {
       return
@@ -326,6 +343,9 @@ final class EditorSession: Rendering {
     applyCommandLineSetting()
     reportCommandLinePosition(state: state)
     expireMessages(state: state)
+    if updates.isProgressUpdated {
+      expireProgress(state: state)
+    }
     if let messageHistory = updates.messageHistory {
       store.api.showMessageHistory(messageHistory)
     }
@@ -474,7 +494,7 @@ final class EditorSession: Rendering {
     if let keyboardLayoutObserver {
       NotificationCenter.default.removeObserver(keyboardLayoutObserver)
     }
-    for task in [alertsTask, notifiesTask, settingsRequestsTask, newWindowRequestsTask, updatesTask, cursorBlinkTask] {
+    for task in [alertsTask, notifiesTask, settingsRequestsTask, newWindowRequestsTask, updatesTask, cursorBlinkTask, progressExpiryTask] {
       task?.cancel()
     }
     windowController.close()

@@ -51,6 +51,67 @@ describe("attach", function()
   end)
 end)
 
+describe("progress", function()
+  it("is passed on as it is reported", function()
+    local calls = record_rpc()
+    M.attach(channel)
+    local function report(id, status, percent)
+      local opts = { id = id, kind = "progress", source = "test", title = "Test", status = status, percent = percent }
+      return vim.api.nvim_echo({ { "Working" } }, false, opts)
+    end
+    local id = report(nil, "running", 30)
+    report(id, "running")
+    report(id, "success", 100)
+    eq({
+      { tostring(id), true, 30 },
+      { tostring(id), true, vim.NIL },
+      { tostring(id), false, 100 },
+    }, calls_to(calls, "nimb_progress"))
+  end)
+end)
+
+describe("unsaved changes", function()
+  local function reported(calls, count)
+    vim.wait(1000, function()
+      return #calls_to(calls, "nimb_modified") >= count
+    end, 5)
+    vim.wait(20)
+    return calls_to(calls, "nimb_modified")
+  end
+
+  it("are reported once they start and end", function()
+    local calls = record_rpc()
+    M.attach(channel)
+    eq({}, reported(calls, 0))
+    feed("ihello<Esc>")
+    eq({ { true } }, reported(calls, 1))
+    feed("u")
+    eq({ { true }, { false } }, reported(calls, 2))
+  end)
+
+  it("last while any buffer has some", function()
+    local calls = record_rpc()
+    M.attach(channel)
+    vim.o.hidden = true
+    set_lines({ "a" })
+    vim.cmd.enew()
+    set_lines({ "b" })
+    eq({ { true } }, reported(calls, 1))
+    vim.cmd("bwipeout!")
+    eq({ { true } }, reported(calls, 1))
+    vim.cmd("write " .. temp_dir() .. "/a.txt")
+    eq({ { true }, { false } }, reported(calls, 2))
+  end)
+
+  it("are not those of a buffer no file is behind", function()
+    local calls = record_rpc()
+    M.attach(channel)
+    vim.bo.buftype = "nofile"
+    set_lines({ "a" })
+    eq({}, reported(calls, 0))
+  end)
+end)
+
 describe("command line", function()
   it("is left to noice.nvim when that is installed", function()
     eq({ success = true }, M.allows_external_cmdline())

@@ -10,6 +10,9 @@ Notable changes to Nimb. The format follows
 
 - ⌘-click opens links that Neovim marks itself, such as `[text](url)` in Markdown,
   where the address is not in the text.
+- A line below the title bar shows the progress of tasks that report it to
+  Neovim, such as `vim.pack` updates, `:checkhealth` and slow reads and writes.
+- The close button has the usual dot while a buffer has unsaved changes.
 
 ## [0.8.1] - 2026-12-24
 

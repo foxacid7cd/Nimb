@@ -652,6 +652,51 @@ local function follow_tabline(channel, group)
   vim.api.nvim_create_autocmd("OptionSet", { group = group, pattern = "tabline", callback = schedule })
 end
 
+---Passes on the progress of tasks, which Nimb shows below the title bar.
+---@param channel integer
+---@param group integer
+local function forward_progress(channel, group)
+  -- A server older than the bundled one may lack the event.
+  if vim.fn.exists("##Progress") == 0 then
+    return
+  end
+  vim.api.nvim_create_autocmd("Progress", {
+    group = group,
+    callback = function(event)
+      local data = event.data
+      local is_running = data.status == "running"
+      pcall(vim.rpcnotify, channel, "nimb_progress", tostring(data.id), is_running, data.percent or vim.NIL)
+    end,
+  })
+end
+
+---Tells Nimb whether a buffer has unsaved changes, for the dot in the close
+---button, whenever that changes.
+---@param channel integer
+---@param group integer
+local function follow_modified(channel, group)
+  local reported, is_pending = false, false
+  local function report()
+    is_pending = false
+    local is_modified = vim.iter(vim.api.nvim_list_bufs()):any(function(buffer)
+      return vim.bo[buffer].modified and vim.list_contains({ "", "acwrite" }, vim.bo[buffer].buftype)
+    end)
+    if is_modified ~= reported then
+      reported = is_modified
+      pcall(vim.rpcnotify, channel, "nimb_modified", is_modified)
+    end
+  end
+  local function schedule()
+    if not is_pending then
+      is_pending = true
+      vim.schedule(report)
+    end
+  end
+  vim.api.nvim_create_autocmd("OptionSet", { group = group, pattern = { "modified", "buftype" }, callback = schedule })
+  vim.api.nvim_create_autocmd({ "BufDelete", "BufWipeout" }, { group = group, callback = schedule })
+  schedule()
+end
+
 ---Tells Nimb which file the current window shows, for the title bar icon and
 ---Open Recent, whenever that changes.
 ---@param channel integer
@@ -673,6 +718,8 @@ function M.attach(channel)
   })
   forward_notifications(channel, group)
   follow_tabline(channel, group)
+  forward_progress(channel, group)
+  follow_modified(channel, group)
   vim.api.nvim_create_user_command("NimbSettings", function(opts)
     pcall(vim.rpcnotify, channel, "nimb_settings", opts.args)
   end, {

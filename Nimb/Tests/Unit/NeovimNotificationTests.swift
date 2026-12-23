@@ -14,6 +14,11 @@ struct NeovimNotificationTests {
     ("nimb_document", [.nil], .document(nil)),
     ("nimb_custom_tabline", [true], .customTabline(true)),
     ("nimb_custom_tabline", [false], .customTabline(false)),
+    ("nimb_modified", [true], .modified(true)),
+    ("nimb_modified", [false], .modified(false)),
+    ("nimb_progress", ["1", true, 40], .progress(.init(id: "1", isRunning: true, percent: 40))),
+    ("nimb_progress", ["1", true, 140], .progress(.init(id: "1", isRunning: true, percent: 100))),
+    ("nimb_progress", ["a.b", false, .nil], .progress(.init(id: "a.b", isRunning: false))),
     ("nimb_vim_entered", [], .vimEntered),
     ("nimb_settings", ["startup"], .settings("startup")),
     ("nimb_settings", [""], .settings(nil)),
@@ -60,6 +65,7 @@ struct NeovimNotificationTests {
     [2, "nimb_tabline", [1, [["no handle"]], 1, []]],
     [2, "nimb_tabline", [1, "no list", 1, []]],
     [2, "nimb_tabline", []],
+    [2, "nimb_progress", ["1"]],
   ] as [Value])
   func `a malformed notification ends the stream with an error`(message: Value) async {
     await #expect(throws: Failure.self) { try await decoded(message) }

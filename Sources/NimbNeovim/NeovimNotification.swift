@@ -6,6 +6,9 @@ public enum NeovimNotification: Sendable, Equatable {
   case nimbNotify([NimbNotify])
   /// Path of the file the current window shows, nil when it shows none.
   case document(String?)
+  /// Whether a buffer has unsaved changes.
+  case modified(Bool)
+  case progress(NimbProgress)
   /// Whether the config draws the tabline itself.
   case customTabline(Bool)
   /// Stands in for tabline_update while it does.
