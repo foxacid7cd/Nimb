@@ -159,7 +159,7 @@ let project = Project(
         "SUPublicEDKey": "r473e1Kq4shx4od1sA5hrjgW2MLJ8oNDKA4ICRBcRo0=",
       ]),
       sources: ["Nimb/Sources/**"],
-      resources: ["Nimb/Assets.xcassets"],
+      resources: ["Nimb/Assets.xcassets", "Nimb/AppIcon-Debug.icon", "Nimb/AppIcon-Release.icon"],
       scripts: [
         .post(
           path: "Scripts/copy-neovim-runtime.sh",

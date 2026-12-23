@@ -1,8 +1,11 @@
 <div align="center">
 
-<img src="Nimb/Assets.xcassets/AppIcon-Release.appiconset/Icon-128x128@2x.png" width="128" alt="Nimb icon">
-
-# Nimb
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/logo-dark.svg">
+    <img src=".github/logo-light.svg" width="280" alt="Nimb">
+  </picture>
+</h1>
 
 A Neovim GUI for macOS, drawn with Metal
 
