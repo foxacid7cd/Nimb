@@ -26,6 +26,11 @@ final class EditorSession: Rendering {
     case close
   }
 
+  /// The application's, since a window's own follows the colorscheme.
+  private static var systemBackground: Neovim.Background {
+    NSApplication.shared.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
+  }
+
   var renderContext: RenderContext! = nil
   weak var delegate: EditorSessionDelegate? = nil
 
@@ -59,6 +64,7 @@ final class EditorSession: Rendering {
   private var lastMessageNumber = 0
   private var reportedCommandLinePosition: IntegerPoint? = nil
   private var keyboardLayoutObserver: NSObjectProtocol? = nil
+  private var appearanceObservation: NSKeyValueObservation? = nil
 
   private var cursorBlinkTask: Task<Void, Never>? = nil
   private var progressExpiryTask: Task<Void, Never>? = nil
@@ -79,6 +85,7 @@ final class EditorSession: Rendering {
     initialFont = initialState.font
     var configuration = Neovim.Configuration.bundled
     configuration.invocation = invocation
+    configuration.background = { Self.systemBackground }
     let neovim = Neovim(workingDirectory: workingDirectory, configuration: configuration)
     neovim.api.handleRequests(with: Clipboard.handle)
     self.neovim = neovim
@@ -109,6 +116,11 @@ final class EditorSession: Rendering {
     ) { [weak self] _ in
       MainActor.assumeIsolated {
         self?.applyLangmapIfNeeded()
+      }
+    }
+    appearanceObservation = NSApplication.shared.observe(\.effectiveAppearance) { [weak self] _, _ in
+      MainActor.assumeIsolated {
+        self?.reportBackground()
       }
     }
     runTask = Task { @MainActor [weak self] in
@@ -174,6 +186,13 @@ final class EditorSession: Rendering {
     }
     reportedFocus = isFocused
     store.api.fastCall(APIFunctions.NvimUISetFocus(gained: isFocused))
+  }
+
+  private func reportBackground() {
+    guard isNeovimAttached else {
+      return
+    }
+    store.api.setBackground(Self.systemBackground)
   }
 
   /// After VimEnter, so a 'langmap' the user's config set is there to keep.
@@ -342,6 +361,8 @@ final class EditorSession: Rendering {
       // signal that API calls will be answered.
       isNeovimAttached = true
       needsFocusReport = true
+      // It may have changed since Neovim was started with it.
+      reportBackground()
     }
     if isVimEntered != state.isVimEntered {
       isVimEntered = state.isVimEntered
@@ -503,6 +524,7 @@ final class EditorSession: Rendering {
     if let keyboardLayoutObserver {
       NotificationCenter.default.removeObserver(keyboardLayoutObserver)
     }
+    appearanceObservation = nil
     for task in [alertsTask, notifiesTask, settingsRequestsTask, newWindowRequestsTask, updatesTask, cursorBlinkTask, progressExpiryTask] {
       task?.cancel()
     }

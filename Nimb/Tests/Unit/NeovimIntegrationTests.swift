@@ -58,6 +58,7 @@ final class NeovimSession {
     executableURL: URL = executableURL,
     vimrc: Vimrc = .none,
     invocation: Neovim.Invocation? = nil,
+    background: Neovim.Background? = nil,
   ) {
     homeURL = FileManager.default.temporaryDirectory.appending(path: "NimbTests-\(UUID().uuidString)")
     try? FileManager.default.createDirectory(at: homeURL, withIntermediateDirectories: true)
@@ -80,6 +81,9 @@ final class NeovimSession {
       usesLoginShell: false,
     )
     configuration.invocation = invocation
+    if let background {
+      configuration.background = { background }
+    }
     neovim = Neovim(workingDirectory: homeURL, configuration: configuration)
     notifications = neovim.api.neovimNotifications.makeAsyncIterator()
     let neovim = neovim
@@ -727,6 +731,22 @@ struct NeovimIntegrationTests {
     try await norc.waitUntil { $0.windowGrid != nil }
     #expect(try await norc.lua("return { vim.env.MYVIMRC == nil, vim.o.loadplugins }") == [true, true])
     _ = try await norc.quit()
+  }
+
+  @Test func `the system's appearance is there for the config, and followed`() async throws {
+    let vimrc = FileManager.default.temporaryDirectory.appending(path: "NimbTests-\(UUID().uuidString).vim")
+    defer { try? FileManager.default.removeItem(at: vimrc) }
+    try "let g:seen = &background".write(to: vimrc, atomically: true, encoding: .utf8)
+
+    let session = NeovimSession(vimrc: .custom(vimrc), background: .light)
+    try await session.waitUntil { $0.windowGrid != nil }
+    #expect(try await session.lua("return { vim.g.seen, vim.o.background }") == ["light", "light"])
+    let light = session.state.appearance.defaultBackgroundColor
+
+    session.neovim.api.setBackground(.dark)
+    try await session.waitUntil { $0.state.appearance.defaultBackgroundColor != light }
+    #expect(try await session.lua("return vim.o.background") == "dark")
+    _ = try await session.quit()
   }
 
   @Test func `Neovim starts again after it quits`() async throws {

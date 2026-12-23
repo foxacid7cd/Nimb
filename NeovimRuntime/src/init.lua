@@ -1,4 +1,9 @@
+local background = ...
+
 vim.g.nimb = true
+if background then
+  require("nimb-gui").set_background(background)
+end
 
 -- The newest channel whose client is Nimb is the one running this.
 local channel

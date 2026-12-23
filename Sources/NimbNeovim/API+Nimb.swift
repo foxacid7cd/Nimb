@@ -116,6 +116,10 @@ public extension API {
     )
   }
 
+  func setBackground(_ background: Neovim.Background) {
+    nimbFast(method: "set_background", parameters: [.string(background.rawValue)])
+  }
+
   func dropPaths(_ paths: [String], on windowID: References.Window?) {
     nimbFast(
       method: "drop_paths",

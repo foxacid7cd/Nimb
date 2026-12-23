@@ -27,7 +27,8 @@ struct APICommandsTests {
 
   @Test func `nimb-gui functions get their arguments, nil included`() async throws {
     let entries: [Value] = [["echo", [[0, "a", 0]], false]]
-    let requests = try await sent(8) { api in
+    let requests = try await sent(9) { api in
+      api.setBackground(.light)
       api.scrollWindow(Self.window, toTopLine: 40)
       api.openPath("/a b", line: 3, column: nil, in: Self.window)
       api.dropPaths(["/a", "/b"], on: nil)
@@ -39,6 +40,7 @@ struct APICommandsTests {
     }
     let window = Redraw.window(5)
     #expect(requests == [
+      lua("set_background(...)", ["light"]),
       lua("scroll_window(...)", [window, 40]),
       lua("open_path(...)", [window, "/a b", 3, .nil]),
       lua("drop_paths(...)", [.nil, ["/a", "/b"]]),

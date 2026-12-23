@@ -359,6 +359,38 @@ function M.insert_paths(window, paths)
   vim.api.nvim_paste(text, false, -1)
 end
 
+local applied_background
+
+---Sets 'background' to the system's appearance, as Neovim itself does to a
+---terminal's, unless the config or the user set it.
+---@param value "dark"|"light"
+function M.set_background(value)
+  local current = vim.o.background
+  if current == value then
+    applied_background = value
+    return
+  end
+  local info = vim.api.nvim_get_option_info2("background", {})
+  -- SID_LUA, which sets made here have and those of scripts and :set do not.
+  local is_ours = info.last_set_sid == -8 and current == (applied_background or current)
+  if info.was_set and not is_ours then
+    return
+  end
+  applied_background = value
+  local colorscheme = vim.g.colors_name
+  local ok, err = pcall(function()
+    vim.o.background = value
+    -- Neovim unloads a colorscheme that sets the option back.
+    if colorscheme and not vim.g.colors_name then
+      vim.o.background = current
+      vim.cmd.colorscheme(colorscheme)
+    end
+  end)
+  if not ok then
+    vim.notify(err, vim.log.levels.ERROR)
+  end
+end
+
 ---Sets 'langmap' to what Nimb derived from the keyboard layout, unless the
 ---user set one of their own.
 ---@param value string

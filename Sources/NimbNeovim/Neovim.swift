@@ -26,6 +26,12 @@ public final class Neovim: Sendable {
     }
   }
 
+  /// A value of the option of that name.
+  public enum Background: String, Sendable {
+    case dark
+    case light
+  }
+
   /// How the nimb command was run.
   public struct Invocation: Sendable {
     /// Set by a Neovim for what runs in its terminal, where nimb may have been run.
@@ -75,6 +81,8 @@ public final class Neovim: Sendable {
     public var usesLoginShell: Bool
     /// Its environment stands in for the login shell's.
     public var invocation: Invocation? = nil
+    /// The system's appearance, asked for on every attach, to be there before the config runs.
+    public var background: (@MainActor @Sendable () -> Background)? = nil
 
     public init(
       executableURL: URL,
@@ -398,7 +406,8 @@ public final class Neovim: Sendable {
     try await api.nvimExecLua(code: Self.installModulesLua, args: [.dictionary(modules)])
 
     let initLua = try String(contentsOf: configuration.nimbInitURL, encoding: .utf8)
-    try await api.nvimExecLua(code: initLua, args: [])
+    let background = await configuration.background?()
+    try await api.nvimExecLua(code: initLua, args: background.map { [.string($0.rawValue)] } ?? [])
   }
 
   private func sendClientInfo() async throws {
