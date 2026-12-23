@@ -6,6 +6,8 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-23
+
 ### Added
 
 - **About Nimb** has its own window, where the cursor writes out the logo. It also
@@ -147,7 +149,8 @@ Neovim 0.13.0.
   waits for closed files as `$EDITOR`.
 - `:NimbSettings`, `:NimbNewWindow` and `:checkhealth nimb-gui`.
 
-[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/foxacid7cd/Nimb/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/foxacid7cd/Nimb/compare/v0.4.0...v0.6.0
 [0.4.0]: https://github.com/foxacid7cd/Nimb/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/foxacid7cd/Nimb/compare/v0.2.0...v0.3.0
