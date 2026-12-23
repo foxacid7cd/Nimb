@@ -266,8 +266,8 @@ final class EditorSession: Rendering {
     }
   }
 
-  /// 'guifont' and 'linespace' together, so a batch changing both ends in one
-  /// font rather than the second undoing the first.
+  /// 'guifont', 'guifontwide' and 'linespace' together, so a batch changing
+  /// several ends in one font rather than one undoing another.
   private func applyFontOptionsIfNeeded(state: State) {
     // Before startup ends these are Neovim's defaults, which would show for a
     // frame before the config replaces them.
@@ -281,17 +281,14 @@ final class EditorSession: Rendering {
         delegate?.sessionDidRequestFontPanel(self)
         return
       }
-      let resolved = Font.parseGuifont(guifont)
-        .lazy
-        .compactMap { entry in
-          NSFont(name: entry.name, size: entry.size ?? state.latestFont.appKit().pointSize)
-        }
-        .first
-      if let resolved {
+      if let resolved = resolve(guifont, defaultSize: state.latestFont.appKit().pointSize) {
         font = Font(resolved)
         UserDefaults.standard.set(guifont, forKey: "lastGuifont")
       }
     }
+    font = font.withWide(
+      state.rawOptions["guifontwide"]?.string.flatMap { resolve($0, defaultSize: font.appKit().pointSize) },
+    )
     if case let .integer(lineSpace)? = state.rawOptions["linespace"] {
       font = font.withLineSpace(Double(lineSpace))
     } else {
@@ -301,6 +298,14 @@ final class EditorSession: Rendering {
     if font != state.latestFont {
       apply(font: font, state: state)
     }
+  }
+
+  /// The first font of an option's list that is installed.
+  private func resolve(_ guifont: String, defaultSize: Double) -> NSFont? {
+    Font.parseGuifont(guifont)
+      .lazy
+      .compactMap { NSFont(name: $0.name, size: $0.size ?? defaultSize) }
+      .first
   }
 
   private func apply(font: Font, state: State) {

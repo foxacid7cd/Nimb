@@ -412,6 +412,7 @@ public struct DrawRun: Sendable {
       let appKitFont = font.appKit(
         isBold: isBold,
         isItalic: isItalic,
+        isDoubleWidth: isDoubleWidth,
       )
 
       // CFAttributedString with a prebuilt attribute dictionary: a Swift
@@ -419,7 +420,7 @@ public struct DrawRun: Sendable {
       let attributedString = CFAttributedStringCreate(
         nil,
         text as CFString,
-        font.attributes(isBold: isBold, isItalic: isItalic),
+        font.attributes(isBold: isBold, isItalic: isItalic, isDoubleWidth: isDoubleWidth),
       )!
 
       let ctTypesetter = CTTypesetterCreateWithAttributedStringAndOptions(
@@ -442,8 +443,8 @@ public struct DrawRun: Sendable {
         } else {
           (font.cellWidth - bounds.width / Double(cellsCount)) / 2
         }
-      // The main font's leading rather than the line's, which only counts it
-      // when a main font glyph is in the run: a wide character's filler came
+      // The font's leading rather than the line's, which only counts it when a
+      // glyph of that font is in the run: a wide character's filler came
       // and went with the highlight, moving the character up and down.
       let yOffset = (font.cellHeight - (ascent + descent + CTFontGetLeading(appKitFont))) / 2 + descent
       let offset = CGPoint(x: xOffset, y: yOffset)
@@ -1036,6 +1037,7 @@ public final class GlobalDrawRunsCache: Sendable {
   public struct Key: Hashable, Sendable {
     public var content: RowPartContent
     public var fontID: Int
+    public var wideFontID: Int? = nil
     public var lineSpace: Double
     public var isBold: Bool
     public var isItalic: Bool
@@ -1055,6 +1057,7 @@ public final class GlobalDrawRunsCache: Sendable {
     ) {
       self.content = content
       fontID = font.id
+      wideFontID = font.wideID
       lineSpace = font.lineSpace
       self.isBold = isBold
       self.isItalic = isItalic
@@ -1066,6 +1069,7 @@ public final class GlobalDrawRunsCache: Sendable {
     public static func == (lhs: Self, rhs: Self) -> Bool {
       lhs.contentHash == rhs.contentHash
         && lhs.fontID == rhs.fontID
+        && lhs.wideFontID == rhs.wideFontID
         && lhs.isBold == rhs.isBold
         && lhs.isItalic == rhs.isItalic
         && lhs.isLigaturesEnabled == rhs.isLigaturesEnabled

@@ -12,8 +12,15 @@ public struct Font: Sendable, Hashable {
 
   private var wrapped: FontBridge.WrappedFont
 
+  /// 'guifontwide': what double-width characters are drawn with, if not `wrapped`.
+  private var wide: FontBridge.WrappedFont? = nil
+
   public var id: Int {
     wrapped.index
+  }
+
+  public var wideID: Int? {
+    wide?.index
   }
 
   public var cellSize: CGSize {
@@ -40,12 +47,14 @@ public struct Font: Sendable, Hashable {
 
   public static func == (lhs: Font, rhs: Font) -> Bool {
     lhs.id == rhs.id
+      && lhs.wideID == rhs.wideID
       && lhs.lineSpace == rhs.lineSpace
       && lhs.isLigaturesEnabled == rhs.isLigaturesEnabled
   }
 
   public func hash(into hasher: inout Hasher) {
     hasher.combine(id)
+    hasher.combine(wideID)
     hasher.combine(lineSpace)
     hasher.combine(isLigaturesEnabled)
   }
@@ -56,14 +65,22 @@ public struct Font: Sendable, Hashable {
     return font
   }
 
+  @MainActor
+  public func withWide(_ appKit: NSFont?) -> Font {
+    var font = self
+    font.wide = appKit.map(FontBridge.shared.wrap)
+    return font
+  }
+
   public func withLigaturesEnabled(_ isLigaturesEnabled: Bool) -> Font {
     var font = self
     font.isLigaturesEnabled = isLigaturesEnabled
     return font
   }
 
-  public func appKit(isBold: Bool = false, isItalic: Bool = false) -> NSFont {
-    if isBold, isItalic {
+  public func appKit(isBold: Bool = false, isItalic: Bool = false, isDoubleWidth: Bool = false) -> NSFont {
+    let wrapped = isDoubleWidth ? wide ?? wrapped : wrapped
+    return if isBold, isItalic {
       wrapped.boldItalic
     } else if isBold {
       wrapped.bold
@@ -76,7 +93,8 @@ public struct Font: Sendable, Hashable {
 
   /// The CoreText attribute dictionary for one trait combination, built once
   /// per font so no Swift dictionary is bridged per shaped run.
-  public func attributes(isBold: Bool = false, isItalic: Bool = false) -> CFDictionary {
+  public func attributes(isBold: Bool = false, isItalic: Bool = false, isDoubleWidth: Bool = false) -> CFDictionary {
+    let wrapped = isDoubleWidth ? wide ?? wrapped : wrapped
     let attributes = isLigaturesEnabled ? wrapped.attributes : wrapped.disabledLigatureAttributes
     return attributes[FontBridge.WrappedFont.variantIndex(isBold: isBold, isItalic: isItalic)]
   }

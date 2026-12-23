@@ -51,6 +51,35 @@ struct FontTests {
     #expect(Set([font, font.withLineSpace(1), font.withLigaturesEnabled(false), font.withLineSpace(0)]).count == 3)
   }
 
+  @Test func `'guifontwide' draws double-width characters only`() throws {
+    let font = try font("Menlo-Regular", 13)
+    let wide = try #require(NSFont(name: "HiraginoSans-W3", size: 15))
+    let both = font.withWide(wide)
+    #expect(both.cellSize == font.cellSize)
+    #expect(both.appKit().familyName == "Menlo")
+    #expect(both.appKit(isDoubleWidth: true).familyName == wide.familyName)
+    #expect(both.appKit(isDoubleWidth: true).pointSize == 15)
+    #expect(font.appKit(isDoubleWidth: true).familyName == "Menlo")
+    #expect(both != font)
+    #expect(both.withWide(nil) == font)
+
+    func fonts(_ text: String, isDoubleWidth: Bool, font: Font) -> [String?] {
+      let content = RowPartContent.text(text, cellsCount: isDoubleWidth ? 2 : text.count, isDoubleWidth: isDoubleWidth)
+      let run = DrawRun(
+        rowPartContent: content,
+        originColumn: 0,
+        highlightID: 0,
+        font: font,
+        isBold: false,
+        isItalic: false,
+      )
+      return run.glyphRuns?.map(\.appKitFont.familyName) ?? []
+    }
+    #expect(fonts("字 ", isDoubleWidth: true, font: both) == [wide.familyName])
+    #expect(fonts("字 ", isDoubleWidth: true, font: font) != [wide.familyName])
+    #expect(fonts("ab", isDoubleWidth: false, font: both) == ["Menlo"])
+  }
+
   private func font(_ name: String, _ size: Double) throws -> Font {
     try Font(#require(NSFont(name: name, size: size)))
   }

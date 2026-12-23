@@ -22,6 +22,8 @@ Notable changes to Nimb. The format follows
 - The search field in the Help menu finds Neovim's help.
 - **File → Connect to Running Neovim** lists the servers to connect to, as
   `:connect` does.
+- `guifontwide` sets the font of double-width characters, such as Chinese and
+  Japanese.
 
 ### Changed
 
