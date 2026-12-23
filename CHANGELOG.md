@@ -23,6 +23,11 @@ Notable changes to Nimb. The format follows
 - **File → Connect to Running Neovim** lists the servers to connect to, as
   `:connect` does.
 
+### Changed
+
+- Dropping files types their paths at the cursor: quoted in a terminal, escaped in
+  a command line. Hold ⌥ to open them in the window instead, as every drop did.
+
 ## [0.8.1] - 2026-12-24
 
 ### Fixed

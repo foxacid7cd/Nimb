@@ -282,6 +282,31 @@ function M.drop_paths(window, paths)
   return M.open_paths(paths)
 end
 
+---Types paths at the cursor of the window they are dropped on, or in the command
+---line, the way what is there reads them.
+---@param window integer?
+---@param paths string[]
+function M.insert_paths(window, paths)
+  local is_command_line = vim.fn.mode() == "c"
+  if window and vim.api.nvim_win_is_valid(window) and not is_command_line then
+    vim.api.nvim_set_current_win(window)
+  end
+  local text
+  if is_command_line then
+    text = table.concat(vim.fn.getcmdtype() == ":" and vim.tbl_map(vim.fn.fnameescape, paths) or paths, " ")
+  elseif vim.bo.buftype == "terminal" then
+    text = table.concat(
+      vim.tbl_map(function(path)
+        return path:find("[^%w/._~+=:@,-]") and vim.fn.shellescape(path) or path
+      end, paths),
+      " "
+    ) .. " "
+  else
+    text = table.concat(paths, "\n")
+  end
+  vim.api.nvim_paste(text, false, -1)
+end
+
 ---Sets 'langmap' to what Nimb derived from the keyboard layout, unless the
 ---user set one of their own.
 ---@param value string

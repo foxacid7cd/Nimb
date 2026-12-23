@@ -27,11 +27,12 @@ struct APICommandsTests {
 
   @Test func `nimb-gui functions get their arguments, nil included`() async throws {
     let entries: [Value] = [["echo", [[0, "a", 0]], false]]
-    let requests = try await sent(7) { api in
+    let requests = try await sent(8) { api in
       api.scrollWindow(Self.window, toTopLine: 40)
       api.openPath("/a b", line: 3, column: nil, in: Self.window)
       api.dropPaths(["/a", "/b"], on: nil)
       api.dropPaths(["/a"], on: Self.window)
+      api.insertPaths(["/a", "/b"], in: Self.window)
       api.setCommandLinePosition(.init(column: 2, row: 7))
       api.setCommandLinePosition(nil)
       api.showMessageHistory(.init(entries: entries, prevCmd: true))
@@ -42,6 +43,7 @@ struct APICommandsTests {
       lua("open_path(...)", [window, "/a b", 3, .nil]),
       lua("drop_paths(...)", [.nil, ["/a", "/b"]]),
       lua("drop_paths(...)", [window, ["/a"]]),
+      lua("insert_paths(...)", [window, ["/a", "/b"]]),
       lua("set_cmdline_position(...)", [7, 2]),
       lua("set_cmdline_position()", []),
       lua("show_messages(...)", [.array(entries), true]),

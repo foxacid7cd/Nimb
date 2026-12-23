@@ -302,18 +302,21 @@ public class GridsView: NSView, Rendering {
     canAcceptDrop(sender) ? .copy : []
   }
 
-  /// Files open in the window they are dropped on, text is pasted at the
-  /// cursor, as a terminal does with a drop.
+  /// Files and text are typed at the cursor, as a terminal does with a drop.
+  /// With Option down, files open in the window they are dropped on.
   override public func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
     let pasteboard = sender.draggingPasteboard
     if
       let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
       !urls.isEmpty
     {
-      store.api.dropPaths(
-        urls.map { $0.path(percentEncoded: false) },
-        on: windowID(at: sender.draggingLocation),
-      )
+      let paths = urls.map { $0.path(percentEncoded: false) }
+      let windowID = windowID(at: sender.draggingLocation)
+      if NSEvent.modifierFlags.contains(.option) {
+        store.api.dropPaths(paths, on: windowID)
+      } else {
+        store.api.insertPaths(paths, in: windowID)
+      }
       return true
     }
     if let text = pasteboard.string(forType: .string), !text.isEmpty {
