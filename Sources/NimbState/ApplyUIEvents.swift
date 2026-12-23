@@ -154,7 +154,8 @@ public extension Actions {
         updatedLayout(forGridWithID: gridID)
       }
 
-      // The scrolled messages as text, without the blank lines around them.
+      // The scrolled messages, if they are a question: Neovim ends one with a
+      // newline, unlike what `:echo` leaves there.
       func scrolledMessageLines(outerRowsCount: Int) -> [[CommandLine.Chunk]] {
         guard let messages = state.scrolledMessages, let cells = state.grids[messages.gridID]?.layout.cells else {
           return []
@@ -172,6 +173,9 @@ public extension Actions {
             }
           }
           return chunks
+        }
+        guard lines.last?.isEmpty == true else {
+          return []
         }
         return Array(lines.drop(while: \.isEmpty).reversed().drop(while: \.isEmpty).reversed())
       }

@@ -113,6 +113,20 @@ struct CommandLineTests {
     harness.expectClean()
   }
 
+  @Test func `a prompt leaves alone messages that are not its question`() throws {
+    var harness = try harness()
+    try harness.redraw(
+      Redraw.call("grid_resize", [3, 40, 20]),
+      Redraw.call("msg_set_pos", [3, 18, true, " ", 200, 1]),
+      Redraw.call("grid_line", [3, 0, 0, [["a", 0]], false], [3, 1, 0, [["b", 0]], false]),
+      show("", at: 0, firstCharacter: "", prompt: "Name: "),
+      Redraw.flush,
+    )
+    #expect(try text(harness) == ["  Name:"])
+    #expect(harness.state.grids[3]?.isHidden == false)
+    harness.expectClean()
+  }
+
   @Test func `a question too long for the panel stays where Neovim printed it`() throws {
     var harness = try harness()
     try harness.redraw(
