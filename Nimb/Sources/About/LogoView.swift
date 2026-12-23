@@ -41,8 +41,13 @@ struct LogoView: View {
     colorScheme == .dark ? Color(red: 0.957, green: 0.969, blue: 1) : Color(red: 0.078, green: 0.125, blue: 0.247)
   }
 
+  /// Orange in Debug builds, as in their icon.
   private var accent: Color {
-    colorScheme == .dark ? Color(red: 0.357, green: 0.906, blue: 0.769) : Color(red: 0.184, green: 0.42, blue: 1)
+    #if DEBUG
+      colorScheme == .dark ? Color(red: 1, green: 0.624, blue: 0.263) : Color(red: 0.91, green: 0.459, blue: 0.039)
+    #else
+      colorScheme == .dark ? Color(red: 0.357, green: 0.906, blue: 0.769) : Color(red: 0.184, green: 0.42, blue: 1)
+    #endif
   }
 
   /// The left edge springs back faster than the right one, which smears the

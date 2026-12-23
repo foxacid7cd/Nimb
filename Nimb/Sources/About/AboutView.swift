@@ -15,7 +15,11 @@ struct AboutView: View {
     let info = Bundle.main.infoDictionary
     let version = info?["CFBundleShortVersionString"] as? String ?? ""
     let build = info?["CFBundleVersion"] as? String ?? ""
-    return "Version \(version) (\(build))"
+    #if DEBUG
+      return "Version \(version) (\(build)), Debug"
+    #else
+      return "Version \(version) (\(build))"
+    #endif
   }
 
   private var copyright: String {
