@@ -40,5 +40,7 @@ final class AboutWindowController: NSWindowController {
       window.center()
     }
     showWindow(nil)
+    // With keyboard navigation on, the first link would open with a focus ring.
+    window?.makeFirstResponder(nil)
   }
 }
