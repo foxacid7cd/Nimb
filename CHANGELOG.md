@@ -15,9 +15,8 @@ Notable changes to Nimb. The format follows
 - The close button has the usual dot while a buffer has unsaved changes.
 - **Edit → Find** with the usual shortcuts: ⌘F, ⌘G, ⇧⌘G and ⌘E. Searches go
   through the find pasteboard, so text searched for in Safari can be found in
-  Nimb with ⌘G, and the other way around. ⌘F opens with that text, which typing
-  replaces. A shortcut the config maps, such as
-  `<D-f>`, still runs that mapping.
+  Nimb with ⌘G, and the other way around. ⌘F opens with it filled in. A shortcut
+  the config maps, such as `<D-f>`, still runs that mapping.
 - The Services menu gets the selected text, and a service can replace it. Folders
   in Finder have **New Nimb Window at Folder**.
 - The search field in the Help menu finds Neovim's help.

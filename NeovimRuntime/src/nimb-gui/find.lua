@@ -105,36 +105,20 @@ local function type_command(keys)
   vim.api.nvim_feedkeys(vim.keycode(prefix .. keys), "nt", false)
 end
 
-local prompt_namespace = vim.api.nvim_create_namespace("nimb-find-prompt")
-local prompt_pattern = ""
+local prompt_pattern
 
----Fills in the prompt just opened. As in a text field that opens with its text
----selected, typing replaces it, and any other key keeps it to edit.
 function M.fill_prompt()
-  if prompt_pattern == "" then
-    return
-  end
   vim.fn.setcmdline(prompt_pattern)
-  vim.on_key(function(key, typed)
-    local name = vim.fn.keytrans(key)
-    if typed == "" or name == "<MouseMove>" then
-      return
-    end
-    vim.on_key(nil, prompt_namespace)
-    local is_deletion = name == "<BS>" or name == "<C-H>" or name == "<Del>"
-    if is_deletion or not key:find("^[%c\128]") then
-      vim.api.nvim_feedkeys("\21" .. (is_deletion and "" or key), "ni", true)
-      return ""
-    end
-  end, prompt_namespace)
 end
 
----Starts a search with what Find Next would look for.
+---Starts a search, with what another app searched for since the last one.
 function M.prompt()
-  if not run_mapping("<D-f>") and vim.fn.mode() ~= "c" then
-    prompt_pattern = latest_pattern()
-    type_command("/<Cmd>lua require('nimb-gui').find.fill_prompt()<CR>")
+  if run_mapping("<D-f>") or vim.fn.mode() == "c" then
+    return
   end
+  prompt_pattern = latest_pattern()
+  local is_filled = prompt_pattern ~= shared_pattern
+  type_command(is_filled and "/<Cmd>lua require('nimb-gui').find.fill_prompt()<CR>" or "/")
 end
 
 ---Goes on down or up the buffer, whichever way the search was typed.
