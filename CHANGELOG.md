@@ -33,7 +33,8 @@ Notable changes to Nimb. The format follows
 
 - `'background'` follows the light or dark appearance of macOS, as it follows the
   terminal's in a terminal. Neovim's own colors and colorschemes that have both
-  change with it. Setting `background` in the config turns this off.
+  change with it. Settings → Appearance can keep it light or dark, and setting
+  `background` in the config turns this off.
 - Dropping files types their paths at the cursor: quoted in a terminal, escaped in
   a command line. Hold ⌥ to open them in the window instead, as every drop did.
   A hint at the bottom of the window says so during the drag.

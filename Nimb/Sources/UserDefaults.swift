@@ -41,6 +41,35 @@ enum OptionAsMeta: String, CaseIterable {
   }
 }
 
+/// What the app looks like, and so the 'background' its Neovims are given.
+enum AppAppearance: String, CaseIterable {
+  case system
+  case light
+  case dark
+
+  var title: String {
+    switch self {
+    case .system:
+      "System"
+    case .light:
+      "Light"
+    case .dark:
+      "Dark"
+    }
+  }
+
+  var appKit: NSAppearance? {
+    switch self {
+    case .system:
+      nil
+    case .light:
+      NSAppearance(named: .aqua)
+    case .dark:
+      NSAppearance(named: .darkAqua)
+    }
+  }
+}
+
 extension MessagesCorner {
   var title: String {
     switch self {
@@ -66,6 +95,15 @@ extension UserDefaults {
     }
     set {
       set(newValue.rawValue, forKey: "optionAsMeta")
+    }
+  }
+
+  var appAppearance: AppAppearance {
+    get {
+      string(forKey: "appearance").flatMap(AppAppearance.init(rawValue:)) ?? .system
+    }
+    set {
+      set(newValue.rawValue, forKey: "appearance")
     }
   }
 

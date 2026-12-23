@@ -361,7 +361,7 @@ end
 
 local applied_background
 
----Sets 'background' to the system's appearance, as Neovim itself does to a
+---Sets 'background' to Nimb's appearance, as Neovim itself does to a
 ---terminal's, unless the config or the user set it.
 ---@param value "dark"|"light"
 function M.set_background(value)

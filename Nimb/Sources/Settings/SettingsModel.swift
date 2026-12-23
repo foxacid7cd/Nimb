@@ -70,6 +70,13 @@ final class SettingsModel {
     }
   }
 
+  var appAppearance = UserDefaults.standard.appAppearance {
+    didSet {
+      UserDefaults.standard.appAppearance = appAppearance
+      NSApplication.shared.appearance = appAppearance.appKit
+    }
+  }
+
   var isLigaturesEnabled = UserDefaults.standard.isLigaturesEnabled {
     didSet {
       UserDefaults.standard.isLigaturesEnabled = isLigaturesEnabled

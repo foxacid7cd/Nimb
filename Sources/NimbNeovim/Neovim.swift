@@ -81,7 +81,7 @@ public final class Neovim: Sendable {
     public var usesLoginShell: Bool
     /// Its environment stands in for the login shell's.
     public var invocation: Invocation? = nil
-    /// The system's appearance, asked for on every attach, to be there before the config runs.
+    /// The application's appearance, asked for on every attach, to be there before the config runs.
     public var background: (@MainActor @Sendable () -> Background)? = nil
 
     public init(

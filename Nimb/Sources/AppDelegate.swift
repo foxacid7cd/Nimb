@@ -47,6 +47,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   public func applicationDidFinishLaunching(_: Notification) {
+    NSApplication.shared.appearance = UserDefaults.standard.appAppearance.appKit
+
     // Applied here rather than from isDebugUpdated, which never carries it: the
     // flag is restored into the initial state rather than toggled into it.
     renderStats.isEnabled = UserDefaults.standard.debug.isFrameStatsLoggingEnabled

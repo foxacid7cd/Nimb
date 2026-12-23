@@ -26,8 +26,8 @@ final class EditorSession: Rendering {
     case close
   }
 
-  /// The application's, since a window's own follows the colorscheme.
-  private static var systemBackground: Neovim.Background {
+  /// By the application's appearance, since a window's own follows the colorscheme.
+  private static var background: Neovim.Background {
     NSApplication.shared.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
   }
 
@@ -85,7 +85,7 @@ final class EditorSession: Rendering {
     initialFont = initialState.font
     var configuration = Neovim.Configuration.bundled
     configuration.invocation = invocation
-    configuration.background = { Self.systemBackground }
+    configuration.background = { Self.background }
     let neovim = Neovim(workingDirectory: workingDirectory, configuration: configuration)
     neovim.api.handleRequests(with: Clipboard.handle)
     self.neovim = neovim
@@ -192,7 +192,7 @@ final class EditorSession: Rendering {
     guard isNeovimAttached else {
       return
     }
-    store.api.setBackground(Self.systemBackground)
+    store.api.setBackground(Self.background)
   }
 
   /// After VimEnter, so a 'langmap' the user's config set is there to keep.

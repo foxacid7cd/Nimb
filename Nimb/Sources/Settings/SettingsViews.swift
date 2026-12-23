@@ -90,6 +90,15 @@ struct SettingsAppearanceView: View {
   var body: some View {
     Form {
       Section {
+        Picker(selection: $model.appAppearance) {
+          ForEach(AppAppearance.allCases, id: \.self) { Text($0.title) }
+        } label: {
+          Text("Appearance")
+          Text("Sets 'background' in Neovim, unless your config does. The colorscheme has to support both.")
+        }
+      }
+
+      Section {
         LabeledContent {
           HStack {
             Button("Reset", action: model.resetFont)
