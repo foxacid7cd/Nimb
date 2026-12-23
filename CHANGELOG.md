@@ -15,6 +15,8 @@ Notable changes to Nimb. The format follows
 
 - Nimb has a new icon, which follows the dark, clear and tinted icon styles of
   macOS 26 and later.
+- ⌘W closes the window in front, as in other Mac apps, Settings included. It used
+  to close the current Neovim split, which `:q` and `<C-w>q` still do.
 
 ## [0.6.0] - 2026-12-23
 

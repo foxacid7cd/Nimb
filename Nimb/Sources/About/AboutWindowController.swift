@@ -4,20 +4,8 @@ import AppKit
 import SwiftUI
 
 final class AboutWindowController: NSWindowController {
-  private class Panel: NSPanel {
-    /// The Close Window menu item closes the editor's window, not this one.
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-      let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-      if modifiers.subtracting(.capsLock) == .command, event.charactersIgnoringModifiers?.lowercased() == "w" {
-        performClose(nil)
-        return true
-      }
-      return super.performKeyEquivalent(with: event)
-    }
-  }
-
   init() {
-    let panel = Panel(
+    let panel = NSPanel(
       contentRect: .init(x: 0, y: 0, width: 360, height: 300),
       styleMask: [.closable, .titled, .fullSizeContentView],
       backing: .buffered,

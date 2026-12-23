@@ -47,11 +47,6 @@ final class MainMenuController: NSObject, Rendering {
     action: #selector(handleSaveAs),
     keyEquivalent: "s",
   )
-  private let closeWindowMenuItem = NSMenuItem(
-    title: "Close Window",
-    action: #selector(handleCloseWindow),
-    keyEquivalent: "w",
-  )
   private let editMenu = NSMenu(title: "Edit")
   private let undoItem = NSMenuItem(
     title: "Undo",
@@ -157,8 +152,7 @@ final class MainMenuController: NSObject, Rendering {
     saveAsMenuItem.keyEquivalentModifierMask = [.shift, .command]
     fileMenu.addItem(saveAsMenuItem)
     fileMenu.addItem(.separator())
-    closeWindowMenuItem.target = self
-    fileMenu.addItem(closeWindowMenuItem)
+    fileMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
 
     let editMenu = NSMenu(title: "Edit")
     undoItem.target = self
@@ -327,10 +321,6 @@ final class MainMenuController: NSObject, Rendering {
       name: name,
       type: buftype,
     )
-  }
-
-  @objc private func handleCloseWindow() {
-    store.api.nimbFast(method: "close")
   }
 
   @objc private func handleQuit() {
