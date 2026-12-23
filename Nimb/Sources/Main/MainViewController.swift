@@ -139,7 +139,10 @@ public class MainViewController: NSViewController, Rendering {
     if let window = view.window {
       let titleBarHeight = window.contentView!.frame.height - window
         .contentLayoutRect.height
-      tablineView.preferredViewHeight = titleBarHeight
+      // Zero in full screen, where the system's title bar is in a window of its own.
+      if titleBarHeight > 0 {
+        tablineView.preferredViewHeight = titleBarHeight
+      }
     }
   }
 
@@ -189,6 +192,10 @@ public class MainViewController: NSViewController, Rendering {
     return outerGridSize
   }
 
+  func setTrafficLightsShown(_ areShown: Bool) {
+    tablineView.areTrafficLightsShown = areShown
+  }
+
   func requestOuterGridSize(_ size: IntegerSize) {
     reportOuterGridSizeChangedContinuation.yield(size)
   }
@@ -225,7 +232,11 @@ public class MainViewController: NSViewController, Rendering {
   }
 
   @objc private func handleTablineDoubleClick(_: NSClickGestureRecognizer) {
-    guard let window = view.window, let screen = window.screen ?? .main else {
+    guard
+      let window = view.window,
+      !window.styleMask.contains(.fullScreen),
+      let screen = window.screen ?? .main
+    else {
       return
     }
 

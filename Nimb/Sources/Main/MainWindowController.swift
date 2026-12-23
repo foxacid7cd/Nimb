@@ -270,6 +270,14 @@ extension MainWindowController: NSWindowDelegate {
     frameBeforeFullScreen = customWindow.frame
   }
 
+  public func windowDidEnterFullScreen(_: Notification) {
+    viewController.setTrafficLightsShown(false)
+  }
+
+  public func windowWillExitFullScreen(_: Notification) {
+    viewController.setTrafficLightsShown(true)
+  }
+
   public func windowDidExitFullScreen(_: Notification) {
     frameBeforeFullScreen = nil
   }

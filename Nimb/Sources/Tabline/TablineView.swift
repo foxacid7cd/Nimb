@@ -5,7 +5,7 @@ import NimbNeovim
 import NimbState
 
 final class TablineView: NSVisualEffectView, Rendering {
-  private static let trafficLightsTrailing: CGFloat = 76
+  private static let edgeInset: CGFloat = 10
 
   override var intrinsicContentSize: NSSize {
     .init(width: NSView.noIntrinsicMetric, height: preferredViewHeight)
@@ -21,7 +21,14 @@ final class TablineView: NSVisualEffectView, Rendering {
     }
   }
 
+  var areTrafficLightsShown = true {
+    didSet {
+      updateModeViewLeading()
+    }
+  }
+
   private let store: Store
+  private var trafficLightsTrailing: CGFloat = 76
   private let modeView = TablineModeView()
   private var modeViewLeadingConstraint: NSLayoutConstraint! = nil
   private let bufferButton = TablineItemView()
@@ -44,7 +51,7 @@ final class TablineView: NSVisualEffectView, Rendering {
     (self as NSVisualEffectView).state = .followsWindowActiveState
 
     addSubview(modeView)
-    modeViewLeadingConstraint = modeView.leading(to: self, offset: Self.trafficLightsTrailing)
+    modeViewLeadingConstraint = modeView.leading(to: self, offset: trafficLightsTrailing)
     modeView.centerY(to: self)
 
     bufferButton.isHidden = true
@@ -67,7 +74,7 @@ final class TablineView: NSVisualEffectView, Rendering {
     tabsControl.action = #selector(tabSelected)
     tabsControl.isHidden = true
     addSubview(tabsControl)
-    tabsControl.trailing(to: self, offset: -10)
+    tabsControl.trailing(to: self, offset: -Self.edgeInset)
     tabsControl.centerY(to: self)
     tabsControl.widthToSuperview(nil, multiplier: 0.3, relation: .equalOrLess)
 
@@ -96,7 +103,8 @@ final class TablineView: NSVisualEffectView, Rendering {
       return
     }
     let buttonFrame = zoomButton.convert(zoomButton.bounds, to: self)
-    modeViewLeadingConstraint.constant = max(Self.trafficLightsTrailing, buttonFrame.maxX + 14)
+    trafficLightsTrailing = max(trafficLightsTrailing, buttonFrame.maxX + 14)
+    updateModeViewLeading()
   }
 
   /// Anything reaching here is empty title bar, which drags the window.
@@ -155,6 +163,10 @@ final class TablineView: NSVisualEffectView, Rendering {
     {
       reloadTabpages()
     }
+  }
+
+  private func updateModeViewLeading() {
+    modeViewLeadingConstraint.constant = areTrafficLightsShown ? trafficLightsTrailing : Self.edgeInset
   }
 
   private func reloadBuffers() {
