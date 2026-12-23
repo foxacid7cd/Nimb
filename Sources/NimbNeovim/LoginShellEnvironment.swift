@@ -15,7 +15,7 @@ enum LoginShellEnvironment {
 
   private static let marker = "NIMB_LOGIN_SHELL_ENVIRONMENT"
 
-  private static var cacheURL: URL {
+  static var defaultCacheURL: URL {
     FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
       .appending(path: Bundle.main.bundleIdentifier ?? "Nimb")
       .appending(path: "login-shell-environment.json")
@@ -23,9 +23,14 @@ enum LoginShellEnvironment {
 
   /// The shell starts from base. Nil when the shell fails, which leaves
   /// starting Neovim through it to the caller.
-  static func resolve(shell: String, base: [String: String]) async -> [String: String]? {
+  static func resolve(
+    shell: String,
+    base: [String: String],
+    cacheURL: URL = defaultCacheURL,
+  ) async
+  -> [String: String]? {
     if
-      let cache = loadCache(),
+      let cache = loadCache(at: cacheURL),
       cache.shell == shell,
       cache.base == base,
       !startupFilesChanged(since: cache.capturedAt, environment: cache.environment)
@@ -33,7 +38,7 @@ enum LoginShellEnvironment {
       Task.detached(priority: .background) {
         let capturedAt = Date.now
         if let environment = capture(shell: shell, base: base) {
-          saveCache(.init(shell: shell, base: base, environment: environment, capturedAt: capturedAt))
+          saveCache(.init(shell: shell, base: base, environment: environment, capturedAt: capturedAt), at: cacheURL)
         }
       }
       return cache.environment
@@ -44,7 +49,7 @@ enum LoginShellEnvironment {
       capture(shell: shell, base: base)
     }.value
     if let environment {
-      saveCache(.init(shell: shell, base: base, environment: environment, capturedAt: capturedAt))
+      saveCache(.init(shell: shell, base: base, environment: environment, capturedAt: capturedAt), at: cacheURL)
     }
     return environment
   }
@@ -119,19 +124,18 @@ enum LoginShellEnvironment {
     }
   }
 
-  private static func loadCache() -> Cache? {
-    guard let data = try? Data(contentsOf: cacheURL) else {
+  private static func loadCache(at url: URL) -> Cache? {
+    guard let data = try? Data(contentsOf: url) else {
       return nil
     }
     return try? JSONDecoder().decode(Cache.self, from: data)
   }
 
   /// Readable by the user alone: the environment can carry tokens.
-  private static func saveCache(_ cache: Cache) {
+  private static func saveCache(_ cache: Cache, at url: URL) {
     guard let data = try? JSONEncoder().encode(cache) else {
       return
     }
-    let url = cacheURL
     try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     FileManager.default.createFile(
       atPath: url.path(percentEncoded: false),

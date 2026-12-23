@@ -1,17 +1,13 @@
 // SPDX-License-Identifier: MIT
 
-// Nonisolated for the same reason GridsSurfaceLayer is: CALayer's drawing entry points
-// are nonisolated in the SDK.
-
-import AppKit
+import CoreGraphics
 import NimbCore
-import NimbRendering
 import NimbState
 
 /// The CoreGraphics/CoreText drawing, shared by both layers. Drawing this way
 /// needs a plain layer, which is what GridCoreGraphicsLayer is for.
-nonisolated enum GridCoreGraphicsRenderer {
-  static func draw(
+public enum GridCoreGraphicsRenderer {
+  public static func draw(
     snapshot: GridDrawSnapshot,
     in ctx: CGContext,
     clipRect: CGRect,
@@ -75,24 +71,24 @@ nonisolated enum GridCoreGraphicsRenderer {
     }
   }
 
-  static func dirtyRects(
-    renderInput: GridRenderInput,
+  public static func dirtyRects(
+    snapshot: GridDrawSnapshot,
+    updates: State.Updates,
     gridID: Grid.ID,
     bounds: CGRect,
   )
     -> [CGRect]
   {
-    let snapshot = renderInput.snapshot
     let upsideDownTransform = CGAffineTransform(scaleX: 1, y: -1)
       .translatedBy(x: 0, y: -Double(snapshot.size.rowsCount) * snapshot.font.cellHeight)
 
-    if renderInput.updates.isFontUpdated || renderInput.updates.isAppearanceUpdated {
+    if updates.isFontUpdated || updates.isAppearanceUpdated {
       return [bounds]
     }
 
     var dirtyRects: [CGRect] = []
 
-    if let gridUpdate = renderInput.updates.gridUpdates[gridID] {
+    if let gridUpdate = updates.gridUpdates[gridID] {
       switch gridUpdate {
       case .dirtyRectangles:
         for rectangle in gridUpdate.coalescedRectangles {
@@ -113,8 +109,8 @@ nonisolated enum GridCoreGraphicsRenderer {
 
     if
       let cursorDrawRun = snapshot.drawRuns.cursorDrawRun,
-      renderInput.updates.isCursorBlinkingPhaseUpdated || renderInput.updates.isBusyUpdated
-      || renderInput.updates.isWindowKeyUpdated
+      updates.isCursorBlinkingPhaseUpdated || updates.isBusyUpdated
+      || updates.isWindowKeyUpdated
     {
       dirtyRects.append(
         (cursorDrawRun.rectangle * snapshot.font.cellSize)

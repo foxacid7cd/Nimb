@@ -91,7 +91,7 @@ public class GridsView: NSView, Rendering {
   private var store: Store
   private var arrangedGridViews = [Grid.ID: GridView]()
   private let surfaceView = GridsSurfaceView()
-  private lazy var scrollSender = ScrollSender(store: store)
+  private lazy var scrollSender = ScrollSender(api: store.api)
   private let messageSeparatorView = MessageSeparatorView()
   private var leftMouseInteractionTarget: GridView? = nil
   private var rightMouseInteractionTarget: GridView? = nil

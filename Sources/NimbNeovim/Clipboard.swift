@@ -6,12 +6,16 @@ import Synchronization
 
 /// Neovim's clipboard provider, so yanks reach this Mac's pasteboard even
 /// from a server on another machine. Called on the RPC reader.
-nonisolated enum Clipboard {
+public enum Clipboard {
   /// What Nimb last wrote, to hand back the register type the pasteboard
   /// cannot carry.
   private static let lastWrite = Mutex<(text: String, regtype: String)?>(nil)
 
-  static func handle(_ request: Message.Request) -> Message.Response.Result {
+  public static func handle(_ request: Message.Request) -> Message.Response.Result {
+    handle(request, pasteboard: .general)
+  }
+
+  static func handle(_ request: Message.Request, pasteboard: NSPasteboard) -> Message.Response.Result {
     switch request.method {
     case "nimb_clipboard_set":
       guard
@@ -21,27 +25,26 @@ nonisolated enum Clipboard {
       else {
         return .failure(.string("Invalid nimb_clipboard_set parameters"))
       }
-      write(lines: lines, regtype: regtype)
+      write(lines: lines, regtype: regtype, to: pasteboard)
       return .success(.nil)
 
     case "nimb_clipboard_get":
-      return .success(read())
+      return .success(read(from: pasteboard))
 
     default:
       return .failure(.string("Nimb does not handle \(request.method)"))
     }
   }
 
-  private static func write(lines: [String], regtype: String) {
+  private static func write(lines: [String], regtype: String, to pasteboard: NSPasteboard) {
     let text = lines.joined(separator: "\n") + (regtype == "V" ? "\n" : "")
-    let pasteboard = NSPasteboard.general
     pasteboard.clearContents()
     pasteboard.setString(text, forType: .string)
     lastWrite.withLock { $0 = (text, regtype) }
   }
 
-  private static func read() -> Value {
-    let text = NSPasteboard.general.string(forType: .string) ?? ""
+  private static func read(from pasteboard: NSPasteboard) -> Value {
+    let text = pasteboard.string(forType: .string) ?? ""
     let remembered = lastWrite.withLock { $0 }
     let regtype = remembered?.text == text ? remembered!.regtype : (text.hasSuffix("\n") ? "V" : "v")
     var lines = text.components(separatedBy: "\n")

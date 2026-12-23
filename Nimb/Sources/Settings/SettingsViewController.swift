@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 import AppKit
+import NimbState
 import SwiftUI
 
 public final class SettingsViewController: NSTabViewController, Rendering {

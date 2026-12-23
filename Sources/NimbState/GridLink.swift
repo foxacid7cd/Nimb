@@ -4,8 +4,8 @@ import Foundation
 
 /// A URL or path in the text of one grid row, found the way terminals find
 /// them, so it works in any buffer, terminals included.
-struct GridLink: Equatable {
-  enum Target: Equatable {
+public struct GridLink: Equatable {
+  public enum Target: Equatable {
     case url(URL)
     /// Not yet checked against the file system.
     case path(String, line: Int?, column: Int?)
@@ -16,12 +16,12 @@ struct GridLink: Equatable {
   ]
   private static let trailingPunctuation: Set<Character> = [".", ",", ";", ":", "!", "?"]
 
-  var columns: Range<Int>
-  var target: Target
+  public var columns: Range<Int>
+  public var target: Target
 
   /// `characters` has one entry per column, nil for the right half of a wide
   /// character.
-  static func find(in characters: [Character?], at column: Int) -> GridLink? {
+  public static func find(in characters: [Character?], at column: Int) -> GridLink? {
     func isPart(_ index: Int) -> Bool {
       guard let character = characters[index] else {
         return false

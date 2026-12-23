@@ -5,6 +5,7 @@
 
 import AppKit
 import NimbCore
+import NimbRendering
 import NimbState
 import QuartzCore
 import Synchronization
@@ -60,7 +61,8 @@ public final nonisolated class GridCoreGraphicsLayer: CALayer {
     }
 
     for dirtyRect in GridCoreGraphicsRenderer.dirtyRects(
-      renderInput: renderInput,
+      snapshot: renderInput.snapshot,
+      updates: renderInput.updates,
       gridID: gridID,
       bounds: bounds,
     ) {

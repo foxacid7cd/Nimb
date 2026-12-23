@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 import AppKit
+import NimbState
 
 public class SettingsWindowController: NSWindowController, Rendering {
   private class CustomWindow: NSPanel { }

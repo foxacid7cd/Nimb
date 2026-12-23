@@ -1,37 +1,44 @@
 // SPDX-License-Identifier: MIT
 
-import NimbNeovim
-
 /// Sends a window's scroll steps to Neovim, with `mousescroll` set to carry
 /// each one's distance.
-final class ScrollSender {
-  struct Step {
-    var lines: Int
-    var columns: Int
-    var gridID: Int
-    var row: Int
-    var column: Int
-    var modifier: String
+public final class ScrollSender {
+  public struct Step {
+    public var lines: Int
+    public var columns: Int
+    public var gridID: Int
+    public var row: Int
+    public var column: Int
+    public var modifier: String
+
+    public init(lines: Int, columns: Int, gridID: Int, row: Int, column: Int, modifier: String) {
+      self.lines = lines
+      self.columns = columns
+      self.gridID = gridID
+      self.row = row
+      self.column = column
+      self.modifier = modifier
+    }
   }
 
   /// Most lines or columns one step may ask Neovim to scroll. The rest is
   /// dropped, so a hard flick cannot commit to a long redraw.
-  static let maxStep = 15
+  public static let maxStep = 15
 
-  private let store: Store
+  private let api: API
   /// What `mousescroll` was last set to, so it is pushed only on change. nil
   /// until Nimb has set it, and again for a new server.
   private var appliedMouseScroll: (lines: Int, columns: Int)? = nil
 
-  init(store: Store) {
-    self.store = store
+  public init(api: API) {
+    self.api = api
   }
 
-  func reset() {
+  public func reset() {
     appliedMouseScroll = nil
   }
 
-  func send(_ step: Step) {
+  public func send(_ step: Step) {
     // The option and the events go out in one write, in this order, so Neovim
     // has the distance before the step it applies to.
     var calls = [any APIFunction]()
@@ -63,6 +70,6 @@ final class ScrollSender {
         col: step.column,
       ))
     }
-    store.api.fastCallsTransaction(with: calls)
+    api.fastCallsTransaction(with: calls)
   }
 }

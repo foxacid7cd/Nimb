@@ -3,13 +3,12 @@
 import Foundation
 import NimbCore
 import NimbNeovim
-import NimbState
 import QuartzCore
 import Synchronization
 
-/// Nonisolated by design: it is called from key monitors, gesture handlers and
-/// the off-main updates loop alike, and owns no mutable state of its own.
-public final nonisolated class Store: Sendable {
+/// Called from key monitors, gesture handlers and the off-main updates loop
+/// alike, and owns no mutable state of its own.
+public final class Store: Sendable {
   public typealias Update = (
     state: State, updates: State.Updates, redrawReceivedAt: CFTimeInterval?,
   )
@@ -269,11 +268,11 @@ public final nonisolated class Store: Sendable {
     continuation.finish()
   }
 
-  public nonisolated func dispatch(_ action: Action) {
+  public func dispatch(_ action: Action) {
     actionsContinuation.yield(action)
   }
 
-  public nonisolated func dispatchAndWait(_ action: some Action) async {
+  public func dispatchAndWait(_ action: some Action) async {
     await withCheckedContinuation { continuation in
       let result = actionsContinuation.yield(AcknowledgedAction(
         action: action,
@@ -285,7 +284,7 @@ public final nonisolated class Store: Sendable {
     }
   }
 
-  public nonisolated func show(alert: Alert) {
+  public func show(alert: Alert) {
     alertsContinuation.yield(alert)
   }
 }
