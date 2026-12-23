@@ -89,6 +89,44 @@ struct CommandLineTests {
     harness.expectClean()
   }
 
+  @Test func `a prompt takes in the question Neovim printed as a message, and gives it back`() throws {
+    var harness = try harness()
+    try harness.redraw(
+      Redraw.call("grid_resize", [3, 40, 20]),
+      Redraw.call("msg_set_pos", [3, 16, true, " ", 200, 1]),
+      Redraw.call("grid_line", [3, 1, 0, [["O", 0], ["n"], ["e"]], false], [3, 2, 0, [["T", 0], ["w"], ["o"]], false]),
+      Redraw.flush,
+    )
+    #expect(harness.state.grids[3]?.isHidden == false)
+
+    try harness.redraw(show("", at: 0, firstCharacter: "", prompt: "[Y]es, (N)o: "), Redraw.flush)
+    #expect(try text(harness) == ["  One", "  Two", "  [Y]es, (N)o:"])
+    #expect(harness.state.cursor?.position == .init(column: 15, row: 3))
+    #expect(harness.state.grids[3]?.isHidden == true)
+
+    try harness.redraw(Redraw.call("cmdline_hide", [1, false]), Redraw.flush)
+    #expect(harness.state.grids[3]?.isHidden == false)
+
+    try harness.redraw(show("q", at: 1), Redraw.flush)
+    #expect(try text(harness) == ["  :q"])
+    #expect(harness.state.grids[3]?.isHidden == false)
+    harness.expectClean()
+  }
+
+  @Test func `a question too long for the panel stays where Neovim printed it`() throws {
+    var harness = try harness()
+    try harness.redraw(
+      Redraw.call("grid_resize", [3, 40, 20]),
+      Redraw.call("msg_set_pos", [3, 4, true, " ", 200, 1]),
+      Redraw.call("grid_line", [3, 0, 0, [["a", 0]], false], [3, 14, 0, [["b", 0]], false]),
+      show("", at: 0, firstCharacter: "", prompt: "Pick: "),
+      Redraw.flush,
+    )
+    #expect(try text(harness) == ["  Pick:"])
+    #expect(harness.state.grids[3]?.isHidden == false)
+    harness.expectClean()
+  }
+
   @Test func `completions list below the command line, keeping the selected one in view`() throws {
     var harness = try harness()
     let items = (0 ..< 30).map { Value.string("item\($0)") }

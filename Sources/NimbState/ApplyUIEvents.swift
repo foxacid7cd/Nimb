@@ -154,10 +154,49 @@ public extension Actions {
         updatedLayout(forGridWithID: gridID)
       }
 
+      // The scrolled messages as text, without the blank lines around them.
+      func scrolledMessageLines(outerRowsCount: Int) -> [[CommandLine.Chunk]] {
+        guard let messages = state.scrolledMessages, let cells = state.grids[messages.gridID]?.layout.cells else {
+          return []
+        }
+        let lines = (0 ..< min(cells.rowsCount, max(0, outerRowsCount - messages.row))).map { row in
+          var chunks = [CommandLine.Chunk]()
+          for cell in cells.rowSlice(row).reversed().drop(while: \.isWhitespace).reversed() {
+            guard let character = cell.character, cell.hasCharacter else {
+              continue
+            }
+            if chunks.last?.highlightID == cell.highlightID {
+              chunks[chunks.count - 1].text.append(character)
+            } else {
+              chunks.append(.init(highlightID: cell.highlightID, text: String(character)))
+            }
+          }
+          return chunks
+        }
+        return Array(lines.drop(while: \.isEmpty).reversed().drop(while: \.isEmpty).reversed())
+      }
+
+      func setScrolledMessagesHidden(_ isHidden: Bool) {
+        guard let gridID = state.scrolledMessages?.gridID, state.grids[gridID]?.isHidden == !isHidden else {
+          return
+        }
+        state.grids[gridID]!.isHidden = isHidden
+        if isHidden {
+          state.gridsHierarchy.removeNode(id: gridID)
+        } else {
+          state.gridsHierarchy.addNode(id: gridID, parent: Grid.OuterID)
+        }
+        updates.isGridsHierarchyUpdated = true
+        updatedLayout(forGridWithID: gridID)
+      }
+
       func layoutCommandLine() {
         guard let outerSize = state.outerGrid?.size else {
           return
         }
+        state.commandLine.messageLines = state.commandLine.isPrompt
+          ? scrolledMessageLines(outerRowsCount: outerSize.rowsCount)
+          : []
         let commandLine = state.commandLine
         let panel = commandLine.isVisible ? commandLine.panel(outerSize: outerSize, appearance: state.appearance) : nil
         let completionsPanel = panel.flatMap {
@@ -165,6 +204,7 @@ public extension Actions {
         }
         show(panel, inGridWithID: Grid.CommandLineID, compositingIndex: .max - 1)
         show(completionsPanel, inGridWithID: Grid.CompletionsID, compositingIndex: .max)
+        setScrolledMessagesHidden(panel?.showsMessages ?? false)
 
         let cursor = panel?.cursor.map { Cursor(gridID: Grid.CommandLineID, position: $0) }
           ?? state.neovimCursor.flatMap { state.grids[$0.gridID] == nil ? nil : $0 }
@@ -500,6 +540,12 @@ public extension Actions {
               state.grids[params.grid]?.isHidden = false
 
               state.gridsHierarchy.addNode(id: params.grid, parent: Grid.OuterID)
+            }
+
+            let isScrolled = params.scrolled && params.row > 0 && state.grids[params.grid]?.isHidden == false
+            state.scrolledMessages = isScrolled ? (params.grid, params.row) : nil
+            if state.commandLine.isVisible {
+              needsCommandLineLayout = true
             }
 
             updatedLayout(forGridWithID: params.grid)

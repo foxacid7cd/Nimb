@@ -10,6 +10,11 @@ public struct CommandLine: Sendable {
     var highlightID: Highlight.ID
     var text: String
 
+    init(highlightID: Highlight.ID, text: String) {
+      self.highlightID = highlightID
+      self.text = text
+    }
+
     init(raw: Value) throws {
       guard
         case let .array(chunk) = raw,
@@ -48,6 +53,7 @@ public struct CommandLine: Sendable {
     var rectangle: IntegerRectangle
     var rows: [[Cell]]
     var cursor: IntegerPoint? = nil
+    var showsMessages = false
   }
 
   private static let maxCompletionRowsCount = 10
@@ -55,8 +61,15 @@ public struct CommandLine: Sendable {
   var levels = [Int: Level]()
   /// Lines already entered of a command that takes several, such as `:if`.
   var blockLines = [[Chunk]]()
+  /// The question a prompt such as `:confirm`'s is about, which Neovim prints
+  /// as a message.
+  var messageLines = [[Chunk]]()
   var completions = [String]()
   var selectedCompletion = -1
+
+  var isPrompt: Bool {
+    levels.max { $0.key < $1.key }.map { $0.value.firstCharacter.isEmpty && !$0.value.prompt.isEmpty } ?? false
+  }
 
   var isVisible: Bool {
     !levels.isEmpty || !blockLines.isEmpty
@@ -77,21 +90,39 @@ public struct CommandLine: Sendable {
     )
     let highlightID = appearance.observedHighlights[.normalFloat] ?? Highlight.defaultID
 
-    var text = CommandLineText(columnsCount: columnsCount - margin * 4)
-    for line in blockLines {
-      text.startLine()
-      text.append(":", highlightID: highlightID)
-      for chunk in line {
-        text.append(chunk.text, highlightID: chunk.highlightID(over: highlightID, appearance: appearance))
+    func makeText(withMessages: Bool) -> CommandLineText {
+      var text = CommandLineText(columnsCount: columnsCount - margin * 4)
+      func append(_ line: [Chunk]) {
+        for chunk in line {
+          text.append(chunk.text, highlightID: chunk.highlightID(over: highlightID, appearance: appearance))
+        }
       }
+      for line in withMessages ? messageLines : [] {
+        text.startLine()
+        append(line)
+      }
+      for line in blockLines {
+        text.startLine()
+        text.append(":", highlightID: highlightID)
+        append(line)
+      }
+      for (_, level) in levels.sorted(by: { $0.key < $1.key }) {
+        text.startLine()
+        text.append(level, highlightID: highlightID, appearance: appearance)
+      }
+      return text
     }
-    for (_, level) in levels.sorted(by: { $0.key < $1.key }) {
-      text.startLine()
-      text.append(level, highlightID: highlightID, appearance: appearance)
+
+    let maxShownCount = min(outerSize.rowsCount / 2, outerSize.rowsCount - origin.row - margin * 2)
+    var showsMessages = !messageLines.isEmpty
+    var text = makeText(withMessages: showsMessages)
+    if showsMessages, text.rows.count > maxShownCount {
+      showsMessages = false
+      text = makeText(withMessages: false)
     }
 
     // Past half the screen, only the rows around the cursor show.
-    let shownCount = max(1, min(text.rows.count, outerSize.rowsCount / 2, outerSize.rowsCount - origin.row - margin * 2))
+    let shownCount = max(1, min(text.rows.count, maxShownCount))
     let lastRow = text.cursor?.row ?? text.rows.count - 1
     let firstRow = max(0, min(lastRow - shownCount + 1, text.rows.count - shownCount))
 
@@ -110,6 +141,7 @@ public struct CommandLine: Sendable {
       cursor: text.cursor.map { cursor in
         .init(column: cursor.column + side.count, row: cursor.row - firstRow + margin)
       },
+      showsMessages: showsMessages,
     )
   }
 

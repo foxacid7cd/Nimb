@@ -20,6 +20,8 @@ Notable changes to Nimb. The format follows
 
 ### Fixed
 
+- With **Floating command line** on, a question such as "Save changes?" shows
+  above its answers, instead of at the bottom of the window.
 - In full screen the bar with the mode, buffers and tabs keeps its height. Its
   contents used to be drawn over the first lines of text.
 - ⌘W in Settings closes Settings, not a split in the editor behind it.

@@ -299,6 +299,8 @@ public struct State: Sendable {
   /// line while that shows.
   var neovimCursor: Cursor? = nil
   var commandLine = CommandLine()
+  /// Messages that scrolled the screen up, and the row they start at.
+  var scrolledMessages: (gridID: Grid.ID, row: Int)? = nil
 
   /// The font last asked for, whether or not it shows yet.
   public var latestFont: Font {
