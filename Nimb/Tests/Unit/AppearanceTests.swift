@@ -25,6 +25,14 @@ struct AppearanceTests {
     #expect(appearance.backgroundColor(for: 1) == Color(rgb: 0x123456))
   }
 
+  @Test(arguments: [false, true])
+  func `lines without a colour of their own take the colour of the text`(isReverse: Bool) {
+    var highlight = Highlight(id: 1, foregroundColor: .init(rgb: 0x123456), backgroundColor: .init(rgb: 0x654321), isReverse: isReverse)
+    #expect(appearance(highlight).specialColor(for: 1) == Color(rgb: isReverse ? 0x654321 : 0x123456))
+    highlight.specialColor = .init(rgb: 0x00FF00)
+    #expect(appearance(highlight).specialColor(for: 1) == Color(rgb: 0x00FF00))
+  }
+
   @Test(arguments: [(0, 1.0), (30, 0.7), (100, 0.0), (150, 0.0), (-10, 1.0)])
   func `blend makes the background translucent`(blend: Int, alpha: Double) {
     let appearance = appearance(Highlight(id: 1, backgroundColor: .init(rgb: 0x222222), blend: blend))

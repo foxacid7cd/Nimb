@@ -166,9 +166,7 @@ public struct Appearance: Sendable {
       return defaultSpecialColor
     }
 
-    return highlight
-      .specialColor ??
-      (highlight.isReverse ? defaultBackgroundColor : defaultForegroundColor)
+    return highlight.specialColor ?? foregroundColor(for: highlightID)
   }
 }
 
