@@ -94,6 +94,9 @@ public class GridsView: NSView, Rendering {
   private let surfaceView = GridsSurfaceView()
   private lazy var scrollSender = ScrollSender(api: store.api)
   private let messageSeparatorView = MessageSeparatorView()
+  /// Until then the cursor moves only because Neovim is starting up, which is
+  /// not worth animating.
+  private var hasReceivedInput = false
   private var leftMouseInteractionTarget: GridView? = nil
   private var rightMouseInteractionTarget: GridView? = nil
   private var otherMouseInteractionTarget: GridView? = nil
@@ -210,6 +213,7 @@ public class GridsView: NSView, Rendering {
   }
 
   override public func mouseDown(with event: NSEvent) {
+    hasReceivedInput = true
     GridView.cancelMomentumScroll()
     window?.makeFirstResponder(self)
     if hasMarkedText() {
@@ -239,6 +243,7 @@ public class GridsView: NSView, Rendering {
   }
 
   override public func rightMouseDown(with event: NSEvent) {
+    hasReceivedInput = true
     rightMouseInteractionTarget = gridView(for: event)
     rightMouseInteractionTarget?
       .report(mouseButton: "right", action: "press", with: event)
@@ -319,10 +324,12 @@ public class GridsView: NSView, Rendering {
   }
 
   override public func scrollWheel(with event: NSEvent) {
+    hasReceivedInput = true
     gridView(for: event)?.scrollWheel(with: event)
   }
 
   override public func keyDown(with event: NSEvent) {
+    hasReceivedInput = true
     GridView.cancelMomentumScroll()
     if isRendered, state.isQuestionScrollable, [kVK_PageUp, kVK_PageDown].contains(Int(event.keyCode)) {
       store.dispatch(Actions.ScrollQuestion(isBackwards: Int(event.keyCode) == kVK_PageUp))
@@ -382,6 +389,7 @@ public class GridsView: NSView, Rendering {
     if updates.destroyedGridIDs.contains(Grid.OuterID) {
       // A new server starts from its own `mousescroll`.
       scrollSender.reset()
+      hasReceivedInput = false
     }
     for gridID in updates.destroyedGridIDs {
       let view = arrangedGridView(forGridWithID: gridID)
@@ -499,7 +507,9 @@ public class GridsView: NSView, Rendering {
       surfaceView.surfaceLayer.setBackground(state.appearance.defaultBackgroundColor)
     }
     let reducesMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    surfaceView.surfaceLayer.setCursorAnimated(UserDefaults.standard.isCursorAnimationEnabled && !reducesMotion)
+    surfaceView.surfaceLayer.setCursorAnimated(
+      UserDefaults.standard.isCursorAnimationEnabled && !reducesMotion && hasReceivedInput,
+    )
     surfaceView.surfaceLayer.setMotionBlurred(!reducesMotion)
     surfaceView.surfaceLayer.setFloatEffects(.init(
       isEnabled: UserDefaults.standard.isFloatingWindowEffectsEnabled,

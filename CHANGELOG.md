@@ -27,6 +27,7 @@ Notable changes to Nimb. The format follows
   in the command line too. Page Up and Page Down scroll one that does not fit.
 - The items of a right-click menu that reach past the window it opened in can be
   clicked.
+- The cursor no longer flies to its first position while Neovim starts.
 
 ## [0.7.0] - 2026-12-23
 
