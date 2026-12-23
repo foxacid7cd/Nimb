@@ -10,6 +10,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
   private var mainMenuController: MainMenuController? = nil
   private var settingsWindowController: SettingsWindowController? = nil
   private weak var settingsSession: EditorSession? = nil
+  private lazy var aboutWindowController = AboutWindowController()
   private var sessions = [EditorSession]()
   /// The session whose window was key last, which the menus act on.
   private weak var activeSession: EditorSession? = nil
@@ -159,6 +160,10 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
 
   @objc func showMainWindow(_: Any?) {
     activeSession?.showWindow()
+  }
+
+  @objc func showAbout(_: Any?) {
+    aboutWindowController.showWindow(nil)
   }
 
   @objc func newWindow(_: Any?) {

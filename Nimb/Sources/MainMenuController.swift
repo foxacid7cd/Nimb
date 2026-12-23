@@ -97,7 +97,7 @@ final class MainMenuController: NSObject, Rendering {
     let appMenu = NSMenu()
     appMenu.addItem(
       withTitle: "About Nimb",
-      action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
+      action: #selector(AppDelegate.showAbout(_:)),
       keyEquivalent: "",
     )
     if let updaterController {

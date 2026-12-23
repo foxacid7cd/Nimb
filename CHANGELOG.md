@@ -6,6 +6,11 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **About Nimb** has its own window, where the cursor writes out the logo. It also
+  shows the version of the bundled Neovim.
+
 ### Changed
 
 - Nimb has a new icon, which follows the dark, clear and tinted icon styles of
