@@ -705,6 +705,11 @@ public extension Actions {
                   highlight.blend = value
                 }
 
+              case "url":
+                if case let .string(value) = value {
+                  highlight.url = value
+                }
+
               case "altfont",
                    "bg_indexed",
                    "blink",
@@ -713,8 +718,7 @@ public extension Actions {
                    "fg_indexed",
                    "nocombine",
                    "overline",
-                   "standout",
-                   "url":
+                   "standout":
                 continue
 
               default:

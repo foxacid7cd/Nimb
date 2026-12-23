@@ -39,6 +39,8 @@ public struct Highlight: Identifiable, Sendable {
   public var isBold: Bool = false
   public var decorations: Decorations = .init()
   public var blend: Int = 0
+  /// Where text drawn with this highlight links to.
+  public var url: String? = nil
 
   public var backgroundColorAlpha: Double {
     max(0, min(1, 1 - Double(blend) / 100))
@@ -54,6 +56,7 @@ public struct Highlight: Identifiable, Sendable {
     isBold: Bool = false,
     decorations: Decorations = .init(),
     blend: Int = 0,
+    url: String? = nil,
   ) {
     self.id = id
     self.foregroundColor = foregroundColor
@@ -64,5 +67,6 @@ public struct Highlight: Identifiable, Sendable {
     self.isBold = isBold
     self.decorations = decorations
     self.blend = blend
+    self.url = url
   }
 }

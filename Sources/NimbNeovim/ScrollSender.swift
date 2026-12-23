@@ -72,7 +72,7 @@ public final class ScrollSender {
     // A command waiting for its key, such as `r`, holds the step back. A wheel
     // event of its own gets through to it and ends the wait.
     Task { [api] in
-      if (try? await api.nvimGetMode())?["blocking"] == true {
+      if await (try? api.nvimGetMode())?["blocking"] == true {
         api.fastCall(wheel)
       }
     }

@@ -239,6 +239,18 @@ struct ApplyUIEventsTests {
     harness.expectClean()
   }
 
+  @Test func `hl_attr_define carries the link of the text`() throws {
+    var harness = try harness()
+
+    try harness.redraw(
+      Redraw.call("hl_attr_define", [3, ["url": "https://example.com"], [:], []]),
+      Redraw.flush,
+    )
+
+    #expect(harness.state.appearance.highlights[3]?.url == "https://example.com")
+    harness.expectClean()
+  }
+
   @Test func `hl_attr_define reports an unknown attribute`() throws {
     var harness = try harness()
 
@@ -248,7 +260,7 @@ struct ApplyUIEventsTests {
     #expect(harness.state.appearance.highlights[3] != nil)
   }
 
-  @Test(arguments: ["altfont", "blink", "conceal", "dim", "nocombine", "overline", "standout", "url"])
+  @Test(arguments: ["altfont", "blink", "conceal", "dim", "nocombine", "overline", "standout"])
   func `hl_attr_define skips attributes Nimb does not draw`(attribute: String) throws {
     var harness = try harness()
 

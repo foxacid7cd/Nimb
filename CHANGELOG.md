@@ -6,6 +6,11 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- ⌘-click opens links that Neovim marks itself, such as `[text](url)` in Markdown,
+  where the address is not in the text.
+
 ## [0.8.1] - 2026-12-24
 
 ### Fixed

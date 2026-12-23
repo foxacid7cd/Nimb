@@ -2,8 +2,8 @@
 
 import Foundation
 
-/// A URL or path in the text of one grid row, found the way terminals find
-/// them, so it works in any buffer, terminals included.
+/// A URL or path in one grid row: marked by Neovim, or found in the text the way
+/// terminals find them, so it works in any buffer, terminals included.
 public struct GridLink: Equatable {
   public enum Target: Equatable {
     case url(URL)
@@ -50,6 +50,35 @@ public struct GridLink: Equatable {
 
     let token = String(characters[start ..< end].compactMap(\.self))
     return target(for: token).map { .init(columns: start ..< end, target: $0) }
+  }
+
+  /// A link Neovim itself marks, such as the text of one in Markdown.
+  public static func find(in cells: [Cell], at column: Int, appearance: Appearance) -> GridLink? {
+    func url(_ index: Int) -> String? {
+      appearance.highlights[cells[index].highlightID]?.url
+    }
+
+    guard cells.indices.contains(column), let marked = url(column), let target = target(forMarked: marked) else {
+      return nil
+    }
+    var start = column
+    while start > 0, url(start - 1) == marked {
+      start -= 1
+    }
+    var end = column + 1
+    while end < cells.count, url(end) == marked {
+      end += 1
+    }
+    return .init(columns: start ..< end, target: target)
+  }
+
+  /// Without a scheme it is a path, which may name a heading after a #.
+  static func target(forMarked url: String) -> Target? {
+    if url.contains("://") {
+      return target(for: url)
+    }
+    let path = String(url.prefix { $0 != "#" })
+    return path.isEmpty ? nil : .path(path.removingPercentEncoding ?? path, line: nil, column: nil)
   }
 
   static func target(for token: String) -> Target? {

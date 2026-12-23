@@ -390,6 +390,24 @@ struct NeovimIntegrationTests {
     session.harness.expectClean()
   }
 
+  @Test func `text Neovim marks as a link is one`() async throws {
+    let session = NeovimSession()
+    try await session.waitUntil { $0.windowGrid != nil }
+    _ = try await session.lua("""
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "see docs" })
+    local namespace = vim.api.nvim_create_namespace("test")
+    vim.api.nvim_buf_set_extmark(0, namespace, 0, 4, { end_col = 8, url = "https://example.com" })
+    """)
+    try await session.expectWindowText(["see docs"])
+
+    let cells = try Array(#require(session.windowGrid).layout.cells.rowSlice(0))
+    let link = try #require(GridLink.find(in: cells, at: 5, appearance: session.state.appearance))
+    #expect(try link.target == .url(#require(URL(string: "https://example.com"))))
+    #expect(link.columns == 4 ..< 8)
+    _ = try await session.quit()
+    session.harness.expectClean()
+  }
+
   @Test func `window grids follow splits, resizes and closes`() async throws {
     let session = NeovimSession(size: .init(columnsCount: 60, rowsCount: 20))
     try await session.waitUntil { $0.windowGrid != nil }

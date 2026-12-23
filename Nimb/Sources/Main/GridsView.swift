@@ -768,11 +768,14 @@ public class GridsView: NSView, Rendering {
   private func link(at locationInWindow: NSPoint) -> HoveredLink? {
     guard
       let hit = textHit(at: locationInWindow),
-      hit.cell.row < hit.grid.layout.rowsCount,
-      let link = GridLink.find(
-        in: hit.grid.layout.cells.rowSlice(hit.cell.row).map(\.character),
-        at: hit.cell.column,
-      )
+      hit.cell.row < hit.grid.layout.rowsCount
+    else {
+      return nil
+    }
+    let cells = Array(hit.grid.layout.cells.rowSlice(hit.cell.row))
+    guard
+      let link = GridLink.find(in: cells, at: hit.cell.column, appearance: state.appearance)
+      ?? GridLink.find(in: cells.map(\.character), at: hit.cell.column)
     else {
       return nil
     }
