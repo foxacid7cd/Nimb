@@ -20,6 +20,13 @@ public class MainWindowController: NSWindowController, Rendering {
     override var canBecomeKey: Bool {
       true
     }
+
+    var onPerformClose: (() -> Void)? = nil
+
+    /// Close in the File menu, not the close button.
+    override func performClose(_: Any?) {
+      onPerformClose?()
+    }
   }
 
   public var renderContext: RenderContext! = nil
@@ -76,6 +83,7 @@ public class MainWindowController: NSWindowController, Rendering {
     super.init(window: customWindow)
 
     customWindow.delegate = self
+    customWindow.onPerformClose = { store.api.nimbFast(method: "close") }
   }
 
   @available(*, unavailable)
@@ -142,6 +150,10 @@ public class MainWindowController: NSWindowController, Rendering {
       contentSize: contentSize,
       outerGridSize: outerGridSize,
     )
+  }
+
+  @objc func closeWindow(_: Any?) {
+    onCloseRequested?()
   }
 
   func showInitialWindow(outerGridSize: IntegerSize, font: Font, placement: Placement) {

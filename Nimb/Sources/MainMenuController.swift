@@ -152,7 +152,12 @@ final class MainMenuController: NSObject, Rendering {
     saveAsMenuItem.keyEquivalentModifierMask = [.shift, .command]
     fileMenu.addItem(saveAsMenuItem)
     fileMenu.addItem(.separator())
-    fileMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+    fileMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+    fileMenu.addItem(
+      withTitle: "Close Window",
+      action: #selector(MainWindowController.closeWindow(_:)),
+      keyEquivalent: "w",
+    ).keyEquivalentModifierMask = [.shift, .command]
 
     let editMenu = NSMenu(title: "Edit")
     undoItem.target = self
