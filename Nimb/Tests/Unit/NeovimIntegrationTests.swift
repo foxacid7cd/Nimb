@@ -369,6 +369,27 @@ struct NeovimIntegrationTests {
     session.harness.expectClean()
   }
 
+  @Test func `every scroll step goes by its own distance`() async throws {
+    let session = NeovimSession()
+    try await session.waitUntil { $0.windowGrid != nil }
+    let gridID = try #require(session.windowGrid).id
+    _ = try await session.lua("vim.api.nvim_buf_set_lines(0, 0, -1, false, vim.fn.map(vim.fn.range(1, 200), '\"line \" .. v:val'))")
+    let sender = ScrollSender(api: session.neovim.api)
+    func scroll(_ lines: Int) {
+      sender.send(.init(lines: lines, columns: 0, gridID: gridID, row: 2, column: 2, modifier: ""))
+    }
+    for lines in [1, 2, 1, 5, -2, 1, 4, -3] {
+      scroll(lines)
+    }
+    try await session.expectWindowText(["line 10", "line 11"])
+
+    session.neovim.api.input(text: "r")
+    scroll(6)
+    try await session.expectWindowText(["line 16", "line 17"])
+    _ = try await session.quit()
+    session.harness.expectClean()
+  }
+
   @Test func `window grids follow splits, resizes and closes`() async throws {
     let session = NeovimSession(size: .init(columnsCount: 60, rowsCount: 20))
     try await session.waitUntil { $0.windowGrid != nil }

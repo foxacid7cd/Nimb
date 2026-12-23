@@ -39,8 +39,23 @@ public final class ScrollSender {
   }
 
   public func send(_ step: Step) {
-    // The option and the events go out in one write, in this order, so Neovim
-    // has the distance before the step it applies to.
+    let wheels = [
+      step.columns == 0 ? nil : step.columns < 0 ? "left" : "right",
+      step.lines == 0 ? nil : step.lines < 0 ? "up" : "down",
+    ].compactMap(\.self).map { action in
+      APIFunctions.NvimInputMouse(
+        button: "wheel",
+        action: action,
+        modifier: step.modifier,
+        grid: step.gridID,
+        row: step.row,
+        col: step.column,
+      )
+    }
+    guard let wheel = wheels.last else {
+      return
+    }
+
     var calls = [any APIFunction]()
     let distance = (lines: max(abs(step.lines), 1), columns: max(abs(step.columns), 1))
     if appliedMouseScroll.map({ $0 != distance }) ?? true {
@@ -50,26 +65,16 @@ public final class ScrollSender {
         value: .string("ver:\(distance.lines),hor:\(distance.columns)"),
       ))
     }
-    if step.columns != 0 {
-      calls.append(APIFunctions.NvimInputMouse(
-        button: "wheel",
-        action: step.columns < 0 ? "left" : "right",
-        modifier: step.modifier,
-        grid: step.gridID,
-        row: step.row,
-        col: step.column,
-      ))
+    calls += wheels
+    // Sent apart, Neovim would take the wheel before the option.
+    api.fastCallAtomic(calls)
+
+    // A command waiting for its key, such as `r`, holds the step back. A wheel
+    // event of its own gets through to it and ends the wait.
+    Task { [api] in
+      if (try? await api.nvimGetMode())?["blocking"] == true {
+        api.fastCall(wheel)
+      }
     }
-    if step.lines != 0 {
-      calls.append(APIFunctions.NvimInputMouse(
-        button: "wheel",
-        action: step.lines < 0 ? "up" : "down",
-        modifier: step.modifier,
-        grid: step.gridID,
-        row: step.row,
-        col: step.column,
-      ))
-    }
-    api.fastCallsTransaction(with: calls)
   }
 }

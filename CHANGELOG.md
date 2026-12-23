@@ -6,6 +6,11 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Trackpad scrolling that speeds up, slows down or turns around goes by the
+  right distance. Every step used to go by the distance of the one before.
+
 ## [0.8.0] - 2026-12-24
 
 ### Added

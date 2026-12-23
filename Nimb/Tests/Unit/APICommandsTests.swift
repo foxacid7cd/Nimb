@@ -109,27 +109,55 @@ struct APICommandsTests {
     #expect(try await path == nil)
   }
 
-  @Test func `mousescroll is set before a scroll, and only when it changes`() async throws {
-    let requests = try await sent(8) { api in
-      let sender = ScrollSender(api: api)
-      sender.send(step(lines: -3, columns: 0))
-      sender.send(step(lines: 3, columns: 0))
-      sender.send(step(lines: 1, columns: 2))
-      sender.reset()
-      sender.send(step(lines: 1, columns: -2))
-    }.prefix(8)
+  @Test func `mousescroll is set in one go with a scroll, and only when it changes`() async throws {
+    let channel = FakeChannel()
+    var written = WrittenMessages(channel)
+    let sender = ScrollSender(api: API(RPC(channel)))
+    sender.send(step(lines: -3, columns: 0))
+    sender.send(step(lines: 3, columns: 0))
+    sender.send(step(lines: 1, columns: 2))
+    sender.reset()
+    sender.send(step(lines: 1, columns: -2))
+    sender.send(step(lines: 0, columns: 0))
+
+    var steps = [Value]()
+    var modeRequests = 0
+    while steps.count < 4 || modeRequests < 4 {
+      let request = try await written.nextRequest()
+      if request.method == "nvim_get_mode" {
+        modeRequests += 1
+        channel.receive([1, .integer(request.id), nil, ["mode": "n", "blocking": false]])
+      } else {
+        #expect(request.method == "nvim_call_atomic")
+        steps += request.parameters
+      }
+    }
     func wheel(_ action: Value) -> Value {
-      ["nvim_input_mouse", "wheel", action, "S", 2, 4, 6]
+      ["nvim_input_mouse", ["wheel", action, "S", 2, 4, 6]]
     }
     func mousescroll(_ value: Value) -> Value {
-      ["nvim_set_option_value", "mousescroll", value, [:]]
+      ["nvim_set_option_value", ["mousescroll", value, [:]]]
     }
-    #expect(Array(requests) == [
-      mousescroll("ver:3,hor:1"), wheel("up"),
-      wheel("down"),
-      mousescroll("ver:1,hor:2"), wheel("right"), wheel("down"),
-      mousescroll("ver:1,hor:2"), wheel("left"),
+    #expect(steps == [
+      [mousescroll("ver:3,hor:1"), wheel("up")],
+      [wheel("down")],
+      [mousescroll("ver:1,hor:2"), wheel("right"), wheel("down")],
+      [mousescroll("ver:1,hor:2"), wheel("left"), wheel("down")],
     ])
+  }
+
+  @Test func `a command waiting for its key gets a wheel event of its own`() async throws {
+    let channel = FakeChannel()
+    var written = WrittenMessages(channel)
+    let sender = ScrollSender(api: API(RPC(channel)))
+    sender.send(step(lines: 2, columns: 0))
+    #expect(try await written.nextRequest().method == "nvim_call_atomic")
+    let mode = try await written.nextRequest()
+    #expect(mode.method == "nvim_get_mode")
+    channel.receive([1, .integer(mode.id), nil, ["mode": "n", "blocking": true]])
+    let wheel = try await written.nextRequest()
+    #expect(wheel.method == "nvim_input_mouse")
+    #expect(wheel.parameters == ["wheel", "down", "S", 2, 4, 6])
   }
 
   private func step(lines: Int, columns: Int) -> ScrollSender.Step {
