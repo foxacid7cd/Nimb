@@ -20,11 +20,13 @@ public class SettingsWindowController: NSWindowController, Rendering {
     store: Store,
     setLigaturesEnabled: @escaping (Bool) -> Void,
     applyCommandLineSetting: @escaping () -> Void,
+    setMessagesCorner: @escaping (MessagesCorner) -> Void,
   ) {
     viewController = .init(
       store: store,
       setLigaturesEnabled: setLigaturesEnabled,
       applyCommandLineSetting: applyCommandLineSetting,
+      setMessagesCorner: setMessagesCorner,
     )
     customWindow.contentViewController = viewController
     customWindow.title = "Settings"

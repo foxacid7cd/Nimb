@@ -134,6 +134,12 @@ struct SettingsAppearanceView: View {
           Text("Floating command line")
           Text("Shows it near the top of the window and messages in a corner, instead of in the last row. Plugins such as noice.nvim keep drawing their own.")
         }
+        Picker("Messages", selection: $model.messagesCorner) {
+          ForEach(MessagesCorner.allCases, id: \.self) { corner in
+            Text(corner.title)
+          }
+        }
+        .disabled(!model.isCommandLineFloating)
       }
     }
     .settingsFormStyle()

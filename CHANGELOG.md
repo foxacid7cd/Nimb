@@ -14,10 +14,10 @@ Notable changes to Nimb. The format follows
 ### Changed
 
 - **Floating command line** now covers messages too, through Neovim's
-  `ext_messages`. They show in the lower right corner for a few seconds, and
-  output of several lines until the next key, so the "Press ENTER" prompt and the
-  empty last row are gone. Keys typed so far, a macro being recorded and the ruler
-  are in the title bar.
+  `ext_messages`. They show in the lower right or left corner, as set in
+  **Settings → Appearance**, for a few seconds, and output of several lines until
+  the next key, so the "Press ENTER" prompt and the empty last row are gone. Keys
+  typed so far, a macro being recorded and the ruler are in the title bar.
 - It also steps aside for Neovim's own ui2, as it does for noice.nvim.
 - Text in the floating command line keeps its colors.
 

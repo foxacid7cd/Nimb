@@ -310,6 +310,8 @@ public struct State: Sendable {
   /// Whether Neovim has finished starting up, its config included.
   public var isVimEntered = false
 
+  public internal(set) var messagesCorner: MessagesCorner
+
   /// Where Neovim last put the cursor, which `cursor` leaves for the command
   /// line while that shows.
   var neovimCursor: Cursor? = nil
@@ -369,6 +371,7 @@ public struct State: Sendable {
     closedChannelNumber: Int? = nil,
     documentURL: URL? = nil,
     workingDirectory: String? = nil,
+    messagesCorner: MessagesCorner = .right,
   ) {
     self.debug = debug
     self.rawOptions = rawOptions
@@ -393,6 +396,7 @@ public struct State: Sendable {
     self.closedChannelNumber = closedChannelNumber
     self.documentURL = documentURL
     self.workingDirectory = workingDirectory
+    self.messagesCorner = messagesCorner
   }
 
   public mutating func flushDrawRuns() {

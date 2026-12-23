@@ -59,6 +59,7 @@ extension State {
     let panel = messages.panel(
       outerSize: outerSize,
       bottomRow: min(bottomRow ?? .max, outerSize.rowsCount),
+      corner: messagesCorner,
       appearance: appearance,
     )
     show(panel, inGridWithID: Grid.MessagesID, compositingIndex: .max - 2, updates: &updates)

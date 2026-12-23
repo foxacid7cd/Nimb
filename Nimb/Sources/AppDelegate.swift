@@ -190,6 +190,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         debug: UserDefaults.standard.debug,
         font: font.withLigaturesEnabled(UserDefaults.standard.isLigaturesEnabled),
         isApplicationActive: NSApplication.shared.isActive,
+        messagesCorner: UserDefaults.standard.messagesCorner,
       ),
       placement: placement ?? .following(activeSession?.windowController),
       workingDirectory: workingDirectory,
@@ -219,6 +220,9 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         },
         applyCommandLineSetting: { [weak self] in
           self?.sessions.forEach { $0.applyCommandLineSetting() }
+        },
+        setMessagesCorner: { [weak self] corner in
+          self?.sessions.forEach { $0.store.dispatch(Actions.SetMessagesCorner(value: corner)) }
         },
       )
       settingsSession = session

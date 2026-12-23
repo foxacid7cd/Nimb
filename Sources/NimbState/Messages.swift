@@ -3,6 +3,11 @@
 import NimbCore
 import NimbNeovim
 
+public enum MessagesCorner: String, CaseIterable, Sendable {
+  case left
+  case right
+}
+
 /// Messages as ext_messages reports them, laid out for the grid Nimb shows them
 /// in, along with what Neovim would put beside them in the last row.
 struct Messages: Sendable {
@@ -218,8 +223,8 @@ struct Messages: Sendable {
     ruler = try Self.text(of: content)
   }
 
-  /// In the lower right corner, over the windows that end at `bottomRow`.
-  func panel(outerSize: IntegerSize, bottomRow: Int, appearance: Appearance) -> Panel? {
+  /// In a lower corner, over the windows that end at `bottomRow`.
+  func panel(outerSize: IntegerSize, bottomRow: Int, corner: MessagesCorner, appearance: Appearance) -> Panel? {
     let margin = Panel.margin(in: outerSize)
     let maxColumnsCount = outerSize.columnsCount - margin * 8
     let maxRowsCount = max(1, min(outerSize.rowsCount / 2, bottomRow - margin * 3))
@@ -241,10 +246,17 @@ struct Messages: Sendable {
     }
 
     let size = IntegerSize(columnsCount: widest + margin * 4, rowsCount: rows.count + margin * 2)
+    let column =
+      switch corner {
+      case .left:
+        margin * 2
+      case .right:
+        max(0, outerSize.columnsCount - size.columnsCount - margin * 2)
+      }
     return .init(
       rectangle: .init(
         origin: .init(
-          column: max(0, outerSize.columnsCount - size.columnsCount - margin * 2),
+          column: column,
           row: max(0, bottomRow - size.rowsCount - margin),
         ),
         size: size,

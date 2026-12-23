@@ -84,6 +84,13 @@ final class SettingsModel {
     }
   }
 
+  var messagesCorner = UserDefaults.standard.messagesCorner {
+    didSet {
+      UserDefaults.standard.messagesCorner = messagesCorner
+      setMessagesCorner(messagesCorner)
+    }
+  }
+
   var keepsNeovimRunningWhenWindowCloses = UserDefaults.standard.keepsNeovimRunningWhenWindowCloses {
     didSet {
       UserDefaults.standard.keepsNeovimRunningWhenWindowCloses = keepsNeovimRunningWhenWindowCloses
@@ -104,6 +111,7 @@ final class SettingsModel {
   @ObservationIgnored private let store: Store
   @ObservationIgnored private let setLigaturesEnabled: (Bool) -> Void
   @ObservationIgnored private let applyCommandLineSetting: () -> Void
+  @ObservationIgnored private let setMessagesCorner: (MessagesCorner) -> Void
   @ObservationIgnored private var font = Font()
   @ObservationIgnored private lazy var fontPanelTarget = FontPanelTarget(
     currentFont: { [weak self] in self?.font.appKit() },
@@ -132,10 +140,12 @@ final class SettingsModel {
     store: Store,
     setLigaturesEnabled: @escaping (Bool) -> Void,
     applyCommandLineSetting: @escaping () -> Void,
+    setMessagesCorner: @escaping (MessagesCorner) -> Void,
   ) {
     self.store = store
     self.setLigaturesEnabled = setLigaturesEnabled
     self.applyCommandLineSetting = applyCommandLineSetting
+    self.setMessagesCorner = setMessagesCorner
   }
 
   func update(state: State) {

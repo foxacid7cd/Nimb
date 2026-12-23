@@ -25,6 +25,18 @@ struct MessagesTests {
     harness.expectClean()
   }
 
+  @Test func `messages move to the other corner while they show`() throws {
+    var harness = try harness()
+    try harness.redraw(message("written", id: 1), Redraw.flush)
+
+    let updates = try harness.frame(Actions.SetMessagesCorner(value: .left))
+    #expect(updates.updatedLayoutGridIDs == [Grid.MessagesID])
+    #expect(harness.state.grids[Grid.MessagesID]?.floatingWindow?.screenRow == 15)
+    #expect(harness.state.grids[Grid.MessagesID]?.floatingWindow?.screenColumn == 2)
+    #expect(harness.apply(Actions.SetMessagesCorner(value: .left)) == nil)
+    harness.expectClean()
+  }
+
   @Test func `a message keeps its own time`() throws {
     var harness = try harness()
     try harness.redraw(message("a", id: 1), Redraw.flush)

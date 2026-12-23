@@ -266,6 +266,26 @@ public enum Actions {
     }
   }
 
+  public struct SetMessagesCorner: Action {
+    public var value: MessagesCorner
+
+    public init(
+      value: MessagesCorner,
+    ) {
+      self.value = value
+    }
+
+    public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
+      guard state.messagesCorner != value else {
+        return .init()
+      }
+      state.messagesCorner = value
+      var updates = State.Updates(needFlush: true)
+      state.layoutMessages(updates: &updates)
+      return updates
+    }
+  }
+
   /// Ends the time messages up to a number had.
   public struct ExpireMessages: Action {
     public var number: Int

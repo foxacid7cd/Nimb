@@ -41,6 +41,17 @@ enum OptionAsMeta: String, CaseIterable {
   }
 }
 
+extension MessagesCorner {
+  var title: String {
+    switch self {
+    case .left:
+      "Bottom left"
+    case .right:
+      "Bottom right"
+    }
+  }
+}
+
 struct RestorableWindow: Codable {
   /// Outside full screen, so leaving it later goes back here.
   var frame: CGRect
@@ -147,6 +158,15 @@ extension UserDefaults {
     }
     set {
       set(newValue, forKey: "floatingCommandLine")
+    }
+  }
+
+  var messagesCorner: MessagesCorner {
+    get {
+      string(forKey: "messagesCorner").flatMap(MessagesCorner.init(rawValue:)) ?? .right
+    }
+    set {
+      set(newValue.rawValue, forKey: "messagesCorner")
     }
   }
 

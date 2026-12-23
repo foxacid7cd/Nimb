@@ -487,6 +487,7 @@ final class EditorSession: Rendering {
       font: renderContext?.state.font ?? .init(),
       isApplicationActive: NSApplication.shared.isActive,
       isWindowKey: windowController.window?.isKeyWindow == true,
+      messagesCorner: UserDefaults.standard.messagesCorner,
     )
   }
 
