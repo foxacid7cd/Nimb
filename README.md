@@ -61,8 +61,12 @@ You can install the `nimb` terminal command from Settings → General:
 
 ```sh
 nimb src/main.c:42
+nimb -d old.c new.c
+nimb --new-window
 export EDITOR="nimb --wait"
 ```
+
+`nimb --help` lists the other options.
 
 If something is broken, try `:checkhealth nimb-gui` first.
 

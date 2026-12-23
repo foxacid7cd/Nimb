@@ -108,6 +108,56 @@ describe("open_paths", function()
   end)
 end)
 
+describe("open_paths with options", function()
+  local function shown()
+    return vim.tbl_map(function(window)
+      return { vim.fs.basename(name(vim.api.nvim_win_get_buf(window))), vim.wo[window].diff }
+    end, vim.api.nvim_tabpage_list_wins(0))
+  end
+
+  it("shows a diff in place of the blank buffer", function()
+    M.open_paths({ { path = file("a.txt") }, { path = file("b.txt") } }, { diff = true })
+    eq({ { "a.txt", true }, { "b.txt", true } }, shown())
+    eq("a.txt", vim.fs.basename(name()))
+    eq({ "row", 2 }, { vim.fn.winlayout()[1], #vim.fn.winlayout()[2] })
+    eq({ "a.txt", "b.txt" }, listed_names())
+    eq(1, vim.fn.tabpagenr("$"))
+  end)
+
+  it("gives a diff a tab beside work already there, and releases its markers", function()
+    set_lines({ "work" })
+    local markers = { vim.fn.getcwd() .. "/first", vim.fn.getcwd() .. "/second" }
+    M.open_paths({
+      { path = file("a.txt"), wait = markers[1] },
+      { path = file("b.txt"), wait = markers[2] },
+    }, { diff = true })
+    eq(2, vim.fn.tabpagenr("$"))
+    eq({ { "a.txt", true }, { "b.txt", true } }, shown())
+    vim.cmd.tabclose()
+    eq({ 0, 0 }, vim.tbl_map(vim.fn.filereadable, markers))
+    eq({ "work" }, lines())
+  end)
+
+  it("runs commands once the file is open", function()
+    local path = file("a.txt", { "one", "two", "three" })
+    M.open_paths({ { path = path } }, { commands = { "2" } })
+    eq({ 2, 0 }, vim.api.nvim_win_get_cursor(0))
+    M.open_paths({ { path = path } }, { commands = { "" } })
+    eq(3, vim.fn.line("."))
+    M.open_paths({}, { commands = { "/one", "set filetype=lua" } })
+    eq({ 1, "lua" }, { vim.fn.line("."), vim.bo.filetype })
+  end)
+
+  it("reports a command that fails and runs the others", function()
+    local notified = {}
+    vim.notify = function(message)
+      table.insert(notified, message)
+    end
+    M.open_paths({}, { commands = { "nosuchcommand", "let g:nimb_ran = 1" } })
+    eq({ 1, 1 }, { #notified, vim.g.nimb_ran })
+  end)
+end)
+
 describe("drop_paths", function()
   it("opens in the window dropped on", function()
     local target = vim.api.nvim_get_current_win()

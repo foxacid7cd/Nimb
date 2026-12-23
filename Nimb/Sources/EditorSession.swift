@@ -47,9 +47,9 @@ final class EditorSession: Rendering {
   private var appliedGuifont: String? = nil
   private var isEnded = false
 
-  /// Files handed over by Launch Services, held until startup has run the user's
+  /// Handed over by Launch Services, held until startup has run the user's
   /// config: the first ones arrive before the process has even been spawned.
-  private var pendingOpenURLs = [URL]()
+  private var pendingOpenRequests = [OpenRequest]()
   private var isVimEntered = false
   /// What Neovim was last told, so a background window does not get FocusLost
   /// again on every app switch. nil for a server not told anything yet.
@@ -70,9 +70,16 @@ final class EditorSession: Rendering {
   private var lastClosedChannelNumber: Int? = nil
   private var channelClosures = [(number: Int, continuation: CheckedContinuation<Void, Never>)]()
 
-  init(initialState: State, placement: MainWindowController.Placement, workingDirectory: URL? = nil) {
+  init(
+    initialState: State,
+    placement: MainWindowController.Placement,
+    workingDirectory: URL? = nil,
+    invocation: Neovim.Invocation? = nil,
+  ) {
     initialFont = initialState.font
-    let neovim = Neovim(workingDirectory: workingDirectory)
+    var configuration = Neovim.Configuration.bundled
+    configuration.invocation = invocation
+    let neovim = Neovim(workingDirectory: workingDirectory, configuration: configuration)
     neovim.api.handleRequests(with: Clipboard.handle)
     self.neovim = neovim
     store = Store(api: neovim.api, initialState: initialState)
@@ -113,10 +120,10 @@ final class EditorSession: Rendering {
     renderChildren(windowController)
   }
 
-  func open(_ urls: [URL]) {
+  func open(_ request: OpenRequest) {
     showWindow()
-    pendingOpenURLs.append(contentsOf: urls)
-    openPendingURLs()
+    pendingOpenRequests.append(request)
+    openPendingRequests()
   }
 
   func showWindow() {
@@ -217,17 +224,14 @@ final class EditorSession: Rendering {
     }
   }
 
-  private func openPendingURLs() {
-    guard isNeovimAttached, isVimEntered, !pendingOpenURLs.isEmpty else {
+  private func openPendingRequests() {
+    guard isNeovimAttached, isVimEntered else {
       return
     }
-    let targets = pendingOpenURLs.flatMap(OpenRequest.targets(for:))
-    pendingOpenURLs.removeAll()
-    guard !targets.isEmpty else {
-      return
+    for request in pendingOpenRequests {
+      store.api.open(request)
     }
-
-    store.api.nimbFast(method: "open_paths", parameters: [.array(targets)])
+    pendingOpenRequests.removeAll()
   }
 
   private func restartCursorBlinking(state: State) {
@@ -342,7 +346,7 @@ final class EditorSession: Rendering {
     if isVimEntered != state.isVimEntered {
       isVimEntered = state.isVimEntered
       isCommandLineFloating = false
-      openPendingURLs()
+      openPendingRequests()
     }
     applyLangmapIfNeeded()
     applyCommandLineSetting()

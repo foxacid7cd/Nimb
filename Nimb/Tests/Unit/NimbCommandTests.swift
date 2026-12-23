@@ -5,7 +5,7 @@ import NimbCore
 import NimbNeovim
 import Testing
 
-/// Runs the nimb command with an `open` that keeps the URL, and reads that URL the way the app does.
+/// Runs the nimb command with an `open` that keeps the URL, and reads its request the way the app does.
 @Suite(.timeLimit(.minutes(1)))
 final class NimbCommandTests: Sendable {
   /// Without symlinks, as the shell sees its working directory.
@@ -32,13 +32,13 @@ final class NimbCommandTests: Sendable {
   @Test func `paths arrive whole, whatever is in them`() async throws {
     let names = ["a b.txt", "100%.txt", "a&b=c?d#e+f.txt", "дé字😀.txt", "'\"$(x).txt"]
     #expect(try await run(names) == 0)
-    #expect(try targets() == names.map { ["path": .string(path($0))] })
+    #expect(try request().targets == names.map { ["path": .string(path($0))] })
   }
 
   @Test func `a line and column follow a path that is not a file by that name`() async throws {
     try Data().write(to: directory.appending(path: "odd:3"))
     #expect(try await run(["new.txt:3:7", "new.txt:12", "odd:3", "--", "-w"]) == 0)
-    #expect(try targets() == [
+    #expect(try request().targets == [
       ["path": .string(path("new.txt")), "line": 3, "column": 7],
       ["path": .string(path("new.txt")), "line": 12],
       ["path": .string(path("odd:3"))],
@@ -46,9 +46,44 @@ final class NimbCommandTests: Sendable {
     ])
   }
 
+  @Test func `options ask for a window of their own`() async throws {
+    #expect(try await run(["--clean", "-u", "my.lua", "-u", "NORC", "a.txt"]) == 0)
+    let request = try request()
+    #expect(request.opensNewWindow)
+    #expect(request.arguments == ["--clean", "-u", path("my.lua"), "-u", "NORC"])
+    #expect(request.targets == [["path": .string(path("a.txt"))]])
+    #expect(request.workingDirectory == directory.path)
+  }
+
+  @Test func `a diff and commands go to the window there is`() async throws {
+    #expect(try await run(["-d", "a.txt", "b.txt", "+42", "+", "+set list"]) == 0)
+    let request = try request()
+    #expect(request.isDiff)
+    #expect(!request.opensNewWindow)
+    #expect(request.commands == ["42", "", "set list"])
+    #expect(request.targets.count == 2)
+  }
+
+  @Test func `nothing to open still hands the environment over`() async throws {
+    #expect(try await run([], environment: ["NIMB_TEST": "1"]) == 0)
+    let request = try request()
+    #expect(request.targets.isEmpty)
+    #expect(!request.opensNewWindow)
+    #expect(request.environment?["NIMB_TEST"] == "1")
+  }
+
+  @Test func `the environment arrives whole and is read once`() async throws {
+    #expect(try await run(["-n"], environment: ["LINES_OF": "a=1\nb\n", "EMPTY": ""]) == 0)
+    let request = try request()
+    #expect(request.opensNewWindow)
+    #expect(request.environment?["LINES_OF"] == "a=1\nb\n")
+    #expect(request.environment?["EMPTY"] == "")
+    #expect(throws: (any Error).self) { try self.request() }
+  }
+
   @Test func `stdin is handed over in a file`() async throws {
     #expect(try await run(["-"], input: "piped\ntext") == 0)
-    let file = try #require(targets().first?.dictionary?["stdin"]?.string)
+    let file = try #require(request().targets.first?.dictionary?["stdin"]?.string)
     defer { try? FileManager.default.removeItem(atPath: file) }
     #expect(try String(contentsOfFile: file, encoding: .utf8) == "piped\ntext")
   }
@@ -75,6 +110,7 @@ final class NimbCommandTests: Sendable {
 
   @Test func `an unknown option opens nothing`() async throws {
     #expect(try await run(["--bogus", "a.txt"]) == 2)
+    #expect(try await run(["-u"]) == 2)
     #expect(try await run(["--help"]) == 0)
     #expect(!FileManager.default.fileExists(atPath: openedURL.path(percentEncoded: false)))
   }
@@ -83,19 +119,20 @@ final class NimbCommandTests: Sendable {
     directory.appending(path: name).path(percentEncoded: false)
   }
 
-  private func targets() throws -> [Value] {
+  private func request() throws -> OpenRequest {
     let string = try String(contentsOf: openedURL, encoding: .utf8)
-    return try OpenRequest.targets(for: #require(URL(string: string)))
+    let url = try #require(URL(string: string))
+    return try #require(OpenRequest.requests(for: [url]).first)
   }
 
   private func marker() async throws -> String {
     while !FileManager.default.fileExists(atPath: openedURL.path(percentEncoded: false)) {
       try await Task.sleep(for: .milliseconds(10))
     }
-    return try #require(targets().first?.dictionary?["wait"]?.string)
+    return try #require(request().targets.first?.dictionary?["wait"]?.string)
   }
 
-  private func run(_ arguments: [String], input: String = "") async throws -> Int32 {
+  private func run(_ arguments: [String], input: String = "", environment: [String: String] = [:]) async throws -> Int32 {
     let process = Process()
     process.executableURL = NeovimSession.repositoryURL.appending(path: "Nimb/bin/nimb")
     process.arguments = arguments
@@ -104,7 +141,7 @@ final class NimbCommandTests: Sendable {
       "PATH": "\(directory.path(percentEncoded: false)):/usr/bin:/bin",
       "OPENED": openedURL.path(percentEncoded: false),
       "LANG": "en_US.UTF-8",
-    ]
+    ].merging(environment) { $1 }
     process.standardError = FileHandle.nullDevice
     let pipe = Pipe()
     process.standardInput = pipe

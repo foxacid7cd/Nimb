@@ -26,6 +26,23 @@ public final class Neovim: Sendable {
     }
   }
 
+  /// How the nimb command was run.
+  public struct Invocation: Sendable {
+    /// Set by a Neovim for what runs in its terminal, where nimb may have been run.
+    private static let inheritedVariables: Set = ["NVIM", "NVIM_LISTEN_ADDRESS", "VIM", "VIMRUNTIME", "MYVIMRC", "_"]
+
+    public var arguments: [String]
+    public var environment: [String: String]
+
+    public init(
+      arguments: [String],
+      environment: [String: String],
+    ) {
+      self.arguments = arguments
+      self.environment = environment.filter { !Self.inheritedVariables.contains($0.key) }
+    }
+  }
+
   /// What to run and with which runtime.
   public struct Configuration: Sendable {
     /// The Neovim inside the app bundle, configured by the user's defaults.
@@ -56,6 +73,8 @@ public final class Neovim: Sendable {
     public var environmentOverlay: [String: String]
     /// Starts Neovim with the login shell's environment, so PATH and the rest match the terminal.
     public var usesLoginShell: Bool
+    /// Its environment stands in for the login shell's.
+    public var invocation: Invocation? = nil
 
     public init(
       executableURL: URL,
@@ -220,7 +239,14 @@ public final class Neovim: Sendable {
     }
 
     var shell: String?
-    if configuration.usesLoginShell {
+    if let invocation = configuration.invocation {
+      process.environment = configuration.environmentOverlay
+        .merging(invocation.environment) { $1 }
+        .merging(["VIMRUNTIME": environment["VIMRUNTIME"]!]) { $1 }
+      process.executableURL = configuration.executableURL
+      // Last, for its -u or --clean to count over the setting.
+      process.arguments = nvimArguments + invocation.arguments
+    } else if configuration.usesLoginShell {
       let loginShell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
       shell = loginShell
       process.environment = environment

@@ -1,14 +1,20 @@
-#!/bin/zsh
+#!/bin/zsh -f
 # SPDX-License-Identifier: MIT
 #
 # Opens files and folders in Nimb.
 
 emulate -L zsh
 
-usage="usage: ${0:t} [-w|--wait] [path[:line[:column]] | - ...]
+name=${0:t}
+usage="usage: $name [options] [+command ...] [path[:line[:column]] | - ...]
 
-  -w, --wait  return once every file opened is closed, as \$EDITOR needs
-  -           read stdin into an unnamed buffer"
+  -w, --wait        return once every file opened is closed, as \$EDITOR needs
+  -d                show the files side by side in diff mode
+  -n, --new-window  open a window, with this shell's environment and directory
+  -u vimrc          open a window with this config, or NORC or NONE
+  --clean           open a window without the config and plugins
+  +command          run an Ex command once the files are open, such as +42
+  -                 read stdin into an unnamed buffer"
 
 # Nimb.app/Contents/Resources/bin/nimb, following the installed symlink.
 app=${0:A:h:h:h:h}
@@ -27,24 +33,39 @@ encode() {
   print -rn -- $encoded
 }
 
-wait= arguments=()
+fail() {
+  print -ru2 -- "$name: $1"$'\n'$usage
+  exit 2
+}
+
+wait= arguments=() fields=()
 while (( $# )); do
   case $1 in
     (-h|--help) print -r -- $usage; exit 0 ;;
     (-w|--wait) wait=1 ;;
+    (-d) fields+=(diff=) ;;
+    (-n|--new-window) fields+=(new-window=) ;;
+    (--clean) fields+=(new-window= argument=--clean) ;;
+    (-u)
+      (( $# > 1 )) || fail "-u needs a vimrc"
+      shift
+      [[ $1 == (NONE|NORC) ]] || 1=${1:a}
+      fields+=(new-window= argument=-u "argument=$1")
+      ;;
+    (+*) fields+=("command=${1#+}") ;;
     (--) shift; arguments+=("$@"); break ;;
-    (-?*) print -ru2 -- "${0:t}: unknown option $1"$'\n'$usage; exit 2 ;;
+    (-?*) fail "unknown option $1" ;;
     (*) arguments+=("$1") ;;
   esac
   shift
 done
 
-query=() markers=()
+temporary=$(getconf DARWIN_USER_TEMP_DIR) markers=()
 for argument in "${arguments[@]}"; do
   if [[ $argument == - ]]; then
-    stdin=$(mktemp -t nimb-stdin) || exit
+    stdin=$(mktemp ${temporary}nimb-stdin.XXXXXX) || exit
     cat > $stdin
-    query+=("stdin=$(encode $stdin)")
+    fields+=("stdin=$stdin")
   else
     target=$argument line= column=
     if [[ -e $argument ]]; then
@@ -54,23 +75,27 @@ for argument in "${arguments[@]}"; do
     elif [[ $argument =~ '^(.+):([0-9]+)$' ]]; then
       target=$match[1] line=$match[2]
     fi
-    query+=("path=$(encode ${target:a})")
-    [[ -n $line ]] && query+=("line=$line")
-    [[ -n $column ]] && query+=("column=$column")
+    fields+=("path=${target:a}")
+    [[ -n $line ]] && fields+=("line=$line")
+    [[ -n $column ]] && fields+=("column=$column")
     [[ -d $target ]] && continue
   fi
   if [[ -n $wait ]]; then
-    marker=$(mktemp -t nimb-wait) || exit
+    marker=$(mktemp ${temporary}nimb-wait.XXXXXX) || exit
     markers+=($marker)
-    query+=("wait=$(encode $marker)")
+    fields+=("wait=$marker")
   fi
 done
 
-url="nimb://open?${(j:&:)query}"
-if (( ! $#markers )); then
-  (( $#query )) && exec open -a $app $url
-  exec open -a $app
-fi
+# In a file only the user can read, since Nimb takes no more than paths from a
+# URL, which any web page can link to.
+for variable in "${(0@)$(env -0)}"; do
+  [[ -n $variable ]] && fields+=("environment=$variable")
+done
+request=$(mktemp ${temporary}nimb-request.XXXXXX) || exit
+print -rN -- "directory=$PWD" "${fields[@]}" > $request
+url="nimb://open?request=$(encode $request)"
+(( $#markers )) || exec open -a $app $url
 
 # Nimb removes each marker once its buffer is closed, and writes its Neovim pid
 # into it first, so a Neovim or Nimb that dies without removing it ends the wait.

@@ -57,6 +57,7 @@ final class NeovimSession {
     size: IntegerSize = .init(columnsCount: 40, rowsCount: 12),
     executableURL: URL = executableURL,
     vimrc: Vimrc = .none,
+    invocation: Neovim.Invocation? = nil,
   ) {
     homeURL = FileManager.default.temporaryDirectory.appending(path: "NimbTests-\(UUID().uuidString)")
     try? FileManager.default.createDirectory(at: homeURL, withIntermediateDirectories: true)
@@ -69,18 +70,17 @@ final class NeovimSession {
     ] {
       environment[name] = homeURL.appending(path: directory).path(percentEncoded: false)
     }
-    neovim = Neovim(
-      workingDirectory: homeURL,
-      configuration: .init(
-        executableURL: executableURL,
-        vimRuntimeURL: Self.vimRuntimeURL,
-        nimbModulesURL: Self.repositoryURL.appending(path: "NeovimRuntime/src/nimb-gui"),
-        nimbInitURL: Self.repositoryURL.appending(path: "NeovimRuntime/src/init.lua"),
-        vimrc: vimrc,
-        environmentOverlay: environment,
-        usesLoginShell: false,
-      ),
+    var configuration = Neovim.Configuration(
+      executableURL: executableURL,
+      vimRuntimeURL: Self.vimRuntimeURL,
+      nimbModulesURL: Self.repositoryURL.appending(path: "NeovimRuntime/src/nimb-gui"),
+      nimbInitURL: Self.repositoryURL.appending(path: "NeovimRuntime/src/init.lua"),
+      vimrc: vimrc,
+      environmentOverlay: environment,
+      usesLoginShell: false,
     )
+    configuration.invocation = invocation
+    neovim = Neovim(workingDirectory: homeURL, configuration: configuration)
     notifications = neovim.api.neovimNotifications.makeAsyncIterator()
     let neovim = neovim
     run = Task { try await neovim.bootstrap(outerGridSize: size) }
@@ -388,6 +388,17 @@ struct NeovimIntegrationTests {
     try await session.expectWindowText(["line 16", "line 17"])
     _ = try await session.quit()
     session.harness.expectClean()
+  }
+
+  @Test func `the nimb command's arguments and environment reach Neovim`() async throws {
+    let environment = ProcessInfo.processInfo.environment.merging(
+      ["NIMB_TEST": "from the shell", "VIMRUNTIME": "/nowhere", "MYVIMRC": "/outer/init.lua"],
+    ) { $1 }
+    let session = NeovimSession(invocation: .init(arguments: ["--cmd", "let g:argument = 1"], environment: environment))
+    try await session.waitUntil { $0.windowGrid != nil }
+    let values = try await session.lua("return { vim.env.NIMB_TEST, vim.g.argument, vim.env.VIMRUNTIME, vim.env.MYVIMRC or '' }")
+    #expect(values == ["from the shell", 1, .string(NeovimSession.vimRuntimeURL.path(percentEncoded: false)), ""])
+    _ = try await session.quit()
   }
 
   @Test func `text Neovim marks as a link is one`() async throws {

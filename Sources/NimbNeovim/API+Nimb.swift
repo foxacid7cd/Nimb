@@ -103,6 +103,19 @@ public extension API {
     )
   }
 
+  func open(_ request: OpenRequest) {
+    guard !request.targets.isEmpty || !request.commands.isEmpty else {
+      return
+    }
+    nimbFast(
+      method: "open_paths",
+      parameters: [
+        .array(request.targets),
+        ["diff": .boolean(request.isDiff), "commands": .array(request.commands.map(Value.string))],
+      ],
+    )
+  }
+
   func dropPaths(_ paths: [String], on windowID: References.Window?) {
     nimbFast(
       method: "drop_paths",

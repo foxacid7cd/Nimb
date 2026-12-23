@@ -227,11 +227,51 @@ end
 ---@field column integer?
 ---@field wait string?
 
+---@param target nimb.OpenTarget
+local function target_buffer(target)
+  if target.stdin then
+    return stdin_buffer(target.stdin)
+  end
+  -- The buffer API rather than :drop and :badd, which take several file
+  -- arguments and so split a path on its spaces.
+  local buffer = vim.fn.bufadd(target.path)
+  vim.bo[buffer].buflisted = true
+  return buffer
+end
+
+---Shows targets side by side in diff mode, in a tab of their own, as nvim -d
+---does in a window.
+---@param targets nimb.OpenTarget[]
+local function open_diff(targets)
+  if #vim.api.nvim_tabpage_list_wins(0) > 1 or not is_blank(vim.api.nvim_get_current_buf()) then
+    vim.cmd.tabnew()
+  end
+  local first = vim.api.nvim_get_current_win()
+  local is_horizontal = vim.list_contains(vim.opt.diffopt:get(), "horizontal")
+  for index, target in ipairs(targets) do
+    local buffer = target_buffer(target)
+    if index > 1 then
+      vim.cmd.split({ mods = { vertical = not is_horizontal, split = "belowright" } })
+    end
+    local previous = vim.api.nvim_get_current_buf()
+    vim.api.nvim_win_set_buf(0, buffer)
+    delete_if_replaced(previous, buffer)
+    vim.cmd.diffthis()
+    if target.wait then
+      release_on_close(buffer, target.wait)
+    end
+    if target.line then
+      set_cursor(vim.api.nvim_get_current_win(), target.line, target.column)
+    end
+  end
+  vim.api.nvim_set_current_win(first)
+end
+
 ---Opens paths handed over by the system: the first in the current window, the
 ---rest as buffers, a directory as the working directory. Those the nimb command
 ---waits on each get a tab.
 ---@param paths (string|nimb.OpenTarget)[]
-function M.open_paths(paths)
+local function open_targets(paths)
   for index, entry in ipairs(paths) do
     if type(entry) == "string" then
       entry = { path = entry }
@@ -242,15 +282,7 @@ function M.open_paths(paths)
         return failure
       end
     else
-      local buffer
-      if entry.stdin then
-        buffer = stdin_buffer(entry.stdin)
-      else
-        -- The buffer API rather than :drop and :badd, which take several file
-        -- arguments and so split a path on its spaces.
-        buffer = vim.fn.bufadd(entry.path)
-        vim.bo[buffer].buflisted = true
-      end
+      local buffer = target_buffer(entry)
       local is_shown = entry.wait or index == 1
       if entry.wait then
         show_in_tab(buffer)
@@ -268,6 +300,26 @@ function M.open_paths(paths)
       if is_shown and entry.line then
         set_cursor(vim.api.nvim_get_current_win(), entry.line, entry.column)
       end
+    end
+  end
+end
+
+---@param paths (string|nimb.OpenTarget)[]
+---@param opts { diff: boolean?, commands: string[]? }? commands as nvim takes them after a +
+function M.open_paths(paths, opts)
+  opts = opts or {}
+  if opts.diff and #paths > 0 then
+    open_diff(paths)
+  else
+    local failure = open_targets(paths)
+    if failure then
+      return failure
+    end
+  end
+  for _, command in ipairs(opts.commands or {}) do
+    local ok, err = pcall(vim.cmd, command == "" and "$" or command)
+    if not ok then
+      vim.notify(err, vim.log.levels.ERROR)
     end
   end
 end

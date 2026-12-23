@@ -22,6 +22,10 @@ Notable changes to Nimb. The format follows
 - The search field in the Help menu finds Neovim's help.
 - **File → Connect to Running Neovim** lists the servers to connect to, as
   `:connect` does.
+- The `nimb` command takes `+command`, and `-d` to compare files side by side.
+  `--new-window`, `--clean` and `-u` open a window whose Neovim has the
+  environment and directory of the shell. So do the windows Nimb opens when the
+  command launches it, as far as the environment goes.
 - `guifontwide` sets the font of double-width characters, such as Chinese and
   Japanese.
 
@@ -29,6 +33,11 @@ Notable changes to Nimb. The format follows
 
 - Dropping files types their paths at the cursor: quoted in a terminal, escaped in
   a command line. Hold ⌥ to open them in the window instead, as every drop did.
+
+### Fixed
+
+- A `nimb://` link on a web page could overwrite or delete a file, if opening Nimb
+  from it was allowed. Such links can now do no more than open paths.
 
 ## [0.8.1] - 2026-12-24
 

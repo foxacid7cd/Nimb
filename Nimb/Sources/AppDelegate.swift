@@ -72,27 +72,31 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     NSApplication.shared.registerServicesMenuSendTypes([.string], returnTypes: [.string])
     NSApplication.shared.servicesProvider = self
 
+    let requests = OpenRequest.requests(for: launchURLs ?? [])
+    launchURLs = nil
+    // Launched by the nimb command, every window gets its environment.
+    let invocation = requests.lazy.compactMap(\.environment).first
+      .map { Neovim.Invocation(arguments: [], environment: $0) }
+    let opensOwnWindows = !requests.isEmpty && requests.allSatisfy(\.opensNewWindow)
+
     var restorableWindows = UserDefaults.standard.restorableWindows
     // Not reopening still keeps the frame of the window that was in front.
     if !UserDefaults.standard.reopensWindowsAfterQuit, var front = restorableWindows.last {
       front.workingDirectory = nil
-      restorableWindows = [front]
+      restorableWindows = opensOwnWindows ? [] : [front]
     }
-    if restorableWindows.isEmpty {
-      openSession(font: Self.lastGuifont())
+    if restorableWindows.isEmpty, !opensOwnWindows {
+      openSession(font: Self.lastGuifont(), invocation: invocation)
     }
     for restorable in restorableWindows {
       openSession(
         font: Self.lastGuifont(),
         placement: .restoring(restorable),
         workingDirectory: Self.existingDirectory(restorable.workingDirectory),
+        invocation: invocation,
       )
     }
-
-    if let launchURLs, !launchURLs.isEmpty {
-      activeSession?.open(launchURLs)
-    }
-    launchURLs = nil
+    open(requests)
 
     logger.debug("Application did finish launching")
   }
@@ -103,8 +107,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
       launchURLs!.append(contentsOf: urls)
       return
     }
-    let session = activeSession ?? openSession(font: Self.lastGuifont())
-    session.open(urls)
+    open(OpenRequest.requests(for: urls))
   }
 
   /// Quitting from the Dock, the Apple menu or a logout never reaches the menu
@@ -195,11 +198,28 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     NSApplication.shared.activate()
   }
 
+  private func open(_ requests: [OpenRequest]) {
+    for request in requests {
+      let session =
+        if let activeSession, !request.opensNewWindow {
+          activeSession
+        } else {
+          openSession(
+            font: activeSession?.renderContext?.state.font ?? Self.lastGuifont(),
+            workingDirectory: Self.existingDirectory(request.workingDirectory),
+            invocation: request.environment.map { .init(arguments: request.arguments, environment: $0) },
+          )
+        }
+      session.open(request)
+    }
+  }
+
   @discardableResult
   private func openSession(
     font: Font,
     placement: MainWindowController.Placement? = nil,
     workingDirectory: URL? = nil,
+    invocation: Neovim.Invocation? = nil,
   )
   -> EditorSession {
     // A quit cancelled in some window must not end the one opened after it.
@@ -213,6 +233,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
       ),
       placement: placement ?? .following(activeSession?.windowController),
       workingDirectory: workingDirectory,
+      invocation: invocation,
     )
     session.delegate = self
     sessions.append(session)
