@@ -115,6 +115,8 @@ public class GridsView: NSView, Rendering {
   private var pressureMonitor: Any? = nil
   private var pressureStage = 0
   private let linkUnderlineView = NSView()
+  private let dropHintView = DropHintView()
+  private var draggedFilesCount = 0
   private var didInterpretKeyEvent = false
 
   public var upsideDownTransform: CGAffineTransform? {
@@ -126,6 +128,10 @@ public class GridsView: NSView, Rendering {
         x: 0,
         y: -Double(outerGrid.rowsCount) * state.font.cellHeight,
       )
+  }
+
+  private var opensDroppedFiles: Bool {
+    NSEvent.modifierFlags.contains(.option)
   }
 
   init(store: Store) {
@@ -145,6 +151,9 @@ public class GridsView: NSView, Rendering {
     linkUnderlineView.wantsLayer = true
     linkUnderlineView.isHidden = true
     addSubview(linkUnderlineView)
+    addSubview(dropHintView)
+    dropHintView.centerXToSuperview()
+    dropHintView.bottomToSuperview(offset: -32)
     registerForDraggedTypes([.fileURL, .string])
 
     // Pressure events never reach this view, though mouse-downs on it carry
@@ -295,31 +304,40 @@ public class GridsView: NSView, Rendering {
   }
 
   override public func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-    canAcceptDrop(sender) ? .copy : []
+    draggedFilesCount = droppedFiles(sender).count
+    return draggingUpdated(sender)
   }
 
   override public func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
-    canAcceptDrop(sender) ? .copy : []
+    if draggedFilesCount > 0 {
+      dropHintView.show(filesCount: draggedFilesCount, isOpening: opensDroppedFiles)
+      return .copy
+    }
+    return sender.draggingPasteboard.string(forType: .string) != nil ? .copy : []
+  }
+
+  override public func draggingExited(_: (any NSDraggingInfo)?) {
+    dropHintView.hide()
+  }
+
+  override public func draggingEnded(_: any NSDraggingInfo) {
+    dropHintView.hide()
   }
 
   /// Files and text are typed at the cursor, as a terminal does with a drop.
   /// With Option down, files open in the window they are dropped on.
   override public func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-    let pasteboard = sender.draggingPasteboard
-    if
-      let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
-      !urls.isEmpty
-    {
-      let paths = urls.map { $0.path(percentEncoded: false) }
+    let paths = droppedFiles(sender).map { $0.path(percentEncoded: false) }
+    if !paths.isEmpty {
       let windowID = windowID(at: sender.draggingLocation)
-      if NSEvent.modifierFlags.contains(.option) {
+      if opensDroppedFiles {
         store.api.dropPaths(paths, on: windowID)
       } else {
         store.api.insertPaths(paths, in: windowID)
       }
       return true
     }
-    if let text = pasteboard.string(forType: .string), !text.isEmpty {
+    if let text = sender.draggingPasteboard.string(forType: .string), !text.isEmpty {
       store.api.paste(text)
       return true
     }
@@ -504,7 +522,7 @@ public class GridsView: NSView, Rendering {
       // the order above. Anything walkingGridFrames did not visit — hidden or
       // external grids — keeps its relative position underneath.
       let ordered = Set(orderedGridViews.map(ObjectIdentifier.init))
-      let overlays: [NSView] = [linkUnderlineView, markedTextView]
+      let overlays: [NSView] = [linkUnderlineView, markedTextView, dropHintView]
       let unvisited = subviews.filter { view in
         view !== surfaceView && !overlays.contains(view) && !ordered.contains(ObjectIdentifier(view))
       }
@@ -576,9 +594,9 @@ public class GridsView: NSView, Rendering {
     }
   }
 
-  private func canAcceptDrop(_ sender: any NSDraggingInfo) -> Bool {
-    sender.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
-      || sender.draggingPasteboard.string(forType: .string) != nil
+  private func droppedFiles(_ sender: any NSDraggingInfo) -> [URL] {
+    sender.draggingPasteboard
+      .readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
   }
 
   private func windowID(at locationInWindow: NSPoint) -> References.Window? {

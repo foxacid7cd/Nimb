@@ -33,6 +33,7 @@ Notable changes to Nimb. The format follows
 
 - Dropping files types their paths at the cursor: quoted in a terminal, escaped in
   a command line. Hold ⌥ to open them in the window instead, as every drop did.
+  A hint at the bottom of the window says so during the drag.
 
 ### Fixed
 
