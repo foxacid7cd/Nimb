@@ -3,11 +3,6 @@
 import Foundation
 
 public extension Array {
-  func optimalChunkSize(preferredChunkSize: Int) -> Int {
-    let chunksCount = (Double(count) / Double(preferredChunkSize)).rounded(.up)
-    return Int((Double(count) / chunksCount).rounded(.up))
-  }
-
   /// Moves each element of `range` to `offset` slots earlier, wrapping the
   /// ones pushed out back in at the other end.
   @inlinable

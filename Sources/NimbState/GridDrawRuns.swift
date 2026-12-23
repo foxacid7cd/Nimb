@@ -56,54 +56,6 @@ public struct GridDrawRuns: Sendable {
       }
   }
 
-  public func drawBackground(
-    to context: CGContext,
-    boundingRect: IntegerRectangle,
-    font: Font,
-    appearance: Appearance,
-    upsideDownTransform: CGAffineTransform,
-  ) {
-    let fromRow = max(boundingRect.minRow, 0)
-    let toRow = min(boundingRect.maxRow, rowDrawRuns.count)
-    guard fromRow < toRow else {
-      return
-    }
-    for row in fromRow ..< toRow {
-      rowDrawRuns[row].drawBackground(
-        columnsRange: boundingRect.columns,
-        at: .init(x: 0, y: Double(row) * font.cellHeight),
-        to: context,
-        font: font,
-        appearance: appearance,
-        upsideDownTransform: upsideDownTransform,
-      )
-    }
-  }
-
-  public func drawForeground(
-    to context: CGContext,
-    boundingRect: IntegerRectangle,
-    font: Font,
-    appearance: Appearance,
-    upsideDownTransform: CGAffineTransform,
-  ) {
-    let fromRow = max(boundingRect.minRow, 0)
-    let toRow = min(boundingRect.maxRow, rowDrawRuns.count)
-    guard fromRow < toRow else {
-      return
-    }
-    for row in fromRow ..< toRow {
-      rowDrawRuns[row].drawForeground(
-        columnsRange: boundingRect.columns,
-        at: .init(x: 0, y: Double(row) * font.cellHeight),
-        to: context,
-        font: font,
-        appearance: appearance,
-        upsideDownTransform: upsideDownTransform,
-      )
-    }
-  }
-
   /// Visits every row overlapping `boundingRect`, top row first, with its
   /// origin. Rows rather than draw runs, so a caller can cache per row.
   public func forEachVisibleRow(
@@ -325,58 +277,6 @@ public struct RowDrawRun: Sendable {
     for offset in parts.indices {
       drawRuns[range.lowerBound + offset].glyphRuns = glyphRunsByPart[offset]
       drawRuns[range.lowerBound + offset].shapingColumns = shapingColumns
-    }
-  }
-
-  public func drawBackground(
-    columnsRange: Range<Int>,
-    at origin: CGPoint,
-    to context: CGContext,
-    font: Font,
-    appearance: Appearance,
-    upsideDownTransform: CGAffineTransform,
-  ) {
-    for drawRun in drawRuns where drawRun.columnsRange.overlaps(columnsRange) {
-      let rect = CGRect(
-        x: Double(drawRun.columnsRange.lowerBound) * font.cellWidth + origin.x,
-        y: origin.y,
-        width: Double(drawRun.columnsRange.count) * font.cellWidth,
-        height: font.cellHeight,
-      )
-      .applying(upsideDownTransform)
-
-      drawRun.drawBackground(
-        to: context,
-        at: rect.origin,
-        font: font,
-        appearance: appearance,
-      )
-    }
-  }
-
-  public func drawForeground(
-    columnsRange: Range<Int>,
-    at origin: CGPoint,
-    to context: CGContext,
-    font: Font,
-    appearance: Appearance,
-    upsideDownTransform: CGAffineTransform,
-  ) {
-    for drawRun in drawRuns where drawRun.overlapsForDrawing(columnsRange) {
-      let rect = CGRect(
-        x: Double(drawRun.columnsRange.lowerBound) * font.cellWidth + origin.x,
-        y: origin.y,
-        width: Double(drawRun.columnsRange.count) * font.cellWidth,
-        height: font.cellHeight,
-      )
-      .applying(upsideDownTransform)
-
-      drawRun.drawForeground(
-        to: context,
-        at: rect,
-        font: font,
-        appearance: appearance,
-      )
     }
   }
 

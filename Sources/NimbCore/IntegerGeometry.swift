@@ -79,11 +79,6 @@ public struct IntegerRectangle: Sendable, Hashable {
   }
 
   @inlinable
-  public mutating func crop(to rectangle: IntegerRectangle) {
-    self = intersection(with: rectangle)
-  }
-
-  @inlinable
   public func intersects(with rectangle: IntegerRectangle) -> Bool {
     let intersection = intersection(with: rectangle)
     return intersection.size.rowsCount > 0 && intersection.size.columnsCount > 0

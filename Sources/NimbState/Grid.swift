@@ -57,10 +57,6 @@ public struct Grid: Sendable, Identifiable {
       }
     }
 
-    public static func coalesced(_ dirtyRectangles: [IntegerRectangle]) -> Self {
-      .dirtyRectangles(coalesce(dirtyRectangles))
-    }
-
     private static func coalesce(_ dirtyRectangles: [IntegerRectangle]) -> [IntegerRectangle] {
       guard dirtyRectangles.count > 1 else {
         return dirtyRectangles
@@ -141,31 +137,6 @@ public struct Grid: Sendable, Identifiable {
       default:
         break
       }
-    }
-  }
-
-  public struct LineUpdatesResult: Sendable {
-    public var row: Int
-    public var rowCells: [Cell]
-    public var rowLayout: RowLayout
-    public var rowDrawRun: RowDrawRun
-    public var dirtyRectangles: [IntegerRectangle]
-    public var shouldUpdateCursorDrawRun: Bool
-
-    public init(
-      row: Int,
-      rowCells: [Cell],
-      rowLayout: RowLayout,
-      rowDrawRun: RowDrawRun,
-      dirtyRectangles: [IntegerRectangle],
-      shouldUpdateCursorDrawRun: Bool,
-    ) {
-      self.row = row
-      self.rowCells = rowCells
-      self.rowLayout = rowLayout
-      self.rowDrawRun = rowDrawRun
-      self.dirtyRectangles = dirtyRectangles
-      self.shouldUpdateCursorDrawRun = shouldUpdateCursorDrawRun
     }
   }
 

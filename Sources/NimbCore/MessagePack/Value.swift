@@ -224,13 +224,4 @@ public extension Value {
       nil
     }
   }
-
-  /// Not named `nil`, which is not a valid property name.
-  var isNil: Bool {
-    if case .nil = self {
-      true
-    } else {
-      false
-    }
-  }
 }

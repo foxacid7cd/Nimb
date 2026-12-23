@@ -51,22 +51,4 @@ public struct GridsHierarchy: Sendable {
       allNodes[parent]?.children.append(id)
     }
   }
-
-  public mutating func bringToFront(id: Grid.ID) -> Bool {
-    guard id != Grid.OuterID, let node = allNodes[id], var parentNode = allNodes[node.parent] else {
-      return false
-    }
-    var orderChanged = false
-    let lastElementIndex = parentNode.children.index(before: parentNode.children.endIndex)
-    if
-      let index = parentNode.children.firstIndex(of: id),
-      index != lastElementIndex
-    {
-      parentNode.children.remove(at: index)
-      parentNode.children.append(id)
-      allNodes[node.parent] = parentNode
-      orderChanged = true
-    }
-    return orderChanged
-  }
 }

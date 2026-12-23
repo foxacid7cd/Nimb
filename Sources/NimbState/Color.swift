@@ -2,7 +2,6 @@
 
 import AppKit
 import NimbCore
-import SwiftUI
 
 public struct Color: Sendable, Hashable {
   public static let black = Color(rgb: 0)
@@ -10,10 +9,6 @@ public struct Color: Sendable, Hashable {
 
   public var rgb: Int
   public var alpha: Double = 1
-
-  public var swiftUI: SwiftUI.Color {
-    .init(red: red, green: green, blue: blue).opacity(alpha)
-  }
 
   public var appKit: NSColor {
     NSColor(deviceRed: red, green: green, blue: blue, alpha: alpha)
