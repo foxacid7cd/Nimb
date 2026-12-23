@@ -59,6 +59,23 @@ final class MessagePackTests: XCTestCase {
     XCTAssertEqual(try Unpacker().unpack(Packer().pack(value)), [value])
   }
 
+  func testRoundTripsLengthsOfEverySize() throws {
+    let value: Value = .array([
+      .array((0 ..< 70000).map { .integer($0) }),
+      .dictionary(Dictionary(uniqueKeysWithValues: (0 ..< 70000).map { (Value.integer($0), Value.boolean(true)) })),
+      .string(String(repeating: "a", count: 70000)),
+    ] + [1, 2, 4, 8, 16, 17, 300, 70000].map { .ext(type: 5, data: Data(repeating: 1, count: $0)) })
+
+    XCTAssertEqual(try Unpacker().unpack(Packer().pack(value)), [value])
+  }
+
+  func testPacksCellRunsTheWayTheyCame() throws {
+    let data = Packer().pack(Self.redraw)
+    let decoded = try XCTUnwrap(Unpacker().unpack(data).first)
+    XCTAssertNotEqual(decoded, Self.redraw)
+    XCTAssertEqual(Packer().pack(decoded), data)
+  }
+
   func testDecodesSinglePrecisionFloats() throws {
     let data = Data([0xCA] + withUnsafeBytes(of: Float(2.5).bitPattern.bigEndian) { Array($0) })
     XCTAssertEqual(try Unpacker().unpack(data), [.float(2.5)])

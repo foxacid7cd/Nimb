@@ -141,6 +141,36 @@ struct CommandLineTests {
     harness.expectClean()
   }
 
+  @Test func `the cursor moves within the line shown`() throws {
+    var harness = try harness()
+    try harness.redraw(show("echo", at: 4), Redraw.flush)
+
+    try harness.redraw(Redraw.call("cmdline_pos", [1, 1]), Redraw.flush)
+
+    #expect(harness.state.cursor?.position == .init(column: 4, row: 1))
+    harness.expectClean()
+  }
+
+  @Test func `control characters show the way Neovim shows them`() throws {
+    var harness = try harness()
+    try harness.redraw(show("a\nb\tc\u{7F}\u{85}", at: 0), Redraw.flush)
+    #expect(try text(harness) == ["  :a^@b^Ic^?<85>"])
+    harness.expectClean()
+  }
+
+  @Test func `a malformed line is an error, and the next one shows`() throws {
+    var harness = try harness()
+    try harness.redraw(
+      Redraw.call("cmdline_show", [[["no highlight"]], 0, ":", "", 0, 1, -1]),
+      Redraw.call("cmdline_block_show", [["no chunks"]]),
+      Redraw.flush,
+    )
+    #expect(harness.errors.messages.count == 2)
+
+    try harness.redraw(show("q", at: 1), Redraw.flush)
+    #expect(try text(harness) == ["  :q"])
+  }
+
   @Test func `completions list below the command line, keeping the selected one in view`() throws {
     var harness = try harness()
     let items = (0 ..< 30).map { Value.string("item\($0)") }

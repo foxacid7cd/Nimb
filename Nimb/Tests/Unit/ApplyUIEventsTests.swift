@@ -300,10 +300,16 @@ struct ApplyUIEventsTests {
     try harness.redraw(Redraw.call("busy_start", []), Redraw.call("mouse_off", []), Redraw.flush)
     #expect(harness.state.isBusy)
     #expect(!harness.state.isMouseOn)
+    #expect(!harness.state.isMouseUserInteractionEnabled)
 
     try harness.redraw(Redraw.call("busy_stop", []), Redraw.call("mouse_on", []), Redraw.flush)
     #expect(!harness.state.isBusy)
     #expect(harness.state.isMouseOn)
+    #expect(harness.state.isMouseUserInteractionEnabled)
+
+    let frame = try harness.frame(Redraw.call("busy_start", []), Redraw.flush)
+    #expect(frame.isMouseUserInteractionEnabledUpdated)
+    #expect(!harness.state.isMouseUserInteractionEnabled)
     harness.expectClean()
   }
 

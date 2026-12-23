@@ -42,6 +42,7 @@ final class NeovimSession {
 
   private var notifications: AsyncThrowingStream<[NeovimNotification], any Error>.Iterator
   private var run: Task<Neovim.Termination, any Error>? = nil
+  private var channelNumber = 0
   private let homeURL: URL
 
   var state: State {
@@ -52,7 +53,11 @@ final class NeovimSession {
     state.grids.values.first { $0.plainWindow != nil }
   }
 
-  init(size: IntegerSize = .init(columnsCount: 40, rowsCount: 12)) {
+  init(
+    size: IntegerSize = .init(columnsCount: 40, rowsCount: 12),
+    executableURL: URL = executableURL,
+    vimrc: Vimrc = .none,
+  ) {
     homeURL = FileManager.default.temporaryDirectory.appending(path: "NimbTests-\(UUID().uuidString)")
     try? FileManager.default.createDirectory(at: homeURL, withIntermediateDirectories: true)
     var environment = [String: String]()
@@ -67,11 +72,11 @@ final class NeovimSession {
     neovim = Neovim(
       workingDirectory: homeURL,
       configuration: .init(
-        executableURL: Self.executableURL,
+        executableURL: executableURL,
         vimRuntimeURL: Self.vimRuntimeURL,
         nimbModulesURL: Self.repositoryURL.appending(path: "NeovimRuntime/src/nimb-gui"),
         nimbInitURL: Self.repositoryURL.appending(path: "NeovimRuntime/src/init.lua"),
-        vimrc: .none,
+        vimrc: vimrc,
         environmentOverlay: environment,
         usesLoginShell: false,
       ),
@@ -121,7 +126,7 @@ final class NeovimSession {
           neovim.api.setTablineExternal(!isCustom)
         case let .tabline(event):
           completedFrame = harness.apply(Actions.SetTabline(event: event)) != nil || completedFrame
-        case .channelClosed:
+        case .channelClosed(channelNumber):
           throw Ended()
         default:
           break
@@ -275,6 +280,21 @@ final class NeovimSession {
 
   func quit() async throws -> Neovim.Termination {
     _ = try? await neovim.api.nvimCommand(cmd: "qa!")
+    return try await termination()
+  }
+
+  /// Starts Neovim anew once the last one has ended.
+  func restart(size: IntegerSize) {
+    channelNumber += 1
+    let neovim = neovim
+    run = Task { try await neovim.restart(outerGridSize: size) }
+  }
+
+  func reattach(to address: String, size: IntegerSize) async throws {
+    channelNumber = try await neovim.reattach(to: address, channelConfig: ["detach": true], outerGridSize: size)
+  }
+
+  func termination() async throws -> Neovim.Termination {
     guard let run else {
       throw Ended()
     }
@@ -544,5 +564,108 @@ struct NeovimIntegrationTests {
     }
     _ = try await session.quit()
     session.harness.expectClean()
+  }
+
+  @Test func `the configuration chosen is the one loaded`() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: "NimbTests \(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let vimrc = directory.appending(path: "my 'vimrc'.vim")
+    try "let g:from_vimrc = 1".write(to: vimrc, atomically: true, encoding: .utf8)
+
+    let custom = NeovimSession(vimrc: .custom(vimrc))
+    try await custom.waitUntil { $0.windowGrid != nil }
+    #expect(try await custom.lua("return vim.g.from_vimrc") == 1)
+    _ = try await custom.quit()
+
+    let norc = NeovimSession(vimrc: .norc)
+    try await norc.waitUntil { $0.windowGrid != nil }
+    #expect(try await norc.lua("return { vim.env.MYVIMRC == nil, vim.o.loadplugins }") == [true, true])
+    _ = try await norc.quit()
+  }
+
+  @Test func `Neovim starts again after it quits`() async throws {
+    let session = NeovimSession()
+    try await session.waitUntil { $0.windowGrid != nil }
+    let first = try await session.lua("return vim.fn.getpid()")
+    _ = try await session.quit()
+
+    session.restart(size: .init(columnsCount: 30, rowsCount: 8))
+    try await session.waitUntil { $0.state.outerGrid?.size == .init(columnsCount: 30, rowsCount: 8) }
+    #expect(try await session.lua("return vim.fn.getpid()") != first)
+    #expect(try await session.quit().status == 0)
+  }
+
+  @Test func `the window moves over to another server, which outlives it`() async throws {
+    let address = FileManager.default.temporaryDirectory.appending(path: "nimb-\(UUID().uuidString.prefix(8))")
+      .path(percentEncoded: false)
+    let server = Process()
+    server.executableURL = NeovimSession.executableURL
+    server.arguments = ["--clean", "--headless", "--listen", address, "+call setline(1, 'on the server')"]
+    let homeURL = FileManager.default.temporaryDirectory.appending(path: "NimbTests-\(UUID().uuidString)")
+    server.environment = [
+      "VIMRUNTIME": NeovimSession.vimRuntimeURL.path(percentEncoded: false),
+      "XDG_CACHE_HOME": homeURL.path(percentEncoded: false),
+      "XDG_STATE_HOME": homeURL.path(percentEncoded: false),
+    ]
+    server.standardError = FileHandle.nullDevice
+    try server.run()
+    defer {
+      server.terminate()
+      try? FileManager.default.removeItem(atPath: address)
+      try? FileManager.default.removeItem(at: homeURL)
+    }
+    while !FileManager.default.fileExists(atPath: address) {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+
+    let session = NeovimSession()
+    try await session.waitUntil { $0.windowGrid != nil }
+    session.neovim.prepareForReattach()
+    _ = try await session.quit()
+    #expect(session.neovim.consumeExpectedServerExit())
+    #expect(!session.neovim.consumeExpectedServerExit())
+
+    try await session.reattach(to: address, size: .init(columnsCount: 50, rowsCount: 10))
+    try await session.waitUntil { session in
+      session.state.grids.values.contains { $0.trimmedText.first == "on the server" }
+    }
+    #expect(session.state.outerGrid?.size == .init(columnsCount: 50, rowsCount: 10))
+    let window = try await session.lua("return vim.api.nvim_get_current_win()")
+    #expect(try await session.neovim.api.nimb(method: "text_offset", parameters: [window]) == 0)
+    #expect(server.isRunning)
+  }
+
+  @Test func `moving to a server that is not there fails, and expects no exit any more`() async throws {
+    let session = NeovimSession()
+    try await session.waitUntil { $0.windowGrid != nil }
+    for address in ["/tmp/nimb-no-such-server", "/tmp/" + String(repeating: "long", count: 30)] {
+      session.neovim.prepareForReattach()
+      let failure = await #expect(throws: SocketChannel.ConnectionFailure.self) {
+        try await session.neovim.reattach(to: address)
+      }
+      #expect(failure?.path == address)
+      #expect(!session.neovim.consumeExpectedServerExit())
+    }
+    _ = try await session.quit()
+  }
+
+  @Test func `a Neovim that is killed or never starts says how it ended`() async throws {
+    let killed = NeovimSession()
+    try await killed.waitUntil { $0.windowGrid != nil }
+    let pid = try #require(await killed.lua("return vim.fn.getpid()").integer)
+    kill(pid_t(pid), SIGKILL)
+    let signal = try await killed.termination()
+    #expect(signal.reason == .uncaughtSignal)
+    #expect(signal.status == SIGKILL)
+
+    let script = FileManager.default.temporaryDirectory.appending(path: "nimb-\(UUID().uuidString)")
+    try "#!/bin/sh\necho 'no such library' >&2\nexit 3\n".write(to: script, atomically: true, encoding: .utf8)
+    defer { try? FileManager.default.removeItem(at: script) }
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path(percentEncoded: false))
+    let exit = try await NeovimSession(executableURL: script).termination()
+    #expect(exit.reason == .exit)
+    #expect(exit.status == 3)
+    #expect(exit.standardError == "no such library\n")
   }
 }

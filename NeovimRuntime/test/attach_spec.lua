@@ -122,6 +122,22 @@ describe("tabline", function()
       { first_item, { second, "second.txt" } },
     }, wait_for(calls, "nimb_tabline", 2)[2])
   end)
+
+  it("names buffers without a file the way Neovim does", function()
+    local calls = attach()
+    vim.o.tabline = "mine"
+    for index, case in ipairs({
+      { "enew", "[No Name]" },
+      { "copen", "[Quickfix List]" },
+      { "new | setlocal buftype=prompt", "[Prompt]" },
+      { "new | setlocal buftype=nofile", "[Scratch]" },
+    }) do
+      vim.cmd(case[1])
+      vim.api.nvim_exec_autocmds("BufEnter", {})
+      local reported = wait_for(calls, "nimb_tabline", index)
+      eq(case[2], reported[#reported][2][1][2])
+    end
+  end)
 end)
 
 describe("clipboard", function()

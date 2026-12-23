@@ -175,6 +175,18 @@ describe("writing", function()
   end)
 end)
 
+describe("close", function()
+  it("closes only the current window, keeping what it showed", function()
+    set_lines({ "unsaved" })
+    local buffer = vim.api.nvim_get_current_buf()
+    vim.cmd.split()
+    local other = vim.fn.win_getid(vim.fn.winnr("#"))
+    eq(nil, M.close())
+    eq({ other }, vim.api.nvim_list_wins())
+    eq({ "unsaved" }, lines(buffer))
+  end)
+end)
+
 describe("edit", function()
   it("takes a path literally", function()
     local path = vim.fn.getcwd() .. "/a %b #c.txt"

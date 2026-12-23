@@ -55,6 +55,25 @@ struct KeyPressTests {
     #expect(keyPress.makeNvimKeyCode() == testCase.expected)
   }
 
+  @Test func `an event gives the key without its modifiers applied`() throws {
+    let event = try #require(NSEvent.keyEvent(
+      with: .keyDown,
+      location: .zero,
+      modifierFlags: [.control, .shift],
+      timestamp: 0,
+      windowNumber: 0,
+      context: nil,
+      characters: "\u{1}",
+      charactersIgnoringModifiers: "A",
+      isARepeat: false,
+      keyCode: UInt16(kVK_ANSI_A),
+    ))
+    let keyPress = KeyPress(event: event)
+    #expect(keyPress.keyCode == kVK_ANSI_A)
+    #expect(keyPress.characters == "a")
+    #expect(keyPress.makeNvimKeyCode() == "<C-a>")
+  }
+
   @Test func `escape is recognised by its key code`() {
     #expect(KeyPress(keyCode: kVK_Escape, characters: "\u{1B}", modifierFlags: []).isEscape)
     #expect(!KeyPress(keyCode: kVK_ANSI_A, characters: "a", modifierFlags: []).isEscape)

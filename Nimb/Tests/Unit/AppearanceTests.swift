@@ -41,6 +41,32 @@ struct AppearanceTests {
     #expect(appearance.foregroundColor(for: .tabLine) == foreground)
   }
 
+  @Test func `every colour and trait resolves by name, or falls back`() {
+    var appearance = appearance(
+      Highlight(
+        id: 4,
+        backgroundColor: .init(rgb: 0x101010),
+        specialColor: .init(rgb: 0x202020),
+        isReverse: true,
+        isBold: true,
+        blend: 50,
+      ),
+    )
+    appearance.observedHighlights[.pmenu] = 4
+
+    #expect(appearance.backgroundColor(for: .pmenu) == Color(rgb: 0x101010).with(alpha: 0.5))
+    #expect(appearance.specialColor(for: .pmenu) == Color(rgb: 0x202020))
+    #expect(appearance.isBold(for: .pmenu))
+    #expect(appearance.isReverse(for: 4))
+
+    #expect(appearance.observedHighlight(.tabLine) == nil)
+    #expect(appearance.backgroundColor(for: .tabLine) == background)
+    #expect(appearance.specialColor(for: .tabLine) == special)
+    #expect(!appearance.isBold(for: .tabLine))
+    #expect(!appearance.isItalic(for: .tabLine))
+    #expect(!appearance.isReverse(for: 5))
+  }
+
   @Test func `highlight table grows only for definitions`() {
     var table = HighlightTable()
 

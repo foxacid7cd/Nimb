@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: MIT
+
+import AppKit
+import NimbState
+import Testing
+
+@MainActor
+struct FontTests {
+  @Test(arguments: [
+    ("Menlo:h13", ["Menlo"], [13]),
+    ("Menlo", ["Menlo"], [nil]),
+    ("Menlo:h12.5:b, Monaco:w8:h11", ["Menlo", "Monaco"], [12.5, 11]),
+    ("Fira\\ Code:h14", ["Fira Code"], [14]),
+    ("Odd\\, Name:h9", ["Odd, Name"], [9]),
+    ("Menlo:hx", ["Menlo"], [nil]),
+    (",:h12,", [], []),
+    ("", [], []),
+  ] as [(String, [String], [Double?])])
+  func `'guifont' lists names with sizes`(value: String, names: [String], sizes: [Double?]) {
+    let entries = Font.parseGuifont(value)
+    #expect(entries.map(\.name) == names)
+    #expect(entries.map(\.size) == sizes)
+  }
+
+  @Test(arguments: [(13, "Menlo:h13"), (12.5, "Menlo:h12.5")])
+  func `a font reads back from the entry it makes`(size: Double, entry: String) throws {
+    let font = try font("Menlo-Regular", size)
+    #expect(font.guifontEntry == entry)
+    let parsed = try #require(Font.parseGuifont(font.guifontEntry).first)
+    #expect(parsed.name == "Menlo")
+    #expect(parsed.size == size)
+  }
+
+  @Test func `the regular face stays regular when a bold one is chosen`() throws {
+    let font = try font("Menlo-Bold", 13)
+    #expect(!font.appKit().fontDescriptor.symbolicTraits.contains(.bold))
+    #expect(font.appKit(isBold: true).fontDescriptor.symbolicTraits.contains(.bold))
+    #expect(font.appKit(isBold: true, isItalic: true).fontDescriptor.symbolicTraits.isSuperset(of: [.bold, .italic]))
+  }
+
+  @Test func `'linespace' changes the height only, down to a point`() throws {
+    let font = try font("Menlo-Regular", 13)
+    let spaced = font.withLineSpace(4)
+    #expect(spaced.cellHeight == font.cellHeight + 4)
+    #expect(spaced.cellWidth == font.cellWidth)
+    #expect(font.withLineSpace(-1000).cellHeight == 1)
+  }
+
+  @Test func `fonts differ by line space and ligatures`() throws {
+    let font = try font("Menlo-Regular", 13)
+    #expect(Set([font, font.withLineSpace(1), font.withLigaturesEnabled(false), font.withLineSpace(0)]).count == 3)
+  }
+
+  private func font(_ name: String, _ size: Double) throws -> Font {
+    try Font(#require(NSFont(name: name, size: size)))
+  }
+}

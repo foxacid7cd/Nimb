@@ -259,6 +259,24 @@ struct GridMetalSceneBuilderTests {
     ))
   }
 
+  @Test(arguments: [("underline", 1 ... 1), ("underdouble", 2 ... 2), ("underdashed", 3 ... 99), ("underdotted", 5 ... 99)])
+  func `each kind of underline has its own pattern`(attribute: String, quadsCount: ClosedRange<Int>) throws {
+    let renderer = try #require(GridMetalRenderer.shared)
+    var session = Session(seed: 0)
+    let updates = try session.harness.frame(
+      Redraw.call("grid_resize", [1, 4, 1]),
+      Redraw.call("hl_attr_define", [1, [.string(attribute): true, "special": 0xFF0000], [:], []]),
+      Redraw.line(row: 0, "aaaa", highlightID: 1),
+      Redraw.flush,
+    )
+    let (snapshot, bounds) = try session.snapshot(scrolls: false)
+    let quads = try #require(GridMetalSceneBuilder(renderer: renderer)
+      .makeFrame(gridID: 1, snapshot: snapshot, updates: updates, bounds: bounds, scale: 2)).scene.decorationQuads
+    #expect(quadsCount.contains(quads.count), "\(quads.count) quads")
+    #expect(quads.allSatisfy { $0.color.elements == [1, 0, 0, 1] })
+    #expect(quads.allSatisfy { $0.origin.x >= 0 && Double($0.origin.x + $0.size.x) <= bounds.width + 0.01 })
+  }
+
   /// Rows to scroll by, rows to animate and rows shown past the edge.
   @Test(arguments: [(14, 14, 14, false), (-14, -14, 14, false), (16, 6, 6, true), (-300, -6, 6, true)])
   func `a redraw that scrolls the window slides the old rows out`(scrolled: Int, animated: Int, ghosts: Int, isJump: Bool) throws {
