@@ -569,6 +569,37 @@ struct NeovimIntegrationTests {
     session.harness.expectClean()
   }
 
+  @Test func `the popup menu is used past the window it opened in`() async throws {
+    let session = NeovimSession(size: .init(columnsCount: 80, rowsCount: 24))
+    try await session.waitUntil { $0.windowGrid != nil }
+    try await session.neovim.api.nvimCommand(cmd: "botright 2new")
+    func windowGrid() -> Grid? {
+      session.state.grids.values.first { $0.plainWindow?.size.rowsCount == 2 }
+    }
+    func menuGrid() -> Grid? {
+      session.state.grids.values.first { !$0.isHidden && $0.floatingWindow?.isPopupMenu == true }
+    }
+    func click(_ button: String, on gridID: Grid.ID, row: Int) {
+      for action in ["press", "release"] {
+        session.neovim.api.fastCall(APIFunctions.NvimInputMouse(
+          button: button, action: action, modifier: "", grid: gridID, row: row, col: 2,
+        ))
+      }
+    }
+    try await session.waitUntil { _ in windowGrid() != nil }
+    try click("right", on: #require(windowGrid()).id, row: 0)
+    try await session.waitUntil { _ in menuGrid()?.trimmedText.contains { $0.hasSuffix("Select All") } == true }
+
+    let menu = try #require(menuGrid())
+    let window = try #require(windowGrid()?.plainWindow)
+    let row = try #require(menu.trimmedText.firstIndex { $0.hasSuffix("Select All") })
+    #expect(try #require(menu.floatingWindow).screenRow + row < window.origin.row)
+    click("left", on: menu.id, row: row)
+    try await session.waitUntil { $0.state.mode?.name == "visual" && menuGrid() == nil }
+    _ = try await session.quit()
+    session.harness.expectClean()
+  }
+
   @Test func `nimb-gui edits leave insert mode first`() async throws {
     // Wide enough for the error at the end to fit on one line, without a hit-enter prompt.
     let session = NeovimSession(size: .init(columnsCount: 120, rowsCount: 12))

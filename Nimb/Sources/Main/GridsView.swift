@@ -566,7 +566,7 @@ public class GridsView: NSView, Rendering {
     switch grid.associatedWindow {
     case let .plain(window):
       return window.id
-    case let .floating(window):
+    case let .floating(window) where !window.isPopupMenu:
       return window.id
     default:
       return nil
@@ -735,7 +735,7 @@ public class GridsView: NSView, Rendering {
     switch grid.associatedWindow {
     case let .plain(window):
       windowID = window.id
-    case let .floating(window):
+    case let .floating(window) where !window.isPopupMenu:
       windowID = window.id
     default:
       return nil

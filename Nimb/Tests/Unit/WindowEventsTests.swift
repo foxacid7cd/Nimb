@@ -42,6 +42,18 @@ struct WindowEventsTests {
     harness.expectClean()
   }
 
+  @Test func `the popup menu takes the mouse, though Neovim sends that it does not`() throws {
+    var harness = try harness()
+    try harness.redraw(
+      Redraw.call("win_pos", [2, Redraw.window(5), 0, 0, 8, 4]),
+      floatPosition(grid: 3, window: 0xFF, anchorGrid: 2, row: 3, column: 4, takesMouse: false),
+      Redraw.flush,
+    )
+    #expect(harness.state.grids[3]?.floatingWindow?.isPopupMenu == true)
+    #expect(harness.state.grids[3]?.isFocusable == true)
+    harness.expectClean()
+  }
+
   @Test func `win_hide hides the grid and takes it out of the hierarchy`() throws {
     var harness = try harness()
     try harness.redraw(Redraw.call("win_pos", [2, Redraw.window(5), 0, 0, 8, 4]), Redraw.flush)
@@ -176,9 +188,17 @@ struct WindowEventsTests {
     return harness
   }
 
-  private func floatPosition(grid: Int, window: UInt8, anchorGrid: Int, row: Int, column: Int) -> Value {
+  private func floatPosition(
+    grid: Int,
+    window: UInt8,
+    anchorGrid: Int,
+    row: Int,
+    column: Int,
+    takesMouse: Bool = true,
+  )
+  -> Value {
     Redraw.call("win_float_pos", [
-      .integer(grid), Redraw.window(window), "NW", .integer(anchorGrid), .float(0), .float(0), true,
+      .integer(grid), Redraw.window(window), "NW", .integer(anchorGrid), .float(0), .float(0), .boolean(takesMouse),
       50, 2, .integer(row), .integer(column),
     ])
   }

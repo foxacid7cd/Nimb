@@ -25,6 +25,8 @@ Notable changes to Nimb. The format follows
 
 - With **Floating command line** on, a question longer than half the window shows
   in the command line too. Page Up and Page Down scroll one that does not fit.
+- The items of a right-click menu that reach past the window it opened in can be
+  clicked.
 
 ## [0.7.0] - 2026-12-23
 

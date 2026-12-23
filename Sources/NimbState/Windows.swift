@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 
+import Foundation
 import NimbCore
 import NimbNeovim
 
@@ -26,6 +27,12 @@ public struct FloatingWindow: Sendable, Identifiable {
   public var compositingIndex: Int = 0
 
   public var messageSeparator: String? = nil
+
+  /// Neovim's popup menu, which has no window. It is always sent as taking no
+  /// mouse events, yet needs those over it to be sent for its own grid.
+  public var isPopupMenu: Bool {
+    id == .init(data: Data([0xFF]))
+  }
 
   public init(
     id: References.Window,

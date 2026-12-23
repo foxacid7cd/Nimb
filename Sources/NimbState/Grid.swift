@@ -193,7 +193,7 @@ public struct Grid: Sendable, Identifiable {
     case .plain:
       true
     case let .floating(floatingWindow):
-      floatingWindow.isFocusable
+      floatingWindow.isFocusable || floatingWindow.isPopupMenu
     case .external:
       true
     default:
