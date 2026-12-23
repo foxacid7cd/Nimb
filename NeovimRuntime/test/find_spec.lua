@@ -23,6 +23,7 @@ local function attach()
     end
   end
   record_rpc()
+  package.loaded["nimb-gui"] = M
   vim.fn.setreg("/", "")
   M.attach(channel)
   if vim.v.vim_did_enter == 0 then
@@ -100,6 +101,60 @@ describe("find pasteboard", function()
     pasteboard.copy("bar")
     search("fo*")
     eq({ 1, 0 }, next_match())
+  end)
+end)
+
+describe("Find", function()
+  ---The command line after opening the prompt and typing keys, which is then left.
+  local function prompt(keys)
+    local typed
+    vim.keymap.set("c", "<F3>", function()
+      typed = vim.fn.getcmdline()
+    end)
+    M.find.prompt()
+    feed(keys .. "<F3><C-c>", "xmt")
+    vim.keymap.del("c", "<F3>")
+    return typed
+  end
+
+  it("starts with what another app searched for, and leaves it at that", function()
+    local pasteboard = attach()
+    search("foo")
+    pasteboard.copy("a.b/c")
+    eq([[\Va.b\/c]], prompt(""))
+    eq("foo", vim.fn.getreg("/"))
+    eq([[\Va.b\/c]], prompt(""))
+    eq({ "foo" }, pasteboard.writes)
+  end)
+
+  it("starts with the last search, else with nothing", function()
+    attach()
+    eq("", prompt(""))
+    search("fo*")
+    eq("fo*", prompt(""))
+    M.find.use_selection()
+    eq("fo*", prompt(""))
+  end)
+
+  it("finds the text on Return", function()
+    local pasteboard = attach()
+    set_lines({ "foo", "axb/c", "a.b/c" })
+    pasteboard.copy("a.b/c")
+    M.find.prompt()
+    feed("<CR>", "xt")
+    eq({ 3, 0 }, vim.api.nvim_win_get_cursor(0))
+  end)
+
+  it("has its text replaced by typing, and kept by moving", function()
+    local pasteboard = attach()
+    pasteboard.copy("foo")
+    eq("bar", prompt("bar"))
+    eq("рх<", prompt("рх<"))
+    eq("", prompt("<BS>"))
+    eq("b", prompt("<BS>b"))
+    eq("foobar", prompt("<End>bar"))
+    eq("fobaro", prompt("<Left>bar"))
+    eq("fo", prompt("<Right><BS>"))
   end)
 end)
 

@@ -46,8 +46,9 @@ local function text_of(pattern)
 end
 
 ---@param text string
-local function search_for(text)
-  vim.fn.setreg("/", "\\V" .. vim.fn.escape(text, "\\"):gsub("\n", "\\n"))
+local function pattern_of(text)
+  local pattern = vim.fn.escape(text, "\\/"):gsub("\n", "\\n")
+  return text:find("[.*^$~%[]") and "\\V" .. pattern or pattern
 end
 
 local function request(method, ...)
@@ -65,18 +66,16 @@ local function share_pattern()
   end
 end
 
----Takes over what another app searched for since.
-local function take_shared_text()
+---The pattern to go on with, another app's if it searched since, and the
+---pasteboard's change count.
+local function latest_pattern()
   share_pattern()
   local count, text = unpack(request("nimb_find_get") or {})
-  if not count or count == change_count then
-    return
+  local is_newer = count and count ~= change_count and type(text) == "string" and text ~= ""
+  if is_newer and text ~= text_of(shared_pattern) then
+    return pattern_of(text), count
   end
-  change_count = count
-  if type(text) == "string" and text ~= "" and text ~= text_of(shared_pattern) then
-    search_for(text)
-    shared_pattern = vim.fn.getreg("/")
-  end
+  return shared_pattern, count or change_count
 end
 
 ---A shortcut the config maps is the config's, though the menu gets it first.
@@ -106,9 +105,35 @@ local function type_command(keys)
   vim.api.nvim_feedkeys(vim.keycode(prefix .. keys), "nt", false)
 end
 
+local prompt_namespace = vim.api.nvim_create_namespace("nimb-find-prompt")
+local prompt_pattern = ""
+
+---Fills in the prompt just opened. As in a text field that opens with its text
+---selected, typing replaces it, and any other key keeps it to edit.
+function M.fill_prompt()
+  if prompt_pattern == "" then
+    return
+  end
+  vim.fn.setcmdline(prompt_pattern)
+  vim.on_key(function(key, typed)
+    local name = vim.fn.keytrans(key)
+    if typed == "" or name == "<MouseMove>" then
+      return
+    end
+    vim.on_key(nil, prompt_namespace)
+    local is_deletion = name == "<BS>" or name == "<C-H>" or name == "<Del>"
+    if is_deletion or not key:find("^[%c\128]") then
+      vim.api.nvim_feedkeys("\21" .. (is_deletion and "" or key), "ni", true)
+      return ""
+    end
+  end, prompt_namespace)
+end
+
+---Starts a search with what Find Next would look for.
 function M.prompt()
   if not run_mapping("<D-f>") and vim.fn.mode() ~= "c" then
-    type_command("/")
+    prompt_pattern = latest_pattern()
+    type_command("/<Cmd>lua require('nimb-gui').find.fill_prompt()<CR>")
   end
 end
 
@@ -124,7 +149,12 @@ function M.next(is_backwards)
     end
     return
   end
-  take_shared_text()
+  local pattern, count = latest_pattern()
+  if pattern ~= shared_pattern then
+    vim.fn.setreg("/", pattern)
+    shared_pattern = pattern
+  end
+  change_count = count
   local is_same_way = (vim.v.searchforward == 1) ~= is_backwards
   type_command(is_same_way and "n" or "N")
 end
@@ -134,9 +164,15 @@ function M.use_selection()
   if run_mapping("<D-e>") then
     return
   end
-  local text = (selection.text() or vim.fn.expand("<cword>")):gsub("\n$", "")
+  local text = selection.text()
+  if not text then
+    -- An error where there is no word.
+    local ok, word = pcall(vim.fn.expand, "<cword>")
+    text = ok and word or ""
+  end
+  text = text:gsub("\n$", "")
   if text ~= "" then
-    search_for(text)
+    vim.fn.setreg("/", pattern_of(text))
     vim.v.hlsearch = 1
     share_pattern()
   end
