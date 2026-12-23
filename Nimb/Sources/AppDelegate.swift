@@ -163,7 +163,9 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   @objc func showAbout(_: Any?) {
-    aboutWindowController.showWindow(nil)
+    Task {
+      await aboutWindowController.show()
+    }
   }
 
   @objc func newWindow(_: Any?) {

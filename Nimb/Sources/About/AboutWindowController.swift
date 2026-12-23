@@ -4,6 +4,8 @@ import AppKit
 import SwiftUI
 
 final class AboutWindowController: NSWindowController {
+  private var neovimVersion: String? = nil
+
   init() {
     let panel = NSPanel(
       contentRect: .init(x: 0, y: 0, width: 360, height: 300),
@@ -24,16 +26,19 @@ final class AboutWindowController: NSWindowController {
     fatalError("init(coder:) has not been implemented")
   }
 
-  override func showWindow(_ sender: Any?) {
+  func show() async {
+    if neovimVersion == nil {
+      neovimVersion = await BundledNeovim.version()
+    }
     if let window, !window.isVisible {
       // A new view each time, so the logo is drawn again.
-      let hostingController = NSHostingController(rootView: AboutView())
+      let hostingController = NSHostingController(rootView: AboutView(neovimVersion: neovimVersion))
       hostingController.sizingOptions = [.preferredContentSize]
       hostingController.safeAreaRegions = []
       window.contentViewController = hostingController
       window.setContentSize(hostingController.view.fittingSize)
       window.center()
     }
-    super.showWindow(sender)
+    showWindow(nil)
   }
 }
