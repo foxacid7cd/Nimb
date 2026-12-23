@@ -13,6 +13,15 @@ Notable changes to Nimb. The format follows
 - A line below the title bar shows the progress of tasks that report it to
   Neovim, such as `vim.pack` updates, `:checkhealth` and slow reads and writes.
 - The close button has the usual dot while a buffer has unsaved changes.
+- **Edit → Find** with the usual shortcuts: ⌘F, ⌘G, ⇧⌘G and ⌘E. Searches go
+  through the find pasteboard, so text searched for in Safari can be found in
+  Nimb with ⌘G, and the other way around. A shortcut the config maps, such as
+  `<D-f>`, still runs that mapping.
+- The Services menu gets the selected text, and a service can replace it. Folders
+  in Finder have **New Nimb Window at Folder**.
+- The search field in the Help menu finds Neovim's help.
+- **File → Connect to Running Neovim** lists the servers to connect to, as
+  `:connect` does.
 
 ## [0.8.1] - 2026-12-24
 

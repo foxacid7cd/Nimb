@@ -1,8 +1,11 @@
 -- SPDX-License-Identifier: MIT
 
 local r = require("nimb-gui.response")
+local selection = require("nimb-gui.selection")
 
 local M = {}
+
+M.find = require("nimb-gui.find")
 
 ---@param window integer
 ---@param topline integer
@@ -28,23 +31,15 @@ function M.text_offset(window)
   return r.success(vim.fn.getwininfo(window)[1].textoff)
 end
 
-local visual_modes = { v = true, V = true, ["\22"] = true }
+local visual_modes = selection.modes
 
----The visual selection, or the current line when nothing is selected, read
----without touching a register or leaving the mode the user is in.
+---The visual selection, or the current line when nothing is selected.
 function M.buf_text_for_copy()
-  local mode = vim.fn.mode()
-  if not visual_modes[mode] then
-    return r.success(vim.api.nvim_get_current_line() .. "\n")
-  end
+  return r.success(selection.text() or vim.api.nvim_get_current_line() .. "\n")
+end
 
-  local lines = vim.fn.getregion(vim.fn.getpos("v"), vim.fn.getpos("."), { type = mode })
-  local text = table.concat(lines, "\n")
-  -- Linewise selections carry their final newline, the way yanking them does.
-  if mode == "V" then
-    text = text .. "\n"
-  end
-  return r.success(text)
+function M.selected_text()
+  return r.success(selection.text())
 end
 
 ---Copies, then deletes what it took. Only where deleting means something: in
@@ -411,6 +406,39 @@ function M.set_cmdline_position(row, column)
   vim.g.ui_cmdline_pos = row and { row, column } or nil
 end
 
+---Help tags holding every word of a query, the best first.
+---@param query string
+---@param limit integer
+function M.help_tags(query, limit)
+  local words = vim.split(query, "%s+", { trimempty = true })
+  table.sort(words, function(a, b)
+    return #a > #b
+  end)
+  local ok, tags = pcall(vim.fn.getcompletion, words[1] or "", "help")
+  if not words[1] or not ok then
+    return r.success({})
+  end
+  return r.success(vim
+    .iter(tags)
+    :filter(function(tag)
+      return vim.iter(words):all(function(word)
+        return tag:lower():find(word:lower(), 1, true) ~= nil
+      end)
+    end)
+    :take(limit)
+    :totable())
+end
+
+---@param tag string
+function M.help(tag)
+  return run({ cmd = "help", args = { tag } })
+end
+
+---Lists the servers running here, and hosts to reach over ssh, to pick one from.
+function M.connect()
+  return run({ cmd = "connect" })
+end
+
 function M.write()
   return run({ cmd = "write" })
 end
@@ -720,6 +748,7 @@ function M.attach(channel)
   follow_tabline(channel, group)
   forward_progress(channel, group)
   follow_modified(channel, group)
+  M.find.attach(channel, group)
   vim.api.nvim_create_user_command("NimbSettings", function(opts)
     pcall(vim.rpcnotify, channel, "nimb_settings", opts.args)
   end, {

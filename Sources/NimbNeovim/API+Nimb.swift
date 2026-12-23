@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 
+import Foundation
 import NimbCore
+import Synchronization
 
 public extension API {
   @discardableResult
@@ -45,6 +47,34 @@ public extension API {
 
   func input(text: String) {
     fastCall(APIFunctions.NvimInput(keys: text.replacingOccurrences(of: "<", with: "<lt>")))
+  }
+
+  /// Waits for the visual selection, which Services need there and then.
+  func selectedText(timeout: DispatchTimeInterval = .seconds(1)) -> String? {
+    final class Reply: Sendable {
+      let text = Mutex<String?>(nil)
+      let isReceived = DispatchSemaphore(value: 0)
+    }
+
+    let reply = Reply()
+    Task.detached(priority: .userInitiated) {
+      let value = try? await self.nimb(method: "selected_text")
+      reply.text.withLock { $0 = value?.string }
+      reply.isReceived.signal()
+    }
+    guard reply.isReceived.wait(timeout: .now() + timeout) == .success else {
+      return nil
+    }
+    return reply.text.withLock { $0 }
+  }
+
+  func paste(_ text: String) {
+    fastCall(APIFunctions.NvimPaste(data: text, crlf: false, phase: -1))
+  }
+
+  func helpTags(matching query: String, limit: Int) async throws -> [String] {
+    try await nimb(method: "help_tags", parameters: [.string(query), .integer(limit)])?
+      .array?.compactMap(\.string) ?? []
   }
 
   func textOffset(of windowID: References.Window) async throws -> Int? {

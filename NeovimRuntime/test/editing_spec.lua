@@ -36,6 +36,34 @@ describe("buf_text_for_copy", function()
   end)
 end)
 
+describe("selected_text", function()
+  it("is the selection or nothing", function()
+    set_lines({ "hello world" })
+    eq(nil, M.selected_text())
+    feed("0vll")
+    eq({ success = "hel" }, M.selected_text())
+  end)
+end)
+
+describe("help", function()
+  it("lists the tags with every word of the query", function()
+    eq({ success = { ":split" } }, M.help_tags("split", 1))
+    local tags = M.help_tags("fold close", 50).success
+    eq(true, #tags > 0)
+    for _, tag in ipairs(tags) do
+      eq(true, tag:lower():find("fold", 1, true) ~= nil and tag:lower():find("close", 1, true) ~= nil, tag)
+    end
+    eq({ success = {} }, M.help_tags(" ", 5))
+    eq({ success = {} }, M.help_tags("no such subject", 5))
+  end)
+
+  it("opens at a tag", function()
+    eq(nil, M.help(":split"))
+    eq("help", vim.bo.buftype)
+    eq(true, vim.api.nvim_get_current_line():find("*:split*", 1, true) ~= nil)
+  end)
+end)
+
 describe("cut", function()
   it("takes the current line in normal mode", function()
     set_lines({ "one", "two" })

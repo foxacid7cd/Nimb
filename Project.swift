@@ -153,6 +153,15 @@ let project = Project(
             "CFBundleURLSchemes": .array(["nimb"]),
           ]),
         ]),
+        "NSServices": .array([
+          .dictionary([
+            "NSMenuItem": .dictionary(["default": "New Nimb Window at Folder"]),
+            "NSMessage": "newWindowAtFolder",
+            "NSPortName": "$(PRODUCT_NAME)",
+            "NSRequiredContext": .dictionary(["NSTextContent": "FilePath"]),
+            "NSSendFileTypes": .array(["public.folder"]),
+          ]),
+        ]),
         "NSHumanReadableCopyright": "Copyright © 2022 foxacid7cd. All rights reserved.",
         // Empty unless make archive passes it, so only release builds update themselves.
         "SUFeedURL": "$(NIMB_UPDATE_FEED_URL)",

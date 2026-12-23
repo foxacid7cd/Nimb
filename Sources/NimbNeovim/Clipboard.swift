@@ -5,17 +5,23 @@ import NimbCore
 import Synchronization
 
 /// Neovim's clipboard provider, so yanks reach this Mac's pasteboard even
-/// from a server on another machine. Called on the RPC reader.
+/// from a server on another machine, and the find pasteboard nimb-gui shares
+/// searches through. Called on the RPC reader.
 public enum Clipboard {
   /// What Nimb last wrote, to hand back the register type the pasteboard
   /// cannot carry.
   private static let lastWrite = Mutex<(text: String, regtype: String)?>(nil)
 
   public static func handle(_ request: Message.Request) -> Message.Response.Result {
-    handle(request, pasteboard: .general)
+    handle(request, pasteboard: .general, findPasteboard: .init(name: .find))
   }
 
-  static func handle(_ request: Message.Request, pasteboard: NSPasteboard) -> Message.Response.Result {
+  static func handle(
+    _ request: Message.Request,
+    pasteboard: NSPasteboard,
+    findPasteboard: NSPasteboard,
+  )
+  -> Message.Response.Result {
     switch request.method {
     case "nimb_clipboard_set":
       guard
@@ -30,6 +36,17 @@ public enum Clipboard {
 
     case "nimb_clipboard_get":
       return .success(read(from: pasteboard))
+
+    case "nimb_find_set":
+      if let text = request.parameters.first?.string {
+        findPasteboard.clearContents()
+        findPasteboard.setString(text, forType: .string)
+      }
+      return .success(.integer(findPasteboard.changeCount))
+
+    case "nimb_find_get":
+      let text = findPasteboard.string(forType: .string)
+      return .success(.array([.integer(findPasteboard.changeCount), text.map(Value.string) ?? .nil]))
 
     default:
       return .failure(.string("Nimb does not handle \(request.method)"))

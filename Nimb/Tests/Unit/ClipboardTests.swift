@@ -8,6 +8,7 @@ import Testing
 @Suite(.serialized)
 struct ClipboardTests {
   private let pasteboard = NSPasteboard.withUniqueName()
+  private let findPasteboard = NSPasteboard.withUniqueName()
 
   @Test(arguments: [
     (["one", "two"], "v", "one\ntwo"),
@@ -42,6 +43,19 @@ struct ClipboardTests {
     #expect(handle("nimb_clipboard_get") == .success([[""], "v"]))
   }
 
+  @Test func `a search is shared, and one with no text only tells the change count`() {
+    defer {
+      pasteboard.releaseGlobally()
+      findPasteboard.releaseGlobally()
+    }
+    let shared = handle("nimb_find_set", ["needle"])
+    #expect(shared == .success(.integer(findPasteboard.changeCount)))
+    #expect(findPasteboard.string(forType: .string) == "needle")
+    #expect(handle("nimb_find_set", [.nil]) == shared)
+    #expect(handle("nimb_find_get") == .success([.integer(findPasteboard.changeCount), "needle"]))
+    #expect(pasteboard.string(forType: .string) == nil)
+  }
+
   @Test func `a request it cannot read fails`() {
     defer { pasteboard.releaseGlobally() }
     copy("kept")
@@ -59,7 +73,11 @@ struct ClipboardTests {
   }
 
   private func handle(_ method: String, _ parameters: [Value] = []) -> Message.Response.Result {
-    Clipboard.handle(.init(id: 1, method: method, parameters: parameters), pasteboard: pasteboard)
+    Clipboard.handle(
+      .init(id: 1, method: method, parameters: parameters),
+      pasteboard: pasteboard,
+      findPasteboard: findPasteboard,
+    )
   }
 
   private func copy(_ text: String) {

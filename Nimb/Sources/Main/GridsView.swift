@@ -317,7 +317,7 @@ public class GridsView: NSView, Rendering {
       return true
     }
     if let text = pasteboard.string(forType: .string), !text.isEmpty {
-      store.api.fastCall(APIFunctions.NvimPaste(data: text, crlf: false, phase: -1))
+      store.api.paste(text)
       return true
     }
     return false
@@ -378,6 +378,18 @@ public class GridsView: NSView, Rendering {
     if let event = interpretingKeyEvent {
       store.api.keyPressed(.init(event: event))
     }
+  }
+
+  override public func validRequestor(
+    forSendType sendType: NSPasteboard.PasteboardType?,
+    returnType: NSPasteboard.PasteboardType?,
+  )
+  -> Any? {
+    let isSelecting = isRendered && state.mode?.name.hasPrefix("visual") == true
+    if sendType == nil || (sendType == .string && isSelecting), returnType == nil || returnType == .string {
+      return self
+    }
+    return super.validRequestor(forSendType: sendType, returnType: returnType)
   }
 
   override public func setFrameSize(_ newSize: NSSize) {
@@ -1120,6 +1132,25 @@ extension GridsView: NSTextInputClient {
     let lookupRow = LookupRow(hit: hit, state: state)
     self.lookupRow = lookupRow
     return lookupRow.characterIndex(ofColumn: hit.cell.column)
+  }
+}
+
+extension GridsView: @MainActor NSServicesMenuRequestor {
+  public func writeSelection(to pasteboard: NSPasteboard, types _: [NSPasteboard.PasteboardType]) -> Bool {
+    guard let text = store.api.selectedText() else {
+      return false
+    }
+    pasteboard.clearContents()
+    return pasteboard.setString(text, forType: .string)
+  }
+
+  /// Replaces the selection, as pasting does.
+  public func readSelection(from pasteboard: NSPasteboard) -> Bool {
+    guard let text = pasteboard.string(forType: .string) else {
+      return false
+    }
+    store.api.paste(text)
+    return true
   }
 }
 

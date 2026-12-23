@@ -14,7 +14,11 @@ final class MainMenuController: NSObject, Rendering {
   var settingsClicked: (@MainActor () -> Void)? = nil
 
   /// The active window's, set by the app delegate as windows take turns.
-  var store: Store! = nil
+  var store: Store! = nil {
+    didSet {
+      helpSearch.setAPI(store.api)
+    }
+  }
 
   private let settingsMenuItem = NSMenuItem(
     title: "Settings...",
@@ -79,6 +83,11 @@ final class MainMenuController: NSObject, Rendering {
     keyEquivalent: "a",
   )
   private let viewMenu = NSMenu(title: "View")
+  private lazy var helpSearch = HelpSearch { [weak self] tag in
+    NSApplication.shared.sendAction(#selector(AppDelegate.showMainWindow(_:)), to: nil, from: nil)
+    self?.store.api.nimbFast(method: "help", parameters: [.string(tag)])
+  }
+
   private var actionTask: Task<Void, Never>? = nil
   private var guifontAnnouncementTask: Task<Void, Never>? = nil
 
@@ -145,6 +154,8 @@ final class MainMenuController: NSObject, Rendering {
     openRecentMenuItem.submenu = openRecentMenu
     fileMenu.addItem(openRecentMenuItem)
     fileMenu.addItem(.separator())
+    fileMenu.addItem(makeItem("Connect to Running Neovim...", action: #selector(handleConnect)))
+    fileMenu.addItem(.separator())
     saveMenuItem.target = self
     saveMenuItem.keyEquivalentModifierMask = [.command]
     fileMenu.addItem(saveMenuItem)
@@ -175,6 +186,22 @@ final class MainMenuController: NSObject, Rendering {
     editMenu.addItem(.separator())
     selectAllItem.target = self
     editMenu.addItem(selectAllItem)
+    editMenu.addItem(.separator())
+    let findMenu = NSMenu(title: "Find")
+    findMenu.items = [
+      makeItem("Find...", action: #selector(handleFind), keyEquivalent: "f"),
+      makeItem("Find Next", action: #selector(handleFindNext), keyEquivalent: "g"),
+      makeItem(
+        "Find Previous",
+        action: #selector(handleFindPrevious),
+        keyEquivalent: "g",
+        keyEquivalentModifierMask: [.shift, .command],
+      ),
+      makeItem("Use Selection for Find", action: #selector(handleUseSelectionForFind), keyEquivalent: "e"),
+    ]
+    let findMenuItem = NSMenuItem(title: "Find", action: nil, keyEquivalent: "")
+    findMenuItem.submenu = findMenu
+    editMenu.addItem(findMenuItem)
 
     viewMenu.delegate = self
 
@@ -199,6 +226,7 @@ final class MainMenuController: NSObject, Rendering {
     NSApplication.shared.windowsMenu = windowMenu
     let helpMenu = NSMenu(title: "Help")
     NSApplication.shared.helpMenu = helpMenu
+    NSApplication.shared.registerUserInterfaceItemSearchHandler(helpSearch)
 
     let submenus = [
       appMenu,
@@ -257,6 +285,26 @@ final class MainMenuController: NSObject, Rendering {
       method: "open_folder",
       parameters: [.string(url.path(percentEncoded: false))],
     )
+  }
+
+  @objc private func handleConnect() {
+    store.api.nimbFast(method: "connect")
+  }
+
+  @objc private func handleFind() {
+    store.api.nimbFast(method: "find.prompt")
+  }
+
+  @objc private func handleFindNext() {
+    store.api.nimbFast(method: "find.next", parameters: [.boolean(false)])
+  }
+
+  @objc private func handleFindPrevious() {
+    store.api.nimbFast(method: "find.next", parameters: [.boolean(true)])
+  }
+
+  @objc private func handleUseSelectionForFind() {
+    store.api.nimbFast(method: "find.use_selection")
   }
 
   @objc private func handleSave() {
@@ -424,7 +472,7 @@ final class MainMenuController: NSObject, Rendering {
       return
     }
 
-    store.api.fastCall(APIFunctions.NvimPaste(data: text, crlf: false, phase: -1))
+    store.api.paste(text)
   }
 
   private func requestText(nimbMethod: String) async -> String? {

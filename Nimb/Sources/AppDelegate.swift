@@ -69,6 +69,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
       }
     }
     NSApplication.shared.mainMenu = mainMenuController!.menu
+    NSApplication.shared.registerServicesMenuSendTypes([.string], returnTypes: [.string])
+    NSApplication.shared.servicesProvider = self
 
     var restorableWindows = UserDefaults.standard.restorableWindows
     // Not reopening still keeps the frame of the window that was in front.
@@ -174,6 +176,23 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
       font: state?.font ?? Self.lastGuifont(),
       workingDirectory: Self.existingDirectory(state?.workingDirectory),
     )
+  }
+
+  /// The service Finder offers for folders, declared in Project.swift.
+  @objc(newWindowAtFolder:userData:error:)
+  func newWindow(
+    atFolder pasteboard: NSPasteboard,
+    userData _: String?,
+    error _: AutoreleasingUnsafeMutablePointer<NSString>,
+  ) {
+    let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+    for url in urls ?? [] {
+      openSession(
+        font: activeSession?.renderContext?.state.font ?? Self.lastGuifont(),
+        workingDirectory: Self.existingDirectory(url.path(percentEncoded: false)),
+      )
+    }
+    NSApplication.shared.activate()
   }
 
   @discardableResult

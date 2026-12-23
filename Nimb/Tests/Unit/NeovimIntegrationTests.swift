@@ -408,6 +408,31 @@ struct NeovimIntegrationTests {
     session.harness.expectClean()
   }
 
+  @Test func `a service takes the selection and replaces it`() async throws {
+    let session = NeovimSession()
+    try await session.waitUntil { $0.windowGrid != nil }
+    let api = session.neovim.api
+    _ = try await session.lua("vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'hello world' })")
+    #expect(api.selectedText() == nil)
+
+    api.input(text: "ve")
+    try await session.waitUntil { $0.state.mode?.name.hasPrefix("visual") == true }
+    #expect(api.selectedText() == "hello")
+    api.paste("HELLO")
+    try await session.expectWindowText(["HELLO world"])
+    _ = try await session.quit()
+    session.harness.expectClean()
+  }
+
+  @Test func `help tags match the query`() async throws {
+    let session = NeovimSession()
+    try await session.waitUntil { $0.windowGrid != nil }
+    let api = session.neovim.api
+    #expect(try await api.helpTags(matching: "split", limit: 3).count == 3)
+    #expect(try await api.helpTags(matching: "no such subject", limit: 3).isEmpty)
+    _ = try await session.quit()
+  }
+
   @Test func `window grids follow splits, resizes and closes`() async throws {
     let session = NeovimSession(size: .init(columnsCount: 60, rowsCount: 20))
     try await session.waitUntil { $0.windowGrid != nil }
