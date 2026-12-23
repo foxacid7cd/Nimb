@@ -6,6 +6,8 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-24
+
 ### Added
 
 - ⌘-click opens links that Neovim marks itself, such as `[text](url)` in Markdown,
@@ -219,7 +221,8 @@ Neovim 0.13.0.
   waits for closed files as `$EDITOR`.
 - `:NimbSettings`, `:NimbNewWindow` and `:checkhealth nimb-gui`.
 
-[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/foxacid7cd/Nimb/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/foxacid7cd/Nimb/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/foxacid7cd/Nimb/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/foxacid7cd/Nimb/compare/v0.6.0...v0.7.0
