@@ -136,31 +136,43 @@ public final class RPC: Sendable {
   ) async
   -> Message.Response.Result {
     await withCheckedContinuation { continuation in
-      let unanswered = target.withLock { target -> Message.Response.Result? in
-        guard
-          let id = storage.announceRequest(onChannel: target.number, { response in
-            continuation.resume(returning: response.result)
-          })
-        else {
-          return .failure(.string("Neovim closed the channel before \(method) was sent"))
-        }
-        let data = packer.withLock {
-          $0.pack(Message.Request(id: id, method: method, parameters: parameters).makeValue())
-        }
-        do {
-          try target.channel.write(data)
+      fastCall(method: method, withParameters: parameters) { result in
+        continuation.resume(returning: result)
+      }
+    }
+  }
+
+  /// Sends on the caller's thread, in call order, and hands over the answer
+  /// once, on the reader, or on the caller when the request cannot be sent.
+  public func fastCall(
+    method: String,
+    withParameters parameters: [Value],
+    completion: @escaping @Sendable (Message.Response.Result) -> Void,
+  ) {
+    let unanswered = target.withLock { target -> Message.Response.Result? in
+      guard
+        let id = storage.announceRequest(onChannel: target.number, { response in
+          completion(response.result)
+        })
+      else {
+        return .failure(.string("Neovim closed the channel before \(method) was sent"))
+      }
+      let data = packer.withLock {
+        $0.pack(Message.Request(id: id, method: method, parameters: parameters).makeValue())
+      }
+      do {
+        try target.channel.write(data)
+        return nil
+      } catch {
+        // Already failed if the channel closed meanwhile; resuming twice traps.
+        guard storage.removeRequest(id: id) else {
           return nil
-        } catch {
-          // Already failed if the channel closed meanwhile; resuming twice traps.
-          guard storage.removeRequest(id: id) else {
-            return nil
-          }
-          return .failure(.string("Could not send \(method): \(error)"))
         }
+        return .failure(.string("Could not send \(method): \(error)"))
       }
-      if let unanswered {
-        continuation.resume(returning: unanswered)
-      }
+    }
+    if let unanswered {
+      completion(unanswered)
     }
   }
 

@@ -121,9 +121,12 @@ public final class API: Sendable {
   }
 
   /// Has Neovim run the calls one after another, without taking any out of turn.
-  func fastCallAtomic(_ apiFunctions: [any APIFunction]) {
+  /// `completion` runs on the RPC reader once it has.
+  func fastCallAtomic(_ apiFunctions: [any APIFunction], completion: @escaping @Sendable () -> Void) {
     rpc.fastCall(method: "nvim_call_atomic", withParameters: [.array(apiFunctions.map {
       .array([.string(type(of: $0).method), .array($0.parameters)])
-    })])
+    })]) { _ in
+      completion()
+    }
   }
 }

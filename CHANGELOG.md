@@ -6,6 +6,11 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Scrolling while a command such as `r` or `f` waits for its key goes by the
+  right distance. Steps after the first could scroll twice.
+
 ## [0.9.1] - 2026-12-24
 
 ### Changed

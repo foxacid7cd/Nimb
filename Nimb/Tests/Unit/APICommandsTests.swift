@@ -6,6 +6,63 @@ import NimbCore
 import NimbNeovim
 import Testing
 
+/// Answers a ScrollSender by hand.
+private struct ScrolledNeovim {
+  let api: API
+  let sender: ScrollSender
+
+  private let channel = FakeChannel()
+  private var written: WrittenMessages
+  private var heldSteps = [Message.Request]()
+
+  init() {
+    written = WrittenMessages(channel)
+    api = API(RPC(channel))
+    sender = ScrollSender(api: api)
+  }
+
+  /// The next request that is not a step.
+  mutating func nextRequest() async throws -> Message.Request {
+    while true {
+      let request = try await written.nextRequest()
+      guard request.method == "nvim_call_atomic" else {
+        return request
+      }
+      heldSteps.append(request)
+    }
+  }
+
+  func answer(_ request: Message.Request, _ result: Value) {
+    channel.receive([1, .integer(request.id), nil, result])
+  }
+
+  mutating func answerMode(isBlocking: Bool) async throws {
+    let request = try await nextRequest()
+    #expect(request.method == "nvim_get_mode")
+    answer(request, ["mode": "n", "blocking": .boolean(isBlocking)])
+  }
+
+  /// The direction of the next wheel event, from a Neovim that keeps waiting.
+  mutating func nextWheel() async throws -> Value? {
+    while true {
+      let request = try await nextRequest()
+      guard request.method == "nvim_get_mode" else {
+        #expect(request.method == "nvim_input_mouse")
+        answer(request, nil)
+        return request.parameters.dropFirst().first
+      }
+      answer(request, ["mode": "n", "blocking": true])
+    }
+  }
+
+  mutating func runSteps() {
+    for step in heldSteps {
+      answer(step, [[], nil])
+    }
+    heldSteps.removeAll()
+  }
+}
+
 /// What the calls that wait for no answer send to Neovim.
 @Suite(.timeLimit(.minutes(1)))
 struct APICommandsTests {
@@ -125,13 +182,9 @@ struct APICommandsTests {
     sender.send(step(lines: 0, columns: 0))
 
     var steps = [Value]()
-    var modeRequests = 0
-    while steps.count < 4 || modeRequests < 4 {
+    while steps.count < 4 {
       let request = try await written.nextRequest()
-      if request.method == "nvim_get_mode" {
-        modeRequests += 1
-        channel.receive([1, .integer(request.id), nil, ["mode": "n", "blocking": false]])
-      } else {
+      if request.method != "nvim_get_mode" {
         #expect(request.method == "nvim_call_atomic")
         steps += request.parameters
       }
@@ -150,18 +203,53 @@ struct APICommandsTests {
     ])
   }
 
-  @Test func `a command waiting for its key gets a wheel event of its own`() async throws {
-    let channel = FakeChannel()
-    var written = WrittenMessages(channel)
-    let sender = ScrollSender(api: API(RPC(channel)))
-    sender.send(step(lines: 2, columns: 0))
-    #expect(try await written.nextRequest().method == "nvim_call_atomic")
-    let mode = try await written.nextRequest()
-    #expect(mode.method == "nvim_get_mode")
-    channel.receive([1, .integer(mode.id), nil, ["mode": "n", "blocking": true]])
-    let wheel = try await written.nextRequest()
+  @Test func `a command waiting for its key gets one wheel event for all the steps it holds back`() async throws {
+    var neovim = ScrolledNeovim()
+    for lines in [1, 2, 3] {
+      neovim.sender.send(step(lines: lines, columns: 0))
+    }
+    try await neovim.answerMode(isBlocking: true)
+    let wheel = try await neovim.nextRequest()
     #expect(wheel.method == "nvim_input_mouse")
     #expect(wheel.parameters == ["wheel", "down", "S", 2, 4, 6])
+
+    neovim.runSteps()
+    neovim.answer(wheel, nil)
+    try await neovim.answerMode(isBlocking: false)
+    neovim.sender.send(step(lines: 4, columns: 0))
+    #expect(try await neovim.nextRequest().method == "nvim_get_mode")
+  }
+
+  @Test func `a prompt that waits on gets a wheel event for each step`() async throws {
+    var neovim = ScrolledNeovim()
+    neovim.sender.send(step(lines: 2, columns: 0))
+    neovim.sender.send(step(lines: -1, columns: 0))
+    #expect(try await neovim.nextWheel() == "down")
+    #expect(try await neovim.nextWheel() == "up")
+    neovim.sender.send(step(lines: 0, columns: 1))
+    #expect(try await neovim.nextWheel() == "right")
+  }
+
+  @Test func `a step that has run does not end a wait`() async throws {
+    var neovim = ScrolledNeovim()
+    neovim.sender.send(step(lines: 1, columns: 0))
+    let mode = try await neovim.nextRequest()
+    neovim.runSteps()
+    neovim.answer(mode, ["mode": "n", "blocking": true])
+    // Time for a wheel event to show.
+    try await Task.sleep(for: .milliseconds(50))
+    neovim.api.input(text: "x")
+    #expect(try await neovim.nextRequest().method == "nvim_input")
+  }
+
+  @Test func `a step sent while Neovim answers is asked about too`() async throws {
+    var neovim = ScrolledNeovim()
+    neovim.sender.send(step(lines: 1, columns: 0))
+    let mode = try await neovim.nextRequest()
+    neovim.runSteps()
+    neovim.sender.send(step(lines: 0, columns: -1))
+    neovim.answer(mode, ["mode": "n", "blocking": false])
+    #expect(try await neovim.nextWheel() == "left")
   }
 
   private func step(lines: Int, columns: Int) -> ScrollSender.Step {

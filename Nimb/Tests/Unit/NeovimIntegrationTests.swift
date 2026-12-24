@@ -391,6 +391,15 @@ struct NeovimIntegrationTests {
     session.neovim.api.input(text: "r")
     scroll(6)
     try await session.expectWindowText(["line 17", "line 18"])
+
+    session.neovim.api.input(text: "r")
+    for lines in [1, 2, 3] {
+      scroll(lines)
+    }
+    try await session.expectWindowText(["line 23", "line 24"])
+    // Time for a step too many to show.
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(try await session.visibleLines().first == "line 23")
     _ = try await session.quit()
     session.harness.expectClean()
   }
