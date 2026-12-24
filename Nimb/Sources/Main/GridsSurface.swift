@@ -115,65 +115,6 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
     case margins = 2
   }
 
-  /// Eases a grid's text from where it was to where a scroll put it: a
-  /// critically damped spring, so a scroll arriving mid-way carries on smoothly.
-  private struct ScrollSpring {
-    private static let scrollFrequency = 40.0
-    private static let jumpFrequency = 30.0
-    /// Seconds of motion a blurred frame gathers.
-    private static let blurExposure = 0.024
-
-    var offset: Double = 0
-    var velocity: Double = 0
-    var time: CFTimeInterval = 0
-    var frequency = Self.scrollFrequency
-    var isJump = false
-
-    var isAtRest: Bool {
-      offset == 0 && velocity == 0
-    }
-
-    /// Arrives at full speed and only slows down, as if the text had flown all the way.
-    static func jump(from offset: Double, at now: CFTimeInterval) -> Self {
-      .init(offset: offset, velocity: -jumpFrequency * offset, time: now, frequency: jumpFrequency, isJump: true)
-    }
-
-    func sample(at now: CFTimeInterval) -> (offset: Double, velocity: Double) {
-      let elapsed = max(0, now - time)
-      let decay = exp(-frequency * elapsed)
-      let drift = velocity + frequency * offset
-      return ((offset + drift * elapsed) * decay, (velocity - frequency * elapsed * drift) * decay)
-    }
-
-    /// How far a jump smears the text at `now`.
-    func blurTravel(at now: CFTimeInterval) -> Double {
-      isJump ? abs(sample(at: now).velocity) * Self.blurExposure : 0
-    }
-
-    mutating func move(by delta: Double, limit: Double, at now: CFTimeInterval) {
-      let current = sample(at: now)
-      offset = max(-limit, min(limit, current.offset + delta))
-      velocity = current.velocity
-      time = now
-      frequency = Self.scrollFrequency
-      isJump = false
-    }
-
-    /// The offset to draw now, in whole pixels. Comes to rest once it rounds
-    /// to nothing and has slowed down.
-    mutating func offset(at now: CFTimeInterval, scale: Double) -> Double {
-      guard !isAtRest else {
-        return 0
-      }
-      let current = sample(at: now)
-      if abs(current.offset) * scale < 0.5, abs(current.velocity) * scale < 60 {
-        self = .init()
-        return 0
-      }
-      return (current.offset * scale).rounded() / scale
-    }
-  }
-
   /// One buffer per (kind, in-flight frame), so a frame cannot rewrite instance
   /// data the GPU is still reading. Depth matches the drawable pool.
   private final class MetalBufferCache {
@@ -280,7 +221,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
     var isActive = false
     var firstFrameGeneration = 0
     var hasSignalledFirstFrame = false
-    var scrollSpring = ScrollSpring()
+    var scrollSpring = GridScrollSpring()
   }
 
   private struct State {
