@@ -1,23 +1,39 @@
 // SPDX-License-Identifier: MIT
 
-// Explicitly nonisolated: the app target defaults to MainActor, and the whole
-// point of this type is to run off it.
-
-import AppKit
+import Foundation
 import NimbCore
-import NimbRendering
 import NimbState
 import Synchronization
 
+public protocol GridSceneBuilding: AnyObject {
+  func makeFrame(
+    gridID: Grid.ID,
+    snapshot: GridDrawSnapshot,
+    updates: State.Updates,
+    bounds: CGRect,
+    scale: CGFloat,
+  )
+    -> GridPreparedMetalFrame?
+}
+
+extension GridMetalSceneBuilder: GridSceneBuilding { }
+
+public protocol GridRenderTarget: AnyObject {
+  @MainActor
+  func update(gridID: Grid.ID, renderInput: GridRenderInput?)
+  @MainActor
+  func render()
+}
+
 /// Turns a window's grid snapshots into Metal frames away from the main actor.
 /// One drain task for its grids, so delivery stays ordered.
-final nonisolated class GridSceneBuildQueue: Sendable {
-  /// Unchecked because it carries a CALayer and a builder, both reached only
-  /// from the drain task. `bounds`/`scale` are captured at submit time.
+public final class GridSceneBuildQueue: Sendable {
+  /// Unchecked because the target is reached only on the main actor and the
+  /// builder only under `buildLock`. `bounds`/`scale` are captured at submit time.
   private struct Request: @unchecked Sendable {
     let gridID: Grid.ID
-    let target: GridsSurfaceLayer
-    let builder: GridMetalSceneBuilder
+    let target: any GridRenderTarget
+    let builder: any GridSceneBuilding
     let snapshot: GridDrawSnapshot
     var updates: State.Updates
     let bounds: CGRect
@@ -45,11 +61,13 @@ final nonisolated class GridSceneBuildQueue: Sendable {
 
   private let storage = Mutex(Storage())
 
+  public init() { }
+
   @MainActor
-  func submit(
+  public func submit(
     gridID: Grid.ID,
-    target: GridsSurfaceLayer,
-    builder: GridMetalSceneBuilder,
+    target: any GridRenderTarget,
+    builder: any GridSceneBuilding,
     snapshot: GridDrawSnapshot,
     updates: State.Updates,
     bounds: CGRect,
@@ -93,7 +111,7 @@ final nonisolated class GridSceneBuildQueue: Sendable {
   }
 
   @MainActor
-  func setPaused(_ isPaused: Bool) {
+  public func setPaused(_ isPaused: Bool) {
     let shouldStartDraining = storage.withLock { state in
       state.isPaused = isPaused
       guard !isPaused, !state.isDraining, !state.gridIDs.isEmpty else {
@@ -110,9 +128,9 @@ final nonisolated class GridSceneBuildQueue: Sendable {
   /// Builds on the caller, for a frame presented in step with a layout change.
   /// Takes over any request still pending for the grid, updates included.
   @MainActor
-  func buildNow(
+  public func buildNow(
     gridID: Grid.ID,
-    builder: GridMetalSceneBuilder,
+    builder: any GridSceneBuilding,
     snapshot: GridDrawSnapshot,
     updates: State.Updates,
     bounds: CGRect,
@@ -156,19 +174,21 @@ final nonisolated class GridSceneBuildQueue: Sendable {
       }
 
       let frames = gridIDs.compactMap { gridID -> (Request, GridPreparedMetalFrame?)? in
-        guard let request = storage.withLock({ $0.requests.removeValue(forKey: gridID) }) else {
-          return nil
-        }
-        let frame = Self.buildLock.withLock { _ in
-          request.builder.makeFrame(
+        // Taken under the build lock, so buildNow finds the request either
+        // still pending or already built, never lost between the two.
+        Self.buildLock.withLock { _ in
+          guard let request = storage.withLock({ $0.requests.removeValue(forKey: gridID) }) else {
+            return nil
+          }
+          let frame = request.builder.makeFrame(
             gridID: request.gridID,
             snapshot: request.snapshot,
             updates: request.updates,
             bounds: request.bounds,
             scale: request.scale,
           )
+          return (request, frame)
         }
-        return (request, frame)
       }
 
       await MainActor.run {

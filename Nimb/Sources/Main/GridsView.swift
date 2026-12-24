@@ -4,6 +4,7 @@ import AppKit
 import Carbon
 import NimbCore
 import NimbNeovim
+import NimbRendering
 import NimbState
 
 private final class MessageSeparatorView: NSView {

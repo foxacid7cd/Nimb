@@ -8,16 +8,6 @@ import NimbState
 import QuartzCore
 import Synchronization
 
-struct GridRenderInput: Sendable {
-  let snapshot: GridDrawSnapshot
-  var updates: State.Updates
-  let metalFrame: GridPreparedMetalFrame?
-  var redrawReceivedAt: CFTimeInterval? = nil
-  /// Order of the snapshot, so a frame built late cannot replace a newer one.
-  /// Zero for inputs that are never built out of order.
-  var sequence = 0
-}
-
 /// Hosts the one Metal layer every grid is drawn into, behind the grid views.
 final class GridsSurfaceView: NSView {
   let surfaceLayer = GridsSurfaceLayer()
@@ -98,7 +88,7 @@ final class GridsSurfaceView: NSView {
 /// clipped to its frame, so the window composites one surface however many
 /// grids changed. Stays off the main actor: CALayer's initialisers are
 /// nonisolated in the SDK.
-public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
+public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget {
   enum FloatKind {
     case window
     /// Neovim's messages and command line, which look like the rest of the screen.
@@ -555,6 +545,58 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
     return { visible[$0] == nil ? closing[$0] ?? 1 : animation.progress(of: $0, at: now) }
   }
 
+  public nonisolated func update(gridID: Grid.ID, renderInput: GridRenderInput?) {
+    state.withLock { state in
+      var entry = state.grids[gridID, default: .init()]
+      if let renderInput, let current = entry.input, renderInput.sequence != 0, renderInput.sequence < current.sequence {
+        return
+      }
+      entry.input = renderInput
+      if let metalFrame = renderInput?.metalFrame {
+        if let scrolledBy = metalFrame.scrolledBy, let region = metalFrame.scrollRegion {
+          if metalFrame.isJump {
+            entry.scrollSpring = .jump(from: -scrolledBy, at: CACurrentMediaTime())
+          } else if scrolledBy != 0 {
+            entry.scrollSpring.move(
+              by: -scrolledBy,
+              limit: region.upperBound - region.lowerBound,
+              at: CACurrentMediaTime(),
+            )
+          }
+        } else {
+          entry.scrollSpring = .init()
+        }
+      }
+      state.grids[gridID] = entry
+      // Carries the cursor with the text it sits on, so only a move across the
+      // text animates.
+      if
+        let textScroll = renderInput?.metalFrame?.textScroll,
+        state.cursorGridID == gridID,
+        let target = state.cursorAnimation.target,
+        textScroll.rect.contains(CGPoint(x: target.midX - entry.frame.minX, y: target.midY - entry.frame.minY))
+      {
+        state.cursorAnimation.shift(by: .init(0, textScroll.shift))
+      }
+      if let redrawReceivedAt = renderInput?.redrawReceivedAt {
+        state.redrawReceivedAt = min(state.redrawReceivedAt ?? redrawReceivedAt, redrawReceivedAt)
+      }
+    }
+  }
+
+  /// Presents the latest frames on the presentation queue.
+  @MainActor
+  public func render() {
+    let isCoalesced = state.withLock { state in
+      defer { state.hasPendingFrame = true }
+      return state.hasPendingFrame
+    }
+    if isCoalesced {
+      renderStats.count(.coalescedMetalFrames)
+    }
+    schedulePresentation()
+  }
+
   func setRefreshPeriod(_ period: CFTimeInterval) {
     state.withLock { $0.frameClock.refreshPeriod = period }
   }
@@ -630,58 +672,6 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer {
       state.grids[gridID, default: .init()].firstFrameGeneration += 1
       state.grids[gridID, default: .init()].hasSignalledFirstFrame = false
     }
-  }
-
-  nonisolated func update(gridID: Grid.ID, renderInput: GridRenderInput?) {
-    state.withLock { state in
-      var entry = state.grids[gridID, default: .init()]
-      if let renderInput, let current = entry.input, renderInput.sequence != 0, renderInput.sequence < current.sequence {
-        return
-      }
-      entry.input = renderInput
-      if let metalFrame = renderInput?.metalFrame {
-        if let scrolledBy = metalFrame.scrolledBy, let region = metalFrame.scrollRegion {
-          if metalFrame.isJump {
-            entry.scrollSpring = .jump(from: -scrolledBy, at: CACurrentMediaTime())
-          } else if scrolledBy != 0 {
-            entry.scrollSpring.move(
-              by: -scrolledBy,
-              limit: region.upperBound - region.lowerBound,
-              at: CACurrentMediaTime(),
-            )
-          }
-        } else {
-          entry.scrollSpring = .init()
-        }
-      }
-      state.grids[gridID] = entry
-      // Carries the cursor with the text it sits on, so only a move across the
-      // text animates.
-      if
-        let textScroll = renderInput?.metalFrame?.textScroll,
-        state.cursorGridID == gridID,
-        let target = state.cursorAnimation.target,
-        textScroll.rect.contains(CGPoint(x: target.midX - entry.frame.minX, y: target.midY - entry.frame.minY))
-      {
-        state.cursorAnimation.shift(by: .init(0, textScroll.shift))
-      }
-      if let redrawReceivedAt = renderInput?.redrawReceivedAt {
-        state.redrawReceivedAt = min(state.redrawReceivedAt ?? redrawReceivedAt, redrawReceivedAt)
-      }
-    }
-  }
-
-  /// Presents the latest frames on the presentation queue.
-  @MainActor
-  func render() {
-    let isCoalesced = state.withLock { state in
-      defer { state.hasPendingFrame = true }
-      return state.hasPendingFrame
-    }
-    if isCoalesced {
-      renderStats.count(.coalescedMetalFrames)
-    }
-    schedulePresentation()
   }
 
   /// For frames that change the layout: the next flush() presents in the
