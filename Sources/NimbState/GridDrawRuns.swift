@@ -140,38 +140,40 @@ public struct RowDrawRun: Sendable {
     old: RowDrawRun?,
   ) {
     var drawRuns = layout.parts.map { part in
-      DrawRun(
+      let traits = appearance.fontTraits(for: part.highlightID)
+      return DrawRun(
         rowPartContent: part.content,
         highlightID: part.highlightID,
         originColumn: part.originColumn,
-        isBold: appearance.isBold(for: part.highlightID),
-        isItalic: appearance.isItalic(for: part.highlightID),
+        isBold: traits.isBold,
+        isItalic: traits.isItalic,
       )
     }
 
+    let isLigaturesEnabled = font.isLigaturesEnabled
     var oldIndex = 0
     var start = 0
     while start < drawRuns.count {
-      let part = drawRuns[start]
       var end = start + 1
-      if font.isLigaturesEnabled, part.canShareGlyphShaping {
+      defer { start = end }
+      guard !drawRuns[start].rowPartContent.isWhitespace else {
+        continue
+      }
+      if isLigaturesEnabled, drawRuns[start].canShareGlyphShaping {
         while
           end < drawRuns.count,
           drawRuns[end].canShareGlyphShaping,
-          drawRuns[end].isBold == part.isBold,
-          drawRuns[end].isItalic == part.isItalic
+          drawRuns[end].isBold == drawRuns[start].isBold,
+          drawRuns[end].isItalic == drawRuns[start].isItalic
         {
           end += 1
         }
       }
-      defer { start = end }
       if end - start > 1 {
         Self.shapeTextParts(&drawRuns, range: start ..< end, font: font)
         continue
       }
-      guard !part.rowPartContent.isWhitespace else {
-        continue
-      }
+      let part = drawRuns[start]
 
       // Parts keep their order, so an unchanged part sits at or just past the
       // previous match: an edit earlier in the row shifts it by a part or two.
@@ -206,7 +208,27 @@ public struct RowDrawRun: Sendable {
   }
 
   private static func shapeTextParts(_ drawRuns: inout [DrawRun], range: Range<Int>, font: Font) {
-    let parts = Array(drawRuns[range])
+    let shapingColumns = drawRuns[range.lowerBound].originColumn ..< drawRuns[range.upperBound - 1].columnsRange.upperBound
+    let glyphRunsByPart: [[GlyphRun]]
+    if shapingColumns.count > DrawRun.maxCachedCellsCount {
+      glyphRunsByPart = glyphRunsShapedTogether(Array(drawRuns[range]), font: font)
+    } else {
+      let hash = SharedShaping.hash(of: drawRuns, range: range, font: font)
+      if let cached = SharedShapingCache.shared.glyphRuns(for: drawRuns, range: range, font: font, hash: hash) {
+        glyphRunsByPart = cached
+      } else {
+        let parts = Array(drawRuns[range])
+        glyphRunsByPart = glyphRunsShapedTogether(parts, font: font)
+        SharedShapingCache.shared.store(.init(parts: parts, font: font, glyphRunsByPart: glyphRunsByPart), hash: hash)
+      }
+    }
+    for (index, glyphRuns) in zip(range, glyphRunsByPart) {
+      drawRuns[index].glyphRuns = glyphRuns
+      drawRuns[index].shapingColumns = shapingColumns
+    }
+  }
+
+  private static func glyphRunsShapedTogether(_ parts: [DrawRun], font: Font) -> [[GlyphRun]] {
     let text = parts.reduce(into: "") { text, part in
       if case let .text(partText, _, _) = part.rowPartContent {
         text += partText
@@ -222,14 +244,17 @@ public struct RowDrawRun: Sendable {
       isItalic: parts[0].isItalic,
       recordsStringIndices: true,
     )
-    guard let glyphRuns = shaped.glyphRuns else {
-      return
-    }
+    let glyphRuns = shaped.glyphRuns ?? []
 
     var partAndColumnByUTF16: [(part: Int, column: Int)] = []
     partAndColumnByUTF16.reserveCapacity(text.utf16.count)
+    let isASCII = text.utf8.count == columnsCount
     for (offset, part) in parts.enumerated() {
-      if case let .text(partText, _, _) = part.rowPartContent {
+      if isASCII {
+        for column in 0 ..< part.columnsCount {
+          partAndColumnByUTF16.append((offset, column))
+        }
+      } else if case let .text(partText, _, _) = part.rowPartContent {
         for (column, character) in partText.enumerated() {
           partAndColumnByUTF16.append(
             contentsOf: repeatElement((offset, column), count: character.utf16.count),
@@ -272,12 +297,7 @@ public struct RowDrawRun: Sendable {
         ))
       }
     }
-    let firstColumn = parts[0].originColumn
-    let shapingColumns = firstColumn ..< firstColumn + columnsCount
-    for offset in parts.indices {
-      drawRuns[range.lowerBound + offset].glyphRuns = glyphRunsByPart[offset]
-      drawRuns[range.lowerBound + offset].shapingColumns = shapingColumns
-    }
+    return glyphRunsByPart
   }
 
   public func forEachVisibleDrawRun(
@@ -332,7 +352,7 @@ public struct RowDrawRun: Sendable {
 public struct DrawRun: Sendable {
   /// Runs longer than this are shaped every time: less likely to recur
   /// verbatim, more expensive to keep.
-  private static let maxCachedCellsCount = 64
+  fileprivate static let maxCachedCellsCount = 64
 
   public var rowPartContent: RowPartContent
   public var highlightID: Highlight.ID
@@ -1080,50 +1100,109 @@ public final class GlobalDrawRunsCache: Sendable {
 
     public func hash(into hasher: inout Hasher) {
       hasher.combine(contentHash)
-      hasher.combine(fontID)
-      hasher.combine(isLigaturesEnabled)
-      hasher.combine(recordsStringIndices)
-    }
-  }
-
-  /// Two generations rather than a true LRU, so insertion, lookup and eviction
-  /// are all O(1). Anything used this generation survives the next rollover.
-  private struct Storage {
-    var current: [Key: DrawRun] = [:]
-    var previous: [Key: DrawRun] = [:]
-
-    mutating func insert(_ drawRun: DrawRun, forKey key: Key) {
-      current[key] = drawRun
-      if current.count > GlobalDrawRunsCache.capacity {
-        previous = current
-        current = [:]
-      }
     }
   }
 
   public static let shared = GlobalDrawRunsCache()
 
-  /// Per generation, so the resident set is at most twice this.
-  private static let capacity = 4096
-
-  private let storage = Mutex(Storage())
+  private let storage = Mutex(GenerationalCache<Key, DrawRun>(capacity: 4096))
 
   public func drawRun(for key: Key) -> DrawRun? {
-    storage.withLock { storage in
-      if let drawRun = storage.current[key] {
-        return drawRun
-      }
-      guard let drawRun = storage.previous[key] else {
-        return nil
-      }
-      storage.insert(drawRun, forKey: key)
-      return drawRun
-    }
+    storage.withLock { $0.value(forKey: key) }
   }
 
   public func store(_ drawRun: DrawRun, forKey key: Key) {
-    storage.withLock { storage in
-      storage.insert(drawRun, forKey: key)
+    storage.withLock { $0.insert(drawRun, forKey: key) }
+  }
+}
+
+/// Two generations rather than a true LRU, so insertion, lookup and eviction
+/// are all O(1). Anything used this generation survives the next rollover.
+private struct GenerationalCache<Key: Hashable & Sendable, Value: Sendable>: Sendable {
+  /// Per generation, so the resident set is at most twice this.
+  let capacity: Int
+
+  private var current: [Key: Value] = [:]
+  private var previous: [Key: Value] = [:]
+
+  init(capacity: Int) {
+    self.capacity = capacity
+  }
+
+  mutating func value(forKey key: Key) -> Value? {
+    if let value = current[key] {
+      return value
     }
+    guard let value = previous[key] else {
+      return nil
+    }
+    insert(value, forKey: key)
+    return value
+  }
+
+  mutating func insert(_ value: Value, forKey key: Key) {
+    current[key] = value
+    if current.count > capacity {
+      previous = current
+      current = [:]
+    }
+  }
+}
+
+private struct SharedShaping: Sendable {
+  var contents: [RowPartContent]
+  var fontID: Int
+  var lineSpace: Double
+  var isBold: Bool
+  var isItalic: Bool
+  var glyphRunsByPart: [[GlyphRun]]
+
+  init(parts: [DrawRun], font: Font, glyphRunsByPart: [[GlyphRun]]) {
+    contents = parts.map(\.rowPartContent)
+    fontID = font.id
+    lineSpace = font.lineSpace
+    isBold = parts[0].isBold
+    isItalic = parts[0].isItalic
+    self.glyphRunsByPart = glyphRunsByPart
+  }
+
+  static func hash(of drawRuns: [DrawRun], range: Range<Int>, font: Font) -> UInt64 {
+    var hash = RowPartContent.fnv1aSeed ^ UInt64(truncatingIfNeeded: font.id << 2)
+    hash ^= (drawRuns[range.lowerBound].isBold ? 1 : 0) | (drawRuns[range.lowerBound].isItalic ? 2 : 0)
+    for index in range {
+      drawRuns[index].rowPartContent.combineFNV1a(into: &hash)
+    }
+    return hash
+  }
+
+  func matches(_ drawRuns: [DrawRun], range: Range<Int>, font: Font) -> Bool {
+    contents.count == range.count
+      && fontID == font.id
+      && lineSpace == font.lineSpace
+      && isBold == drawRuns[range.lowerBound].isBold
+      && isItalic == drawRuns[range.lowerBound].isItalic
+      && contents.indices.allSatisfy { contents[$0].isIdentical(to: drawRuns[range.lowerBound + $0].rowPartContent) }
+  }
+}
+
+/// Keyed by hash alone, so a lookup builds no key; the entry is then compared
+/// in full, and a collision only costs shaping again.
+private final class SharedShapingCache: Sendable {
+  static let shared = SharedShapingCache()
+
+  private let storage = Mutex(GenerationalCache<UInt64, SharedShaping>(capacity: 2048))
+
+  func glyphRuns(for drawRuns: [DrawRun], range: Range<Int>, font: Font, hash: UInt64) -> [[GlyphRun]]? {
+    guard
+      let shaping = storage.withLock({ $0.value(forKey: hash) }),
+      shaping.matches(drawRuns, range: range, font: font)
+    else {
+      return nil
+    }
+    return shaping.glyphRunsByPart
+  }
+
+  func store(_ shaping: SharedShaping, hash: UInt64) {
+    storage.withLock { $0.insert(shaping, forKey: hash) }
   }
 }

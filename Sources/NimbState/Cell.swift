@@ -48,6 +48,10 @@ public struct Cell: Sendable, Hashable, BitwiseCopyable {
     return Unicode.Scalar(content)?.properties.isWhitespace ?? false
   }
 
+  var asciiByte: UInt8? {
+    content < 0x80 ? UInt8(truncatingIfNeeded: content) : nil
+  }
+
   public init(character: Character?, isDoubleWidth: Bool, highlightID: Highlight.ID) {
     self.init(
       content: character.map { Self.content(of: String($0)) } ?? 0,

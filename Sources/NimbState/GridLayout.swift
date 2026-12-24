@@ -44,11 +44,7 @@ public struct RowLayout: Sendable {
   }
 
   public init(rowCells: ArraySlice<Cell>) {
-    var accumulator = RowPartsAccumulator(startColumn: 0, capacity: rowCells.count)
-    for cell in rowCells {
-      accumulator.append(cell)
-    }
-    self.init(parts: accumulator.rowParts)
+    self.init(parts: RowPart.split(rowCells, startColumn: 0))
   }
 
   /// Re-splits only the parts `columns` touches. `rowCells` is the whole row
@@ -81,14 +77,11 @@ public struct RowLayout: Sendable {
       return
     }
 
-    var accumulator = RowPartsAccumulator(startColumn: rebuilt.lowerBound, capacity: rebuilt.count)
-    for column in rebuilt {
-      accumulator.append(rowCells[rowCells.startIndex + column])
-    }
+    let window = rowCells[rowCells.startIndex + rebuilt.lowerBound ..< rowCells.startIndex + rebuilt.upperBound]
 
     // The window spans the same columns as the parts it replaces, so every
     // part after it keeps its origin.
-    parts.replaceSubrange(firstIndex ... lastIndex, with: accumulator.rowParts)
+    parts.replaceSubrange(firstIndex ... lastIndex, with: RowPart.split(window, startColumn: rebuilt.lowerBound))
   }
 
   /// The part covering `column`. Parts are contiguous and ordered, so this is
@@ -111,119 +104,13 @@ public struct RowLayout: Sendable {
   }
 }
 
-/// Builds every part's text into one UTF-8 buffer and makes each String once,
-/// rather than appending to a String per cell.
-private struct RowPartsAccumulator {
-  private enum Kind {
-    case whitespace
-    case singleWidth
-    case doubleWidth(hasFiller: Bool)
-  }
-
-  private struct InternalPart {
-    var kind: Kind
-    var cellsCount: Int
-    /// Where the part's text starts in the buffer; it ends where the next begins.
-    var textStart: Int
-    var highlightID: Highlight.ID
-    var originColumn: Int
-  }
-
-  /// The column the first appended cell sits at, so a window rebuilt from
-  /// the middle of a row still reports absolute origins.
-  private let startColumn: Int
-  private var cellsCount = 0
-  private var internalParts: [InternalPart] = []
-  private var text: [UInt8] = []
-
-  var rowParts: [RowPart] {
-    var parts = [RowPart]()
-    parts.reserveCapacity(internalParts.count)
-    text.withUnsafeBufferPointer { text in
-      for index in internalParts.indices {
-        let part = internalParts[index]
-        let textEnd = index + 1 < internalParts.count ? internalParts[index + 1].textStart : text.count
-        let partText = UnsafeBufferPointer(rebasing: text[part.textStart ..< textEnd])
-        let content: RowPartContent =
-          switch part.kind {
-          case .whitespace:
-            .whitespace(columnsCount: part.cellsCount)
-
-          case .singleWidth:
-            .text(String(decoding: partText, as: UTF8.self), cellsCount: part.cellsCount, isDoubleWidth: false)
-
-          case let .doubleWidth(hasFiller):
-            .text(
-              String(decoding: partText, as: UTF8.self) + (hasFiller ? " " : ""),
-              cellsCount: part.cellsCount,
-              isDoubleWidth: true,
-            )
-          }
-        parts.append(.init(content: content, highlightID: part.highlightID, originColumn: part.originColumn))
-      }
-    }
-    return parts
-  }
-
-  init(startColumn: Int, capacity: Int) {
-    self.startColumn = startColumn
-    text.reserveCapacity(capacity)
-  }
-
-  mutating func append(_ cell: Cell) {
-    defer { cellsCount += 1 }
-
-    let isMissing = !cell.hasCharacter
-    let isWhitespace = !isMissing && cell.isWhitespace
-
-    if let last = internalParts.indices.last, internalParts[last].highlightID == cell.highlightID {
-      switch internalParts[last].kind {
-      case .whitespace where isWhitespace:
-        internalParts[last].cellsCount += 1
-        return
-
-      case .doubleWidth(hasFiller: false) where isMissing:
-        internalParts[last].kind = .doubleWidth(hasFiller: true)
-        internalParts[last].cellsCount += 1
-        return
-
-      case .singleWidth where !isMissing && !isWhitespace && !cell.isDoubleWidth:
-        cell.appendUTF8(to: &text)
-        internalParts[last].cellsCount += 1
-        return
-
-      default:
-        break
-      }
-    }
-
-    let kind: Kind =
-      if isMissing || isWhitespace {
-        .whitespace
-      } else if cell.isDoubleWidth {
-        .doubleWidth(hasFiller: false)
-      } else {
-        .singleWidth
-      }
-    let textStart = text.count
-    if !isMissing, !isWhitespace {
-      cell.appendUTF8(to: &text)
-    }
-    internalParts.append(.init(
-      kind: kind,
-      cellsCount: 1,
-      textStart: textStart,
-      highlightID: cell.highlightID,
-      originColumn: startColumn + cellsCount,
-    ))
-  }
-}
-
 public enum RowPartContent: Sendable, Hashable {
   /// The part's text and how many grid cells it covers. Text rather than
   /// per-cell characters, because CoreText and the draw run cache both want it.
   case text(String, cellsCount: Int, isDoubleWidth: Bool)
   case whitespace(columnsCount: Int)
+
+  static let fnv1aSeed: UInt64 = 0xCBF2_9CE4_8422_2325
 
   public var columnsCount: Int {
     switch self {
@@ -243,9 +130,14 @@ public enum RowPartContent: Sendable, Hashable {
     }
   }
 
-  /// FNV-1a over the UTF-8, cheaper than Hasher for short text.
   var fnv1aHash: UInt64 {
-    var hash: UInt64 = 0xCBF2_9CE4_8422_2325
+    var hash = Self.fnv1aSeed
+    combineFNV1a(into: &hash)
+    return hash
+  }
+
+  /// FNV-1a over the UTF-8, cheaper than Hasher for short text.
+  func combineFNV1a(into hash: inout UInt64) {
     func mix(_ byte: UInt8) {
       hash = (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01B3
     }
@@ -261,7 +153,6 @@ public enum RowPartContent: Sendable, Hashable {
       mix(0xFF)
       mix(UInt8(truncatingIfNeeded: columnsCount))
     }
-    return hash
   }
 
   /// Byte-wise, unlike String's ==, which normalises; pairs with fnv1aHash.
@@ -298,5 +189,68 @@ public struct RowPart: Sendable, Hashable {
     self.content = content
     self.highlightID = highlightID
     self.originColumn = originColumn
+  }
+
+  /// Splits cells into runs of one highlight and kind. `startColumn` is the
+  /// column of the first, for a window from the middle of a row.
+  static func split(_ cells: ArraySlice<Cell>, startColumn: Int) -> [RowPart] {
+    var parts = [RowPart]()
+    parts.reserveCapacity(min(cells.count, 16))
+    var start = cells.startIndex
+    while start < cells.endIndex {
+      let first = cells[start]
+      let highlightID = first.highlightID
+      var end = start + 1
+      let content: RowPartContent
+
+      if !first.hasCharacter || first.isWhitespace {
+        while end < cells.endIndex, cells[end].highlightID == highlightID, cells[end].hasCharacter, cells[end].isWhitespace {
+          end += 1
+        }
+        content = .whitespace(columnsCount: end - start)
+      } else if first.isDoubleWidth {
+        let hasFiller = end < cells.endIndex && cells[end].highlightID == highlightID && !cells[end].hasCharacter
+        if hasFiller {
+          end += 1
+        }
+        content = .text(
+          text(of: cells[start ... start]) + (hasFiller ? " " : ""),
+          cellsCount: end - start,
+          isDoubleWidth: true,
+        )
+      } else {
+        while
+          end < cells.endIndex,
+          cells[end].highlightID == highlightID,
+          cells[end].hasCharacter,
+          !cells[end].isDoubleWidth,
+          !cells[end].isWhitespace
+        {
+          end += 1
+        }
+        content = .text(text(of: cells[start ..< end]), cellsCount: end - start, isDoubleWidth: false)
+      }
+
+      parts.append(.init(content: content, highlightID: highlightID, originColumn: startColumn + start - cells.startIndex))
+      start = end
+    }
+    return parts
+  }
+
+  private static func text(of cells: ArraySlice<Cell>) -> String {
+    if cells.allSatisfy({ $0.asciiByte != nil }) {
+      return String(unsafeUninitializedCapacity: cells.count) { buffer in
+        for (index, cell) in cells.enumerated() {
+          buffer[index] = cell.asciiByte!
+        }
+        return cells.count
+      }
+    }
+    var bytes = [UInt8]()
+    bytes.reserveCapacity(cells.count * 4)
+    for cell in cells {
+      cell.appendUTF8(to: &bytes)
+    }
+    return String(decoding: bytes, as: UTF8.self)
   }
 }

@@ -107,19 +107,11 @@ public struct Appearance: Sendable {
   }
 
   public func isItalic(for highlightID: Highlight.ID) -> Bool {
-    guard highlightID != .zero, let highlight = highlight(for: highlightID) else {
-      return false
-    }
-
-    return highlight.isItalic
+    fontTraits(for: highlightID).isItalic
   }
 
   public func isBold(for highlightID: Highlight.ID) -> Bool {
-    guard highlightID != .zero, let highlight = highlight(for: highlightID) else {
-      return false
-    }
-
-    return highlight.isBold
+    fontTraits(for: highlightID).isBold
   }
 
   public func isReverse(for highlightID: Highlight.ID) -> Bool {
@@ -168,6 +160,14 @@ public struct Appearance: Sendable {
     }
 
     return highlight.specialColor ?? foregroundColor(for: highlightID)
+  }
+
+  func fontTraits(for highlightID: Highlight.ID) -> (isBold: Bool, isItalic: Bool) {
+    guard highlightID < 0 else {
+      return highlightID == .zero ? (false, false) : highlights.fontTraits(for: highlightID)
+    }
+    let highlight = highlight(for: highlightID)
+    return (highlight?.isBold ?? false, highlight?.isItalic ?? false)
   }
 
   /// A highlight as Nimb's own panels show it: whatever it leaves unset comes
@@ -219,5 +219,13 @@ public struct HighlightTable: Sendable {
       }
       storage[id] = newValue
     }
+  }
+
+  /// Reads the two flags in place, without copying the Highlight around them.
+  func fontTraits(for id: Highlight.ID) -> (isBold: Bool, isItalic: Bool) {
+    guard storage.indices.contains(id) else {
+      return (false, false)
+    }
+    return (storage[id]?.isBold ?? false, storage[id]?.isItalic ?? false)
   }
 }

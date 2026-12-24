@@ -117,6 +117,36 @@ final class RowLayoutTests: XCTestCase {
   }
 
   @MainActor
+  func testSharedShapingIsKeptApartBySplitWeightAndLineSpace() {
+    let font = Font()
+    var appearance = Appearance()
+    appearance.highlights[1] = Highlight(id: 1)
+    appearance.highlights[2] = Highlight(id: 2, isBold: true)
+    appearance.highlights[3] = Highlight(id: 3, isBold: true)
+    func row(_ highlightIDs: [Int], _ font: Font) -> RowDrawRun {
+      let layout = RowLayout(rowCells: cells("shared", highlightIDs: highlightIDs)[...])
+      return RowDrawRun(row: 0, layout: layout, font: font, appearance: appearance, old: nil)
+    }
+    func glyphCounts(_ row: RowDrawRun) -> [Int] {
+      row.drawRuns.map { $0.glyphRuns?.reduce(0) { $0 + $1.glyphs.count } ?? 0 }
+    }
+
+    for _ in 0 ..< 2 {
+      let regular = row([0, 0, 1, 1, 1, 1], font)
+      let bold = row([2, 2, 3, 3, 3, 3], font)
+      let spaced = row([0, 0, 1, 1, 1, 1], font.withLineSpace(10))
+      XCTAssertEqual(glyphCounts(regular), [2, 4])
+      XCTAssertEqual(glyphCounts(row([0, 0, 0, 1, 1, 1], font)), [3, 3])
+      XCTAssertEqual(regular.drawRuns[0].glyphRuns?.first?.appKitFont, font.appKit())
+      XCTAssertEqual(bold.drawRuns[0].glyphRuns?.first?.appKitFont, font.appKit(isBold: true))
+      XCTAssertNotEqual(
+        regular.drawRuns[0].glyphRuns?.first?.positions.first?.y,
+        spaced.drawRuns[0].glyphRuns?.first?.positions.first?.y,
+      )
+    }
+  }
+
+  @MainActor
   func testCrossBoundaryShapingKeepsGlyphsInPlaceWithinTheirPart() throws {
     let font = try Font(XCTUnwrap(NSFont(name: "Baskerville", size: 16)))
     let text = "log(day)"
