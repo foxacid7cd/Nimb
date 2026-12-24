@@ -62,6 +62,6 @@ jobs:
         run: |
           xcrun xccov view --report --json .build/TestResults.xcresult | jq -r '
             "| Target | Coverage | Lines |", "|---|---:|---:|",
-            (.targets[] | select(.name | test("Tests|^Swift") | not)
+            (.targets[] | select(.name | test("^Nimb[^.]*\\.(app|framework)$"))
               | "| \(.name) | \(.lineCoverage * 100 | floor)% | \(.executableLines) |")
           ' >> "$GITHUB_STEP_SUMMARY"
