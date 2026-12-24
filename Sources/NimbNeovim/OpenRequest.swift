@@ -9,7 +9,11 @@ public struct OpenRequest: Equatable, Sendable {
   private static var temporaryDirectory: String {
     var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
     let count = confstr(_CS_DARWIN_USER_TEMP_DIR, &buffer, buffer.count)
-    return count > 0 ? String(cString: buffer) : NSTemporaryDirectory()
+    guard count > 0 else {
+      return NSTemporaryDirectory()
+    }
+    // The count includes the terminating null.
+    return String(decoding: buffer.prefix(count - 1).map(UInt8.init(bitPattern:)), as: UTF8.self)
   }
 
   /// Paths, or dictionaries with a path or stdin file and its optional line,

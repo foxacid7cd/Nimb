@@ -168,8 +168,12 @@ final class EditorSession: Rendering {
       return
     }
     Task {
-      if try await store.api.allowsExternalCommandLine(), isCommandLineFloating {
-        store.api.setCommandLineExternal(true)
+      do {
+        if try await store.api.allowsExternalCommandLine(), isCommandLineFloating {
+          store.api.setCommandLineExternal(true)
+        }
+      } catch {
+        logger.error("Could not float the command line: \(error)")
       }
     }
   }
@@ -751,10 +755,14 @@ final class EditorSession: Rendering {
       break
     }
     let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-    let center = UNUserNotificationCenter.current()
-    center.requestAuthorization(options: [.alert, .sound]) { isGranted, _ in
-      if isGranted {
-        center.add(request)
+    Task {
+      let center = UNUserNotificationCenter.current()
+      do {
+        if try await center.requestAuthorization(options: [.alert, .sound]) {
+          try await center.add(request)
+        }
+      } catch {
+        logger.error("Could not post a notification: \(error)")
       }
     }
   }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 import AppKit
+import NimbCore
 import NimbNeovim
 import NimbState
 
@@ -276,14 +277,18 @@ final class TablineView: NSVisualEffectView, Rendering {
       args: [.ext(type: References.Buffer.type, data: buffer.id.data)],
     )
     Task { @MainActor [store] in
-      guard case .boolean(false) = try await store.api.call(call) else {
-        return
+      do {
+        guard case .boolean(false) = try await store.api.call(call) else {
+          return
+        }
+        popover?.performClose(nil)
+        store.api.fastCall(APIFunctions.NvimExecLua(
+          code: "vim.cmd('confirm bdelete ' .. ...)",
+          args: [.ext(type: References.Buffer.type, data: buffer.id.data)],
+        ))
+      } catch {
+        logger.error("Could not close a buffer: \(error)")
       }
-      popover?.performClose(nil)
-      store.api.fastCall(APIFunctions.NvimExecLua(
-        code: "vim.cmd('confirm bdelete ' .. ...)",
-        args: [.ext(type: References.Buffer.type, data: buffer.id.data)],
-      ))
     }
   }
 
