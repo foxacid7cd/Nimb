@@ -382,14 +382,15 @@ struct NeovimIntegrationTests {
     func scroll(_ lines: Int) {
       sender.send(.init(lines: lines, columns: 0, gridID: gridID, row: 2, column: 2, modifier: ""))
     }
-    for lines in [1, 2, 1, 5, -2, 1, 4, -3] {
+    // No step but the last ends on line 11, so the wait cannot end early.
+    for lines in [1, 2, 1, 5, -2, 1, 4, -2] {
       scroll(lines)
     }
-    try await session.expectWindowText(["line 10", "line 11"])
+    try await session.expectWindowText(["line 11", "line 12"])
 
     session.neovim.api.input(text: "r")
     scroll(6)
-    try await session.expectWindowText(["line 16", "line 17"])
+    try await session.expectWindowText(["line 17", "line 18"])
     _ = try await session.quit()
     session.harness.expectClean()
   }
