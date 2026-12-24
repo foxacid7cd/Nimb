@@ -215,13 +215,12 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
   }
 
   private struct GridEntry {
-    var input: GridRenderInput? = nil
+    var latest = GridLatestFrame()
     /// In the surface's points, origin at the bottom left.
     var frame = CGRect.zero
     var isActive = false
     var firstFrameGeneration = 0
     var hasSignalledFirstFrame = false
-    var scrollSpring = GridScrollSpring()
   }
 
   private struct State {
@@ -489,24 +488,8 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
   public nonisolated func update(gridID: Grid.ID, renderInput: GridRenderInput?) {
     state.withLock { state in
       var entry = state.grids[gridID, default: .init()]
-      if let renderInput, let current = entry.input, renderInput.sequence != 0, renderInput.sequence < current.sequence {
+      guard entry.latest.update(with: renderInput, at: CACurrentMediaTime()) else {
         return
-      }
-      entry.input = renderInput
-      if let metalFrame = renderInput?.metalFrame {
-        if let scrolledBy = metalFrame.scrolledBy, let region = metalFrame.scrollRegion {
-          if metalFrame.isJump {
-            entry.scrollSpring = .jump(from: -scrolledBy, at: CACurrentMediaTime())
-          } else if scrolledBy != 0 {
-            entry.scrollSpring.move(
-              by: -scrolledBy,
-              limit: region.upperBound - region.lowerBound,
-              at: CACurrentMediaTime(),
-            )
-          }
-        } else {
-          entry.scrollSpring = .init()
-        }
       }
       state.grids[gridID] = entry
       // Carries the cursor with the text it sits on, so only a move across the
@@ -791,15 +774,15 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
         guard
           var entry = state.grids[id],
           entry.isActive,
-          let metalFrame = entry.input?.metalFrame,
+          let metalFrame = entry.latest.input?.metalFrame,
           !entry.frame.isEmpty
         else {
           return nil
         }
-        let blurTravel = state.isMotionBlurred ? entry.scrollSpring.blurTravel(at: now) : 0
-        let scrollOffset = entry.scrollSpring.offset(at: now, scale: scale)
+        let blurTravel = state.isMotionBlurred ? entry.latest.scrollSpring.blurTravel(at: now) : 0
+        let scrollOffset = entry.latest.scrollSpring.offset(at: now, scale: scale)
         state.grids[id] = entry
-        if !entry.scrollSpring.isAtRest {
+        if !entry.latest.scrollSpring.isAtRest {
           state.hasPendingFrame = true
         }
         return .init(
