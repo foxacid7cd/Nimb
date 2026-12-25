@@ -72,9 +72,9 @@ public struct GridSurfaceState: Sendable {
 
   public init() { }
 
+  /// Ignores a grid that has no place yet, or was removed while its frame was built.
   public mutating func update(gridID: Grid.ID, with input: GridRenderInput?, at now: CFTimeInterval) {
-    var entry = grids[gridID, default: .init()]
-    guard entry.latest.update(with: input, at: now) else {
+    guard var entry = grids[gridID], entry.latest.update(with: input, at: now) else {
       return
     }
     grids[gridID] = entry
@@ -107,6 +107,11 @@ public struct GridSurfaceState: Sendable {
     }
     grids[gridID, default: .init()].isActive = isActive
     hasPendingFrame = true
+  }
+
+  /// A floating window that was on screen still closes with its last frame.
+  public mutating func removeGrid(_ gridID: Grid.ID) {
+    grids[gridID] = nil
   }
 
   public mutating func setOrder(_ order: [Grid.ID], floats: [Grid.ID: FloatKind], cellSize: CGSize) {

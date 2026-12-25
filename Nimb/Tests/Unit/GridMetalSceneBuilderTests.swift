@@ -303,6 +303,18 @@ struct GridMetalSceneBuilderTests {
     #expect(jumped.scene.rowOffsets.count { $0.y == GridMetalRowKind.ghost.rawValue } == ghosts)
   }
 
+  @Test func `no two builders give a scene the same revision`() throws {
+    let renderer = try #require(GridMetalRenderer.shared)
+    var session = Session(seed: 0)
+    let updates = try session.harness.frame(Redraw.call("grid_resize", [1, 4, 1]), Redraw.flush)
+    let (snapshot, bounds) = try session.snapshot(scrolls: false)
+    let revisions = try (0 ..< 3).map { _ in
+      try #require(GridMetalSceneBuilder(renderer: renderer)
+        .makeFrame(gridID: 1, snapshot: snapshot, updates: updates, bounds: bounds, scale: 2)).staticRevision
+    }
+    #expect(Set(revisions).count == 3)
+  }
+
   @Test(arguments: 0 ..< 40)
   func `a builder with caches draws what a fresh one does`(seed: UInt64) throws {
     let renderer = try #require(GridMetalRenderer.shared)

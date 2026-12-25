@@ -409,6 +409,10 @@ public class GridsView: NSView, Rendering {
       hasReceivedInput = false
     }
     for gridID in updates.destroyedGridIDs {
+      guard gridID == Grid.OuterID || state.grids[gridID] != nil else {
+        removeGridView(forGridWithID: gridID)
+        continue
+      }
       let view = arrangedGridView(forGridWithID: gridID)
       view.resetPresentedFrame()
       view.setHiddenByState(true)
@@ -578,6 +582,17 @@ public class GridsView: NSView, Rendering {
       return nil
     }
     return .init(gridView: gridView, grid: grid, windowID: windowID, cell: cell)
+  }
+
+  /// Neovim numbers every new window's grid anew, so a kept view would never be used again.
+  private func removeGridView(forGridWithID id: Grid.ID) {
+    guard let view = arrangedGridViews.removeValue(forKey: id) else {
+      return
+    }
+    // A mouse drag may still hold the view, and has to see that its grid is gone.
+    view.update(renderContext: renderContext)
+    view.removeFromSuperview()
+    surfaceView.surfaceLayer.removeGrid(id)
   }
 
   private func droppedFiles(_ sender: any NSDraggingInfo) -> [URL] {

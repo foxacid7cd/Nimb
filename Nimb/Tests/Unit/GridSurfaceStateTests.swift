@@ -114,6 +114,28 @@ struct GridSurfaceStateTests {
     #expect(!surface.hasPendingFrame)
   }
 
+  @Test mutating func `a removed window still fades out`() throws {
+    setOrder([1, 2], floats: [2: .window])
+    _ = take(at: 1)
+    _ = take(at: 2)
+
+    surface.removeGrid(2)
+    setOrder([1])
+    #expect(try #require(take(at: 3).layers.first?.first).grid.id == 2)
+    #expect(take(at: 4).allGrids.map(\.id) == [1])
+  }
+
+  @Test mutating func `a grid that comes back does not show what it had`() {
+    surface.removeGrid(2)
+    update(2, frame())
+    surface.setGrid(2, frame: Self.quarter)
+    surface.setGrid(2, isActive: true)
+    #expect(take(at: 1).grids.map(\.id) == [1])
+
+    update(2, frame())
+    #expect(take(at: 2).grids.map(\.id) == [1, 2])
+  }
+
   @Test mutating func `floats without effects are drawn as any other grid`() {
     setOrder([1, 2], floats: [2: .messages])
     #expect(take(at: 1).grids.map(\.id) == [1, 2])

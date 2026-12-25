@@ -5,6 +5,7 @@ import CoreText
 import Metal
 import NimbCore
 import NimbState
+import Synchronization
 
 public final class GridMetalSceneBuilder {
   /// How the text in the scroll region moved since the previous frame.
@@ -44,6 +45,10 @@ public final class GridMetalSceneBuilder {
   }
 
   private static let jumpSlideRows = 6
+
+  /// Shared by all builders, since a grid's number can come back with another
+  /// builder while the surface still has buffers for it.
+  private static let lastRevision = Atomic<UInt64>(0)
 
   private let renderer: GridMetalRenderer
   /// Instance counts from the previous frame, used to size this frame's arrays
@@ -334,7 +339,7 @@ public final class GridMetalSceneBuilder {
 
     cachedStaticScene = scene
     cachedStaticBounds = bounds
-    staticRevision &+= 1
+    staticRevision = Self.lastRevision.wrappingAdd(1, ordering: .relaxed).newValue
     appendCursorIfVisible(
       snapshot: snapshot,
       boundingRect: boundingRect,

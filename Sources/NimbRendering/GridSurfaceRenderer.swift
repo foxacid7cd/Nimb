@@ -200,6 +200,10 @@ public final class GridSurfaceRenderer {
     for grid in grids {
       bufferCache(for: grid.id, renderer: renderer).advance()
     }
+    let drawnGridIDs = Set(grids.map(\.id))
+    if bufferCaches.count > drawnGridIDs.count {
+      bufferCaches = bufferCaches.filter { drawnGridIDs.contains($0.key) }
+    }
     if !grids.contains(where: \.isBlurred) {
       blurSource = nil
     }

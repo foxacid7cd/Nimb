@@ -74,6 +74,17 @@ struct GridSurfaceRendererTests {
     }
   }
 
+  @Test func `a grid leaves nothing behind once it is not drawn`() throws {
+    let below = grid(1, at: Self.bounds, Self.black)
+    for color in [Self.red, Self.green] {
+      let grid = grid(2, at: Self.middle, Self.black, rows: [row(0 ..< 32, color)], revision: 1)
+      for _ in 0 ..< 3 {
+        #expect(try draw([below, grid])[16, 16] == color)
+      }
+      #expect(try draw([below])[16, 16] == Self.black)
+    }
+  }
+
   @Test func `rows scroll between margins that stay`() throws {
     let rows = [
       row(0 ..< 8, Self.red),

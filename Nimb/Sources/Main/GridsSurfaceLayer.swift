@@ -134,6 +134,11 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
   }
 
   @MainActor
+  func removeGrid(_ gridID: Grid.ID) {
+    state.withLock { $0.surface.removeGrid(gridID) }
+  }
+
+  @MainActor
   func setOrder(_ order: [Grid.ID], floats: [Grid.ID: GridSurfaceState.FloatKind], cellSize: CGSize) {
     state.withLock { $0.surface.setOrder(order, floats: floats, cellSize: cellSize) }
   }
