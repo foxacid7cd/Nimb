@@ -10,33 +10,21 @@
 Neovim GUI for macOS
 
 [![Release](https://img.shields.io/github/v/release/foxacid7cd/Nimb)](https://github.com/foxacid7cd/Nimb/releases/latest)
-[![Build](https://github.com/foxacid7cd/Nimb/actions/workflows/build.yml/badge.svg)](https://github.com/foxacid7cd/Nimb/actions/workflows/build.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![macOS 15.6+](https://img.shields.io/badge/macOS-15.6%2B-black?logo=apple)
-![Neovim 0.13](https://img.shields.io/badge/Neovim-0.13-57A143?logo=neovim&logoColor=white)
 
 </div>
 
-Nimb is a Mac app for Neovim. It uses your existing config and plugins, but the
-tabs and menus are native and the text is drawn with Metal. Neovim 0.13 is
-inside the app, so there is nothing else to install.
+Nimb ships with Neovim 0.13 and loads your existing config and plugins.
 
 ![Nimb with two Lua files side by side](.github/screenshot.png)
 
-Scrolling moves by pixels, not lines, and that includes floating windows. The
-cursor is animated and has a few trail styles. The GIF below shows Rainbow. If
-you don't like any of that, turn it off in Settings. Same for font ligatures.
-
-⌘C and ⌘V work with the system clipboard, ⌘-click opens links and file paths.
-Every window is a separate Neovim.
-
-![The cursor jumping between two windows with the Rainbow trail](.github/cursor.gif)
+Trackpad scrolling works pixel by pixel, including in floating windows. Nimb
+uses the macOS find pasteboard, so ⌘G can repeat a search you started in Safari.
 
 ## Install
 
-Download the zip from the [latest release](https://github.com/foxacid7cd/Nimb/releases/latest),
-unzip it and move Nimb.app to Applications. You need macOS 15.6 or later, Apple
-silicon or Intel.
+Nimb runs on macOS 15.6 or later on Apple silicon and Intel Macs. Download the
+zip from the [latest release](https://github.com/foxacid7cd/Nimb/releases/latest),
+unzip it, and move Nimb.app to Applications.
 
 Nimb isn't notarized yet, so macOS will block the first launch. Click
 **Open Anyway** in System Settings → Privacy & Security, or run:
@@ -45,11 +33,11 @@ Nimb isn't notarized yet, so macOS will block the first launch. Click
 xattr -dr com.apple.quarantine /Applications/Nimb.app
 ```
 
-After that it updates itself, unless you built it from source.
+Release builds update through Sparkle.
 
-## Usage
+## Configuration
 
-For settings you only want in the GUI, check `vim.g.nimb`:
+Use `vim.g.nimb` for GUI-only settings in your Neovim config.
 
 ```lua
 if vim.g.nimb then
@@ -57,18 +45,22 @@ if vim.g.nimb then
 end
 ```
 
-You can install the `nimb` terminal command from Settings → General:
+![The cursor jumping between two windows](.github/cursor.gif)
+
+*Rainbow cursor trail*
+
+## Command line
+
+In Settings → General, click **Install** next to **nimb command**.
 
 ```sh
 nimb src/main.c:42
-nimb -d old.c new.c
-nimb --new-window
 export EDITOR="nimb --wait"
 ```
 
 `nimb --help` lists the other options.
 
-If something is broken, try `:checkhealth nimb-gui` first.
+Run `:checkhealth nimb-gui` in Nimb for diagnostics.
 
 ## Building
 
