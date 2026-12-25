@@ -120,15 +120,8 @@ public class GridsView: NSView, Rendering {
   private var draggedFilesCount = 0
   private var didInterpretKeyEvent = false
 
-  public var upsideDownTransform: CGAffineTransform? {
-    guard let outerGrid = state.outerGrid else {
-      return nil
-    }
-    return .init(scaleX: 1, y: -1)
-      .translatedBy(
-        x: 0,
-        y: -Double(outerGrid.rowsCount) * state.font.cellHeight,
-      )
+  private var backingScale: CGFloat {
+    window?.backingScaleFactor ?? 1
   }
 
   private var opensDroppedFiles: Bool {
@@ -469,55 +462,40 @@ public class GridsView: NSView, Rendering {
       || updates.isAppearanceUpdated
       || updates.updatedObservedHighlightNames.contains(.msgSeparator)
     {
-      guard let upsideDownTransform else {
+      guard let arrangement = GridArrangement(state: state, backingScale: backingScale) else {
         messageSeparatorView.isHidden = true
         markedTextView.isHidden = true
         return
       }
 
-      // walkingGridFrames yields back to front, so this is the stacking order.
+      // The arrangement goes back to front, so this is the stacking order.
       var orderedGridViews = [NSView]()
-      var orderedGridIDs = [Grid.ID]()
-      var floats = [Grid.ID: GridSurfaceState.FloatKind]()
       messageSeparatorView.isHidden = true
 
-      state.walkingGridFrames { id, frame, _ in
-        guard let gridView = arrangedGridViews[id] else {
-          logger.warning("walkingGridFrames: gridView with id \(id) not found")
-          return
+      for grid in arrangement.grids {
+        guard let gridView = arrangedGridViews[grid.id] else {
+          logger.warning("GridArrangement: gridView with id \(grid.id) not found")
+          continue
         }
 
-        let newFrame = snappedToDevicePixels(frame.applying(upsideDownTransform))
-        if gridView.frame != newFrame {
-          gridView.frame = newFrame
+        if gridView.frame != grid.frame {
+          gridView.frame = grid.frame
         }
 
-        if
-          case let .floating(window) = state.grids[id]?.associatedWindow,
-          let separator = window.messageSeparator
-        {
-          messageSeparatorView.character = separator
+        if let separator = grid.messageSeparator {
+          messageSeparatorView.character = separator.character
           messageSeparatorView.font = state.font
           messageSeparatorView.nvimAppearance = state.appearance
-          messageSeparatorView.frame = snappedToDevicePixels(.init(
-            x: newFrame.minX,
-            y: newFrame.maxY,
-            width: newFrame.width,
-            height: state.font.cellHeight,
-          ))
+          messageSeparatorView.frame = separator.frame
           messageSeparatorView.isHidden = false
           orderedGridViews.append(messageSeparatorView)
         }
         orderedGridViews.append(gridView)
-        orderedGridIDs.append(id)
-        if case let .floating(window) = state.grids[id]?.associatedWindow {
-          floats[id] = window.id == .current && id > 0 ? .messages : .window
-        }
       }
-      surfaceView.surfaceLayer.setOrder(orderedGridIDs, floats: floats, cellSize: state.font.cellSize)
+      surfaceView.surfaceLayer.setOrder(arrangement.order, floats: arrangement.floats, cellSize: state.font.cellSize)
 
       // Apply it. subviews[0] is the backmost view in AppKit, which matches
-      // the order above. Anything walkingGridFrames did not visit — hidden or
+      // the order above. Anything the arrangement leaves out — hidden or
       // external grids — keeps its relative position underneath.
       let ordered = Set(orderedGridViews.map(ObjectIdentifier.init))
       let overlays: [NSView] = [linkUnderlineView, markedTextView, dropHintView]
@@ -618,22 +596,6 @@ public class GridsView: NSView, Rendering {
     }
     lastMouseMoveCell = (target.gridID, cell)
     target.report(mouseButton: "move", action: "", with: event)
-  }
-
-  /// A grid view's frame is a multiple of the cell size, which is fractional,
-  /// so its layer would land between device pixels and be resampled onto them.
-  /// The top-left corner is what the glyphs are laid out from, so that is the
-  /// corner rounded to the nearest pixel; the rest grows outwards.
-  private func snappedToDevicePixels(_ frame: CGRect) -> CGRect {
-    let scale = window?.backingScaleFactor ?? 1
-    guard scale > 0 else {
-      return frame
-    }
-    let minX = (frame.minX * scale).rounded() / scale
-    let maxY = (frame.maxY * scale).rounded() / scale
-    let maxX = (frame.maxX * scale).rounded(.up) / scale
-    let minY = (frame.minY * scale).rounded(.down) / scale
-    return .init(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
   }
 
   /// Frontmost visible grid under the event, or the outer grid: separators and
@@ -779,7 +741,8 @@ public class GridsView: NSView, Rendering {
       size: .init(columnsCount: hoveredLink.link.columns.count, rowsCount: 1),
     )
     let frame = convert(hoveredLink.gridView.windowFrame(forGridFrame: gridFrame), from: nil)
-    linkUnderlineView.frame = snappedToDevicePixels(.init(x: frame.minX, y: frame.minY + 1, width: frame.width, height: 1))
+    linkUnderlineView.frame = CGRect(x: frame.minX, y: frame.minY + 1, width: frame.width, height: 1)
+      .snappedToDevicePixels(scale: backingScale)
     linkUnderlineView.layer?.backgroundColor = NSColor.linkColor.cgColor
     linkUnderlineView.isHidden = false
   }
@@ -820,18 +783,6 @@ public class GridsView: NSView, Rendering {
       }
     }
     return cached?.columns
-  }
-
-  private func point(for event: NSEvent) -> IntegerPoint {
-    guard let upsideDownTransform else {
-      return .init()
-    }
-    let upsideDownLocation = convert(event.locationInWindow, from: nil)
-      .applying(upsideDownTransform)
-    return .init(
-      column: Int((upsideDownLocation.x / state.font.cellWidth).rounded(.down)),
-      row: Int((upsideDownLocation.y / state.font.cellHeight).rounded(.down)),
-    )
   }
 
   private func updateMarkedTextView() {
