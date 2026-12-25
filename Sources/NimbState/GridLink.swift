@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 import Foundation
+import NimbCore
 
 /// A URL or path in one grid row: marked by Neovim, or found in the text the way
 /// terminals find them, so it works in any buffer, terminals included.
@@ -18,6 +19,16 @@ public struct GridLink: Equatable {
 
   public var columns: Range<Int>
   public var target: Target
+
+  /// One that Neovim marks comes before one found in the text.
+  public static func find(in layout: GridLayout, at cell: IntegerPoint, appearance: Appearance) -> GridLink? {
+    guard (0 ..< layout.rowsCount).contains(cell.row) else {
+      return nil
+    }
+    let cells = Array(layout.cells.rowSlice(cell.row))
+    return find(in: cells, at: cell.column, appearance: appearance)
+      ?? find(in: cells.map(\.character), at: cell.column)
+  }
 
   /// `characters` has one entry per column, nil for the right half of a wide
   /// character.

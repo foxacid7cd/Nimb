@@ -601,20 +601,8 @@ public class GridsView: NSView, Rendering {
   }
 
   private func windowID(at locationInWindow: NSPoint) -> References.Window? {
-    guard
-      let gridView = gridView(at: convert(locationInWindow, from: nil)),
-      let grid = state.grids[gridView.gridID]
-    else {
-      return nil
-    }
-    switch grid.associatedWindow {
-    case let .plain(window):
-      return window.id
-    case let .floating(window) where !window.isPopupMenu:
-      return window.id
-    default:
-      return nil
-    }
+    gridView(at: convert(locationInWindow, from: nil))
+      .flatMap { state.grids[$0.gridID]?.textWindowID }
   }
 
   /// Only with 'mousemoveevent' set, and once per cell rather than per point.
@@ -760,7 +748,11 @@ public class GridsView: NSView, Rendering {
       return .arrow
     }
     if gridView.gridID == Grid.OuterID {
-      return outerGridMouseCursor(at: gridView.point(at: locationInWindow))
+      return switch state.windowEdge(at: gridView.point(at: locationInWindow)) {
+      case .separator: .columnResize
+      case .statusLine: .rowResize
+      case nil: .arrow
+      }
     }
     return textHit(at: locationInWindow) != nil ? .iBeam : .arrow
   }
@@ -775,25 +767,8 @@ public class GridsView: NSView, Rendering {
       return nil
     }
 
-    let windowID: References.Window
-    switch grid.associatedWindow {
-    case let .plain(window):
-      windowID = window.id
-    case let .floating(window) where !window.isPopupMenu:
-      windowID = window.id
-    default:
-      return nil
-    }
-
     let cell = gridView.point(at: locationInWindow)
-    let margins = state.viewportMargins[grid.id]
-    let size = grid.windowSizeOrSize
-    guard
-      cell.row >= margins?.top ?? 0,
-      cell.row < size.rowsCount - (margins?.bottom ?? 0),
-      cell.column >= (margins?.left ?? 0) + (textOffset(of: windowID) ?? 0),
-      cell.column < size.columnsCount - (margins?.right ?? 0)
-    else {
+    guard let windowID = state.windowOfText(at: cell, inGridWithID: grid.id, textOffset: textOffset(of:)) else {
       return nil
     }
     return .init(gridView: gridView, grid: grid, windowID: windowID, cell: cell)
@@ -802,14 +777,7 @@ public class GridsView: NSView, Rendering {
   private func link(at locationInWindow: NSPoint) -> HoveredLink? {
     guard
       let hit = textHit(at: locationInWindow),
-      hit.cell.row < hit.grid.layout.rowsCount
-    else {
-      return nil
-    }
-    let cells = Array(hit.grid.layout.cells.rowSlice(hit.cell.row))
-    guard
-      let link = GridLink.find(in: cells, at: hit.cell.column, appearance: state.appearance)
-      ?? GridLink.find(in: cells.map(\.character), at: hit.cell.column)
+      let link = GridLink.find(in: hit.grid.layout, at: hit.cell, appearance: state.appearance)
     else {
       return nil
     }
@@ -829,46 +797,24 @@ public class GridsView: NSView, Rendering {
   private func showDefinition(at locationInWindow: NSPoint) {
     guard
       let hit = textHit(at: locationInWindow),
-      hit.cell.row < hit.grid.layout.rowsCount
+      let word = GridWord.find(in: hit.grid.layout, at: hit.cell)
     else {
       return
     }
-    let cells = Array(hit.grid.layout.cells.rowSlice(hit.cell.row))
-    func isWordPart(_ column: Int) -> Bool {
-      guard let character = cells[column].character else {
-        return false
-      }
-      return character.isLetter || character.isNumber || character == "'"
-    }
-    guard cells.indices.contains(hit.cell.column), isWordPart(hit.cell.column) else {
-      return
-    }
-    var start = hit.cell.column
-    while start > 0, isWordPart(start - 1) {
-      start -= 1
-    }
-    var end = hit.cell.column + 1
-    while end < cells.count, isWordPart(end) {
-      end += 1
-    }
 
-    let highlightID = cells[start].highlightID
     let font = state.font.appKit(
-      isBold: state.appearance.isBold(for: highlightID),
-      isItalic: state.appearance.isItalic(for: highlightID),
+      isBold: state.appearance.isBold(for: word.highlightID),
+      isItalic: state.appearance.isItalic(for: word.highlightID),
     )
     // No colour: the system draws the word on its own yellow highlight.
-    let word = NSAttributedString(
-      string: String(cells[start ..< end].compactMap(\.character)),
-      attributes: [.font: font],
-    )
+    let text = NSAttributedString(string: word.text, attributes: [.font: font])
     let gridFrame = IntegerRectangle(
-      origin: .init(column: start, row: hit.cell.row),
-      size: .init(columnsCount: end - start, rowsCount: 1),
+      origin: .init(column: word.columns.lowerBound, row: hit.cell.row),
+      size: .init(columnsCount: word.columns.count, rowsCount: 1),
     )
     let frame = convert(hit.gridView.windowFrame(forGridFrame: gridFrame), from: nil)
     let placement = GlyphPlacement(font: state.font)
-    showDefinition(for: word, at: .init(x: frame.minX + placement.xOffset, y: frame.minY + placement.baseline))
+    showDefinition(for: text, at: .init(x: frame.minX + placement.xOffset, y: frame.minY + placement.baseline))
   }
 
   private func open(_ hoveredLink: HoveredLink) {
@@ -916,25 +862,6 @@ public class GridsView: NSView, Rendering {
       }
     }
     return cached?.path
-  }
-
-  /// The outer grid holds what lies between windows: a separator in the
-  /// column after a window, its status line in the row below it.
-  private func outerGridMouseCursor(at cell: IntegerPoint) -> NSCursor {
-    for grid in state.grids.values where !grid.isHidden {
-      guard case let .plain(window) = grid.associatedWindow else {
-        continue
-      }
-      let rows = window.origin.row ..< window.origin.row + window.size.rowsCount
-      let columns = window.origin.column ..< window.origin.column + window.size.columnsCount
-      if rows.contains(cell.row), cell.column == columns.upperBound {
-        return .columnResize
-      }
-      if columns.contains(cell.column), cell.row == rows.upperBound {
-        return .rowResize
-      }
-    }
-    return .arrow
   }
 
   /// Fetched rather than pushed, and refreshed at most once a second, since the
@@ -1204,26 +1131,18 @@ private struct LookupRow {
   var gridView: GridView
   var row: Int
   var text: NSAttributedString
-  /// UTF-16 offset each column starts at.
-  var columnOffsets: [Int]
+
+  private var rowText: GridRowText
 
   init(hit: TextHit, state: State) {
     gridView = hit.gridView
     row = hit.cell.row
-    var string = ""
-    var columnOffsets = [Int]()
-    for cell in hit.grid.layout.cells.rowSlice(hit.cell.row) {
-      columnOffsets.append(string.utf16.count)
-      if let character = cell.character {
-        string.append(character)
-      }
-    }
-    self.columnOffsets = columnOffsets
-    text = NSAttributedString(string: string, attributes: [.font: state.font.appKit()])
+    rowText = .init(hit.grid.layout.cells.rowSlice(hit.cell.row))
+    text = NSAttributedString(string: rowText.string, attributes: [.font: state.font.appKit()])
   }
 
   func characterIndex(ofColumn column: Int) -> Int {
-    columnOffsets.indices.contains(column) ? columnOffsets[column] : NSNotFound
+    rowText.offset(ofColumn: column) ?? NSNotFound
   }
 
   func attributedSubstring(_ range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? {
@@ -1236,11 +1155,10 @@ private struct LookupRow {
   }
 
   func windowFrame(of range: NSRange) -> CGRect {
-    let startColumn = columnOffsets.lastIndex { $0 <= range.location } ?? 0
-    let endColumn = columnOffsets.firstIndex { $0 >= NSMaxRange(range) } ?? columnOffsets.count
+    let columns = rowText.columns(of: range)
     return gridView.windowFrame(forGridFrame: .init(
-      origin: .init(column: startColumn, row: row),
-      size: .init(columnsCount: max(endColumn - startColumn, 1), rowsCount: 1),
+      origin: .init(column: columns.lowerBound, row: row),
+      size: .init(columnsCount: columns.count, rowsCount: 1),
     ))
   }
 }
