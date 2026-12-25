@@ -49,6 +49,7 @@ final class AnswerCacheTests {
     }
     #expect(cache.answer(for: "d") == "d4")
     #expect(cache.answer(for: "a") == nil)
+    await answerArrives()
   }
 
   private func answerArrives() async {
