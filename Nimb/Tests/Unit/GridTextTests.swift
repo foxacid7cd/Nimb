@@ -48,17 +48,34 @@ struct GridTextTests {
     #expect(try GridLink.find(in: layout, at: .init(column: 10, row: 2), appearance: appearance) == nil)
   }
 
-  @Test func `columns and UTF-16 offsets match past a wide character`() {
-    let text = GridRowText([
-      Cell(character: "a", isDoubleWidth: false, highlightID: 0),
+  @Test mutating func `words of wide characters are told apart without spaces, by either half`() throws {
+    let cells = "我喜欢字典".flatMap { [[.string(String($0))], [""]] as [Value] }
+    try harness.redraw(Redraw.call("grid_line", [1, 1, 0, .array(cells), false]), Redraw.flush)
+    let layout = try layout
+    for column in 2 ..< 10 {
+      let word = GridWord.find(in: layout, at: .init(column: column, row: 1))
+      #expect(word?.text == (column < 6 ? "喜欢" : "字典"))
+      #expect(word?.columns == (column < 6 ? 2 ..< 6 : 6 ..< 10))
+    }
+  }
+
+  @Test mutating func `quotes around a word are not a part of it`() throws {
+    try harness.redraw(Redraw.line(row: 1, "'so'"), Redraw.flush)
+    #expect(try GridWord.find(in: layout, at: .init(column: 1, row: 1))?.columns == 1 ..< 3)
+    #expect(try GridWord.find(in: layout, at: .init(column: 0, row: 1)) == nil)
+  }
+
+  @Test func `both halves of a wide character share its UTF-16 offset`() {
+    let wide = [
       Cell(character: "😀", isDoubleWidth: true, highlightID: 0),
       Cell(character: nil, isDoubleWidth: false, highlightID: 0),
-      Cell(character: "b", isDoubleWidth: false, highlightID: 0),
-    ])
-    #expect(text.string == "a😀b")
-    #expect((0 ..< 5).map(text.offset(ofColumn:)) == [0, 1, 3, 3, nil])
+    ]
+    let text = GridRowText([Cell(character: "a", isDoubleWidth: false, highlightID: 0)] + wide + wide)
+    #expect(text.string == "a😀😀")
+    #expect((0 ..< 6).map(text.offset(ofColumn:)) == [0, 1, 1, 3, 3, nil])
     #expect(text.columns(of: .init(location: 0, length: 1)) == 0 ..< 1)
-    #expect(text.columns(of: .init(location: 3, length: 1)) == 3 ..< 4)
+    #expect(text.columns(of: .init(location: 1, length: 2)) == 1 ..< 3)
+    #expect(text.columns(of: .init(location: 3, length: 2)) == 3 ..< 5)
     #expect(text.columns(of: .init(location: 0, length: 0)) == 0 ..< 1)
   }
 }

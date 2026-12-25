@@ -16,6 +16,8 @@ Notable changes to Nimb. The format follows
 
 - Scrolling while a command such as `r` or `f` waits for its key goes by the
   right distance. Steps after the first could scroll twice.
+- A force click looks up whole words in Chinese and Japanese text, on either
+  half of a character. It took one character at a time.
 
 ## [0.9.1] - 2026-12-24
 
