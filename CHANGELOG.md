@@ -6,6 +6,12 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A trackpad swipe scrolls one way at a time, up and down or sideways, and
+  follows the fingers when they turn. Diagonal swipes no longer jerk sideways
+  in windows with `nowrap`.
+
 ### Fixed
 
 - Scrolling while a command such as `r` or `f` waits for its key goes by the

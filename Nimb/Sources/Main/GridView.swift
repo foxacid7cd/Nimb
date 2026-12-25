@@ -7,25 +7,6 @@ import NimbRendering
 import NimbState
 
 public class GridView: NSView, CALayerDelegate, Rendering {
-  /// Which way the current gesture has committed to, if it has. Pinning to one
-  /// axis keeps a crooked swipe from drifting sideways as it accumulates.
-  private enum ScrollAxis {
-    /// Not enough travel yet to tell.
-    case undecided
-    case vertical
-    case horizontal
-    /// Deliberately diagonal, so neither axis is suppressed.
-    case free
-  }
-
-  /// How far a gesture must travel before it is pinned to an axis, so the
-  /// first event alone does not decide it.
-  private static let scrollAxisLockThreshold = 6.0
-
-  /// How much one axis must lead the other to pin the gesture. Only a
-  /// genuinely diagonal one stays unpinned.
-  private static let scrollAxisLockRatio = 2.0
-
   /// Set by a key press or click, so the momentum of the gesture before it
   /// stops instead of scrolling on, as in native scroll views.
   private static var isMomentumCancelled = false
@@ -62,13 +43,7 @@ public class GridView: NSView, CALayerDelegate, Rendering {
   /// hidden, so its scrollbar and hit testing wait for its first frame.
   private var hasPresentedFrame = false
 
-  private var scrollAxis: ScrollAxis = .undecided
-  /// Travel since the gesture began, for deciding its axis.
-  private var xScrollTravel: Double = 0
-  private var yScrollTravel: Double = 0
-  /// Travel not yet sent as a whole step, within half a step of zero.
-  private var xScrollRemainder: Double = 0
-  private var yScrollRemainder: Double = 0
+  private var trackpadScroll = TrackpadScroll()
 
   public var grid: Grid? {
     guard isRendered else {
@@ -220,10 +195,18 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     let lines: Int
     let columns: Int
     if event.hasPreciseScrollingDeltas {
-      guard let steps = preciseScrollSteps(for: event) else {
-        return
+      if event.phase == .began {
+        trackpadScroll = .init()
       }
-      (lines, columns) = steps
+      // At speed 1, text follows the finger, as native scrolling does.
+      let speed = UserDefaults.standard.scrollSpeed
+      (lines, columns) = trackpadScroll.move(
+        deltaX: event.scrollingDeltaX,
+        deltaY: event.scrollingDeltaY,
+        columnWidth: state.font.cellWidth / speed,
+        lineHeight: state.font.cellHeight / speed,
+        isMomentum: !event.momentumPhase.isEmpty,
+      )
     } else {
       // A wheel reports lines, not points, and every notch moves.
       lines = Int((-event.scrollingDeltaY).rounded(.awayFromZero))
@@ -420,63 +403,6 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     hasPresentedFrame = true
     updateVisibility()
     onFirstFramePresented?()
-  }
-
-  /// Whole steps of trackpad travel. At speed 1, text follows the finger, as
-  /// native scrolling does.
-  private func preciseScrollSteps(for event: NSEvent) -> (lines: Int, columns: Int)? {
-    let speed = UserDefaults.standard.scrollSpeed
-    let linePoints = state.font.cellHeight / speed
-    let columnPoints = state.font.cellWidth / speed
-
-    if event.phase == .began {
-      scrollAxis = .undecided
-      xScrollTravel = 0
-      yScrollTravel = 0
-      xScrollRemainder = 0
-      yScrollRemainder = 0
-    }
-
-    xScrollRemainder -= event.scrollingDeltaX
-    yScrollRemainder -= event.scrollingDeltaY
-
-    if scrollAxis == .undecided {
-      xScrollTravel += abs(event.scrollingDeltaX)
-      yScrollTravel += abs(event.scrollingDeltaY)
-      if max(xScrollTravel, yScrollTravel) >= Self.scrollAxisLockThreshold {
-        if yScrollTravel >= xScrollTravel * Self.scrollAxisLockRatio {
-          scrollAxis = .vertical
-        } else if xScrollTravel >= yScrollTravel * Self.scrollAxisLockRatio {
-          scrollAxis = .horizontal
-        } else {
-          scrollAxis = .free
-        }
-      }
-    }
-
-    // What the pinned axis discards is not kept, so it cannot lurch the
-    // moment the next gesture begins.
-    switch scrollAxis {
-    case .vertical:
-      xScrollRemainder = 0
-    case .horizontal:
-      yScrollRemainder = 0
-    case .free:
-      break
-    case .undecided:
-      // Rounding would otherwise let a sideways twitch through before the
-      // axis is known.
-      return nil
-    }
-
-    // Rounded rather than truncated, so the text sits where the finger put it
-    // to the nearest step, and turning back moves it back at once. What is
-    // past the cap is dropped with the rest of the step.
-    let columns = Int((xScrollRemainder / columnPoints).rounded())
-    let lines = Int((yScrollRemainder / linePoints).rounded())
-    xScrollRemainder -= Double(columns) * columnPoints
-    yScrollRemainder -= Double(lines) * linePoints
-    return (lines, columns)
   }
 
   private func renderScrollbar() {
