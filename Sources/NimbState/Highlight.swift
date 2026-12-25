@@ -69,4 +69,44 @@ public struct Highlight: Identifiable, Sendable {
     self.blend = blend
     self.url = url
   }
+
+  /// Attributes as hl_attr_define sends them. One of the wrong type is ignored.
+  init(id: Int, rgbAttributes: [Value: Value], handleError: (any Error) -> Void) {
+    self.init(id: id)
+
+    for (key, value) in rgbAttributes {
+      guard case let .string(key) = key else {
+        continue
+      }
+
+      switch key {
+      case "foreground": foregroundColor = value.integer.map { Color(rgb: $0) }
+      case "background": backgroundColor = value.integer.map { Color(rgb: $0) }
+      case "special": specialColor = value.integer.map { Color(rgb: $0) }
+      case "reverse": isReverse = value.boolean ?? false
+      case "italic": isItalic = value.boolean ?? false
+      case "bold": isBold = value.boolean ?? false
+      case "strikethrough": decorations.isStrikethrough = value.boolean ?? false
+      case "underline": decorations.isUnderline = value.boolean ?? false
+      case "undercurl": decorations.isUndercurl = value.boolean ?? false
+      case "underdouble": decorations.isUnderdouble = value.boolean ?? false
+      case "underdotted": decorations.isUnderdotted = value.boolean ?? false
+      case "underdashed": decorations.isUnderdashed = value.boolean ?? false
+      case "blend": blend = value.integer ?? 0
+      case "url": url = value.string
+      case "altfont",
+           "bg_indexed",
+           "blink",
+           "conceal",
+           "dim",
+           "fg_indexed",
+           "nocombine",
+           "overline",
+           "standout":
+        continue
+      default:
+        handleError(Failure("Unknown hl attr define rgb attr key", key))
+      }
+    }
+  }
 }

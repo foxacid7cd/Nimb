@@ -632,101 +632,11 @@ public extension Actions {
           var updatedHighlightIDs = Set<Highlight.ID>()
           for params in batch {
             // Each definition carries every attribute, so it replaces the last.
-            var highlight = Highlight(id: params.id)
-
-            for (key, value) in params.rgbAttrs {
-              guard case let .string(key) = key else {
-                continue
-              }
-
-              switch key {
-              case "foreground":
-                if case let .integer(value) = value {
-                  highlight.foregroundColor = .init(rgb: value)
-                }
-
-              case "background":
-                if case let .integer(value) = value {
-                  highlight.backgroundColor = .init(rgb: value)
-                }
-
-              case "special":
-                if case let .integer(value) = value {
-                  highlight.specialColor = .init(rgb: value)
-                }
-
-              case "reverse":
-                if case let .boolean(value) = value {
-                  highlight.isReverse = value
-                }
-
-              case "italic":
-                if case let .boolean(value) = value {
-                  highlight.isItalic = value
-                }
-
-              case "bold":
-                if case let .boolean(value) = value {
-                  highlight.isBold = value
-                }
-
-              case "strikethrough":
-                if case let .boolean(value) = value {
-                  highlight.decorations.isStrikethrough = value
-                }
-
-              case "underline":
-                if case let .boolean(value) = value {
-                  highlight.decorations.isUnderline = value
-                }
-
-              case "undercurl":
-                if case let .boolean(value) = value {
-                  highlight.decorations.isUndercurl = value
-                }
-
-              case "underdouble":
-                if case let .boolean(value) = value {
-                  highlight.decorations.isUnderdouble = value
-                }
-
-              case "underdotted":
-                if case let .boolean(value) = value {
-                  highlight.decorations.isUnderdotted = value
-                }
-
-              case "underdashed":
-                if case let .boolean(value) = value {
-                  highlight.decorations.isUnderdashed = value
-                }
-
-              case "blend":
-                if case let .integer(value) = value {
-                  highlight.blend = value
-                }
-
-              case "url":
-                if case let .string(value) = value {
-                  highlight.url = value
-                }
-
-              case "altfont",
-                   "bg_indexed",
-                   "blink",
-                   "conceal",
-                   "dim",
-                   "fg_indexed",
-                   "nocombine",
-                   "overline",
-                   "standout":
-                continue
-
-              default:
-                handleError(Failure("Unknown hl attr define rgb attr key", key))
-              }
-            }
-
-            state.appearance.highlights[params.id] = highlight
+            state.appearance.highlights[params.id] = Highlight(
+              id: params.id,
+              rgbAttributes: params.rgbAttrs,
+              handleError: handleError,
+            )
             updatedHighlightIDs.formUnion([params.id, -params.id])
             updates.isHighlightsUpdated = true
 
