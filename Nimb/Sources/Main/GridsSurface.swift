@@ -89,18 +89,9 @@ final class GridsSurfaceView: NSView {
 /// grids changed. Stays off the main actor: CALayer's initialisers are
 /// nonisolated in the SDK.
 public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget {
-  enum FloatKind {
-    case window
-    /// Neovim's messages and command line, which look like the rest of the screen.
-    case messages
-  }
-
-  struct FloatEffects: Equatable {
-    /// Off, floating windows are opaque and flat.
-    var isEnabled = true
-    var isAnimated = true
-    var isTranslucent = true
-  }
+  private typealias DrawnGrid = GridSurfaceFrame.DrawnGrid
+  private typealias DrawnFloat = GridSurfaceFrame.DrawnFloat
+  private typealias DrawnCursor = GridSurfaceFrame.DrawnCursor
 
   private struct MetalUniforms {
     var viewportSize: SIMD2<Float>
@@ -214,106 +205,10 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
     }
   }
 
-  private struct GridEntry {
-    var latest = GridLatestFrame()
-    /// In the surface's points, origin at the bottom left.
-    var frame = CGRect.zero
-    var isActive = false
-    var firstFrameGeneration = 0
-    var hasSignalledFirstFrame = false
-  }
-
   private struct State {
-    var grids = [Grid.ID: GridEntry]()
-    /// Back to front.
-    var order = [Grid.ID]()
+    var surface = GridSurfaceState()
     var isActive = false
-    var hasPendingFrame = false
     var isPresenting = false
-    var redrawReceivedAt: CFTimeInterval? = nil
-    var frameClock = GridFrameClock()
-    var cursorAnimation = GridCursorAnimation()
-    var cursorGridID: Grid.ID? = nil
-    /// The floating windows among `order`.
-    var floats = [Grid.ID: FloatKind]()
-    var floatAnimation = GridFloatAnimation()
-    /// The floating windows of the last frame.
-    var drawnFloats = [DrawnGrid]()
-    var closingFloats = [DrawnGrid]()
-    var floatEffects = FloatEffects()
-    var cellSize = CGSize.zero
-    var isMotionBlurred = true
-    var isCursorAnimated = true
-    var cursorShader = CursorShader.glide
-  }
-
-  private struct DrawnCursor {
-    let gridID: Grid.ID
-    /// Bottom left, bottom right, top right and top left, in the surface's
-    /// points, origin at the bottom left.
-    let corners: [SIMD2<Double>]
-    let color: SIMD4<Float>
-    /// Where its trail ends, and how thick the trail is, in the same points.
-    let tail: SIMD2<Double>
-    let effectRadius: Double
-    /// Mid-scroll, the offset it rides along with its text, and the scrolling
-    /// rows it stays inside.
-    let scrollOffset: CGFloat
-    let scrollClip: CGRect?
-    let shader: CursorShader
-    let shaderTime: Float
-  }
-
-  private struct DrawnGrid {
-    let id: Grid.ID
-    let metalFrame: GridPreparedMetalFrame
-    let frame: CGRect
-    var firstFrameGeneration: Int? = nil
-    var scrollOffset: CGFloat
-    /// How far to smear the scrolling rows, or 0.
-    var blurTravel: CGFloat
-
-    /// The grid as it last looked, for after it is gone.
-    var still: Self {
-      var still = self
-      still.firstFrameGeneration = nil
-      still.scrollOffset = 0
-      still.blurTravel = 0
-      return still
-    }
-
-    var isBlurred: Bool {
-      blurTravel > 0 && scrollOffset != 0 && metalFrame.scrollRegion != nil
-    }
-  }
-
-  private struct DrawnFloat {
-    let grid: DrawnGrid
-    let style: GridFloatLayers.Style
-    let isAttached: Bool
-    /// How much of it there is, up to 1, while it opens or closes.
-    let progress: Double
-    let isClosing: Bool
-    let isTranslucent: Bool
-
-    /// The command line and messages, set apart by their shape.
-    var isCard: Bool {
-      [Grid.CommandLineID, Grid.MessagesID].contains(grid.id) && style == .panel
-    }
-  }
-
-  private struct DrawnFrame {
-    /// Back to front.
-    var grids: [DrawnGrid]
-    /// Floating windows above them, back to front. Empty when none needs an effect.
-    var layers = [[DrawnFloat]]()
-    var cursor: DrawnCursor? = nil
-    var cursorGrid: DrawnGrid? = nil
-    var redrawReceivedAt: CFTimeInterval? = nil
-
-    var allGrids: [DrawnGrid] {
-      grids + layers.joined().map(\.grid)
-    }
   }
 
   /// What drawing a floating window over its backdrop takes.
@@ -425,95 +320,16 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
     fatalError("init(coder:) has not been implemented")
   }
 
-  /// Splits the grids into those below and the layers of floating windows.
-  private static func makeFrame(
-    _ grids: [DrawnGrid],
-    state: inout State,
-    at now: CFTimeInterval,
-    surfaceSize: CGSize,
-  )
-  -> DrawnFrame {
-    let effects = state.floatEffects
-    let windows = grids.filter { state.floats[$0.id] == .window }
-    let progress = updateFloats(windows, state: &state, at: now)
-    let openFloats = grids.filter { state.floats[$0.id] != nil }
-    let floats = openFloats + state.closingFloats
-    let layers = GridFloatLayers(
-      frames: floats.map { ($0.frame, state.floats[$0.id] == .messages) },
-      surfaceSize: surfaceSize,
-      cellSize: state.cellSize,
-    ).layers
-    guard effects.isEnabled, layers.joined().contains(where: { $0.style != .plain }) else {
-      return .init(grids: grids)
-    }
-    return .init(
-      grids: grids.filter { state.floats[$0.id] == nil },
-      layers: layers.map { layer in
-        layer.map { item in
-          .init(
-            grid: floats[item.index],
-            style: item.style,
-            isAttached: item.host != nil,
-            progress: progress(floats[item.host ?? item.index].id),
-            isClosing: item.index >= openFloats.count,
-            isTranslucent: effects.isTranslucent,
-          )
-        }
-      },
-    )
-  }
-
-  /// Moves the opening and closing of floating windows on, and returns how much
-  /// of each to show.
-  private static func updateFloats(
-    _ windows: [DrawnGrid],
-    state: inout State,
-    at now: CFTimeInterval,
-  )
-  -> (Grid.ID) -> Double {
-    let effects = state.floatEffects
-    let visible = Dictionary(uniqueKeysWithValues: windows.map { ($0.id, $0.frame) })
-    state.floatAnimation.update(visible: visible, at: now, isAnimated: effects.isEnabled && effects.isAnimated)
-    let animation = state.floatAnimation
-    let closing = animation.closing(at: now)
-    state.closingFloats += state.drawnFloats.filter { visible[$0.id] == nil }.map(\.still)
-    state.closingFloats.removeAll { closing[$0.id] == nil || visible[$0.id] != nil }
-    state.drawnFloats = windows
-    if !closing.isEmpty || visible.keys.contains(where: { animation.progress(of: $0, at: now) < 1 }) {
-      state.hasPendingFrame = true
-    }
-    return { visible[$0] == nil ? closing[$0] ?? 1 : animation.progress(of: $0, at: now) }
-  }
-
   public nonisolated func update(gridID: Grid.ID, renderInput: GridRenderInput?) {
-    state.withLock { state in
-      var entry = state.grids[gridID, default: .init()]
-      guard entry.latest.update(with: renderInput, at: CACurrentMediaTime()) else {
-        return
-      }
-      state.grids[gridID] = entry
-      // Carries the cursor with the text it sits on, so only a move across the
-      // text animates.
-      if
-        let textScroll = renderInput?.metalFrame?.textScroll,
-        state.cursorGridID == gridID,
-        let target = state.cursorAnimation.target,
-        textScroll.rect.contains(CGPoint(x: target.midX - entry.frame.minX, y: target.midY - entry.frame.minY))
-      {
-        state.cursorAnimation.shift(by: .init(0, textScroll.shift))
-      }
-      if let redrawReceivedAt = renderInput?.redrawReceivedAt {
-        state.redrawReceivedAt = min(state.redrawReceivedAt ?? redrawReceivedAt, redrawReceivedAt)
-      }
-    }
+    state.withLock { $0.surface.update(gridID: gridID, with: renderInput, at: CACurrentMediaTime()) }
   }
 
   /// Presents the latest frames on the presentation queue.
   @MainActor
   public func render() {
     let isCoalesced = state.withLock { state in
-      defer { state.hasPendingFrame = true }
-      return state.hasPendingFrame
+      defer { state.surface.hasPendingFrame = true }
+      return state.surface.hasPendingFrame
     }
     if isCoalesced {
       renderStats.count(.coalescedMetalFrames)
@@ -522,30 +338,24 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
   }
 
   func setRefreshPeriod(_ period: CFTimeInterval) {
-    state.withLock { $0.frameClock.refreshPeriod = period }
+    state.withLock { $0.surface.refreshPeriod = period }
   }
 
   func setMotionBlurred(_ isBlurred: Bool) {
-    state.withLock { $0.isMotionBlurred = isBlurred }
+    state.withLock { $0.surface.isMotionBlurred = isBlurred }
   }
 
-  func setFloatEffects(_ effects: FloatEffects) {
-    state.withLock { state in
-      guard state.floatEffects != effects else {
-        return
-      }
-      state.floatEffects = effects
-      state.hasPendingFrame = true
-    }
+  func setFloatEffects(_ effects: GridSurfaceState.FloatEffects) {
+    state.withLock { $0.surface.floatEffects = effects }
   }
 
   /// Off, the cursor jumps straight to where it goes.
   func setCursorAnimated(_ isAnimated: Bool) {
-    state.withLock { $0.isCursorAnimated = isAnimated }
+    state.withLock { $0.surface.isCursorAnimated = isAnimated }
   }
 
   func setCursorShader(_ shader: CursorShader) {
-    state.withLock { $0.cursorShader = shader }
+    state.withLock { $0.surface.cursorShader = shader }
   }
 
   @MainActor
@@ -558,44 +368,21 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
   /// its new frames together with the scenes built for them.
   @MainActor
   func setGrid(_ gridID: Grid.ID, frame: CGRect) {
-    state.withLock { state in
-      guard state.grids[gridID, default: .init()].frame != frame else {
-        return
-      }
-      state.grids[gridID, default: .init()].frame = frame
-      state.hasPendingFrame = true
-    }
+    state.withLock { $0.surface.setGrid(gridID, frame: frame) }
   }
 
   @MainActor
   func setGrid(_ gridID: Grid.ID, isActive: Bool) {
-    state.withLock { state in
-      guard state.grids[gridID, default: .init()].isActive != isActive else {
-        return
-      }
-      state.grids[gridID, default: .init()].isActive = isActive
-      state.hasPendingFrame = true
-    }
+    state.withLock { $0.surface.setGrid(gridID, isActive: isActive) }
   }
 
   @MainActor
-  func setOrder(_ order: [Grid.ID], floats: [Grid.ID: FloatKind], cellSize: CGSize) {
-    state.withLock { state in
-      state.cellSize = cellSize
-      guard state.order != order || state.floats != floats else {
-        return
-      }
-      state.order = order
-      state.floats = floats
-      state.hasPendingFrame = true
-    }
+  func setOrder(_ order: [Grid.ID], floats: [Grid.ID: GridSurfaceState.FloatKind], cellSize: CGSize) {
+    state.withLock { $0.surface.setOrder(order, floats: floats, cellSize: cellSize) }
   }
 
   func resetFirstFrame(gridID: Grid.ID) {
-    state.withLock { state in
-      state.grids[gridID, default: .init()].firstFrameGeneration += 1
-      state.grids[gridID, default: .init()].hasSignalledFirstFrame = false
-    }
+    state.withLock { $0.surface.resetFirstFrame(gridID: gridID) }
   }
 
   /// For frames that change the layout: the next flush() presents in the
@@ -652,9 +439,9 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
 
   private func presentInTransaction(jumpingCursor: Bool) -> Bool {
     state.withLock { state in
-      state.hasPendingFrame = false
+      state.surface.hasPendingFrame = false
       if jumpingCursor {
-        state.cursorAnimation = .init()
+        state.surface.resetCursorAnimation()
       }
     }
     guard
@@ -682,7 +469,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
 
   private func schedulePresentation() {
     let shouldStart = state.withLock { state in
-      guard state.isActive, state.hasPendingFrame, !state.isPresenting else {
+      guard state.isActive, state.surface.hasPendingFrame, !state.isPresenting else {
         return false
       }
       state.isPresenting = true
@@ -702,11 +489,11 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
   /// present can get in between the frames of a scroll animation.
   private func presentPendingFrames() {
     let hasPendingFrame = state.withLock { state in
-      guard state.isActive, state.hasPendingFrame else {
+      guard state.isActive, state.surface.hasPendingFrame else {
         state.isPresenting = false
         return false
       }
-      state.hasPendingFrame = false
+      state.surface.hasPendingFrame = false
       return true
     }
     guard hasPendingFrame else {
@@ -742,7 +529,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
   /// implies, instead of retrying it in a loop.
   private func deferPresentation() {
     state.withLock { state in
-      state.hasPendingFrame = true
+      state.surface.hasPendingFrame = true
       state.isPresenting = false
     }
   }
@@ -762,95 +549,6 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
     framebufferOnly = true
     colorspace = Self.colorSpace
     isOpaque = false
-  }
-
-  /// The grids to draw, back to front, with the first frames this pass shows,
-  /// and the cursor. Asks for another frame while anything is mid-animation.
-  private func takeDrawnFrame(scale: CGFloat, surfaceSize: CGSize) -> DrawnFrame {
-    state.withLock { state in
-      let now = state.frameClock.nextFrameTime(at: CACurrentMediaTime())
-      defer { state.redrawReceivedAt = nil }
-      let grids = state.order.compactMap { id -> DrawnGrid? in
-        guard
-          var entry = state.grids[id],
-          entry.isActive,
-          let metalFrame = entry.latest.input?.metalFrame,
-          !entry.frame.isEmpty
-        else {
-          return nil
-        }
-        let blurTravel = state.isMotionBlurred ? entry.latest.scrollSpring.blurTravel(at: now) : 0
-        let scrollOffset = entry.latest.scrollSpring.offset(at: now, scale: scale)
-        state.grids[id] = entry
-        if !entry.latest.scrollSpring.isAtRest {
-          state.hasPendingFrame = true
-        }
-        return .init(
-          id: id,
-          metalFrame: metalFrame,
-          frame: entry.frame,
-          firstFrameGeneration: entry.hasSignalledFirstFrame ? nil : entry.firstFrameGeneration,
-          scrollOffset: scrollOffset,
-          blurTravel: blurTravel * scale < 1 ? 0 : blurTravel,
-        )
-      }
-
-      var frame = Self.makeFrame(grids, state: &state, at: now, surfaceSize: surfaceSize)
-      frame.redrawReceivedAt = state.redrawReceivedAt
-      if
-        let grid = grids.last(where: { $0.metalFrame.scene.cursor != nil }),
-        let quad = grid.metalFrame.scene.cursor?.quad
-      {
-        let rowOffset = CGFloat(grid.metalFrame.scene.rowOffsets[GridMetalScene.cursorSlot].x)
-        let minX = grid.frame.minX + CGFloat(quad.origin.x)
-        let minY = grid.frame.minY + CGFloat(quad.origin.y) + rowOffset
-        // Edges on whole pixels, so at rest it covers the pixels the quad did.
-        let snapped = { (value: CGFloat) in (value * scale).rounded() / scale }
-        let rect = CGRect(
-          x: snapped(minX),
-          y: snapped(minY),
-          width: snapped(minX + CGFloat(quad.size.x)) - snapped(minX),
-          height: snapped(minY + CGFloat(quad.size.y)) - snapped(minY),
-        )
-        state.cursorAnimation.move(to: rect, at: now, isAnimated: state.isCursorAnimated)
-        state.cursorGridID = grid.id
-        var corners = state.cursorAnimation.corners(at: now)
-        if !state.cursorAnimation.isAtRest {
-          state.hasPendingFrame = true
-        }
-        // A blink or busy_start hides it only once it has landed.
-        guard grid.metalFrame.scene.cursor?.isHidden != true || !state.cursorAnimation.isAtRest else {
-          return frame
-        }
-        let isRiding = grid.scrollOffset != 0
-          && grid.metalFrame.scene.rowOffsets[GridMetalScene.cursorSlot].y == GridMetalRowKind.scrolling.rawValue
-        var scrollClip: CGRect? = nil
-        var tail = state.cursorAnimation.tail
-        if isRiding, let region = grid.metalFrame.scrollRegion {
-          corners = corners.map { $0 + .init(0, grid.scrollOffset) }
-          tail += .init(0, grid.scrollOffset)
-          scrollClip = .init(
-            x: grid.frame.minX,
-            y: grid.frame.minY + region.lowerBound,
-            width: grid.frame.width,
-            height: region.upperBound - region.lowerBound,
-          )
-        }
-        frame.cursorGrid = grid
-        frame.cursor = .init(
-          gridID: grid.id,
-          corners: corners,
-          color: quad.color,
-          tail: tail,
-          effectRadius: min(rect.width, rect.height) / 2,
-          scrollOffset: scrollClip == nil ? 0 : grid.scrollOffset,
-          scrollClip: scrollClip,
-          shader: state.cursorShader,
-          shaderTime: Float(now.truncatingRemainder(dividingBy: 4096)),
-        )
-      }
-      return frame
-    }
   }
 
   private func renderWithMetal(
@@ -876,7 +574,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
     let height = drawable.texture.height
     let surfaceSize = CGSize(width: CGFloat(width) / scale, height: CGFloat(height) / scale)
     let viewportSize = SIMD2<Float>(Float(surfaceSize.width), Float(surfaceSize.height))
-    var frame = takeDrawnFrame(scale: scale, surfaceSize: surfaceSize)
+    var frame = state.withLock { $0.surface.takeFrame(at: CACurrentMediaTime(), scale: scale, surfaceSize: surfaceSize) }
     let grids = frame.allGrids
     let redrawReceivedAt = frame.redrawReceivedAt
     for grid in grids {
@@ -895,12 +593,12 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
     }
 
     func encodeCursor(_ encoder: MTLRenderCommandEncoder) {
-      guard let cursor = frame.cursor, let grid = frame.cursorGrid else {
+      guard let cursor = frame.cursor else {
         return
       }
       encode(
         cursor,
-        in: grid,
+        in: cursor.grid,
         viewportSize: viewportSize,
         scale: scale,
         textureSize: (width, height),
@@ -965,7 +663,7 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
       encoder.endEncoding()
     }
 
-    let firstFrames = grids.compactMap { grid in grid.firstFrameGeneration.map { (grid.id, $0) } }
+    let firstFrames = grids.compactMap { grid in grid.firstFrameGeneration.map { (id: grid.id, generation: $0) } }
     if !firstFrames.isEmpty {
       nonisolated(unsafe) let layer = self
       commandBuffer.addCompletedHandler { buffer in
@@ -1003,20 +701,8 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
     return true
   }
 
-  private func signalFirstFrames(_ firstFrames: [(Grid.ID, Int)]) {
-    let signalled = state.withLock { state in
-      firstFrames.compactMap { id, generation -> Grid.ID? in
-        guard
-          let entry = state.grids[id],
-          entry.firstFrameGeneration == generation,
-          !entry.hasSignalledFirstFrame
-        else {
-          return nil
-        }
-        state.grids[id]?.hasSignalledFirstFrame = true
-        return id
-      }
-    }
+  private func signalFirstFrames(_ firstFrames: [(id: Grid.ID, generation: Int)]) {
+    let signalled = state.withLock { $0.surface.signalFirstFrames(firstFrames) }
     guard !signalled.isEmpty, let onFirstFrameReady else {
       return
     }

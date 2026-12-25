@@ -481,7 +481,7 @@ public class GridsView: NSView, Rendering {
       // walkingGridFrames yields back to front, so this is the stacking order.
       var orderedGridViews = [NSView]()
       var orderedGridIDs = [Grid.ID]()
-      var floats = [Grid.ID: GridsSurfaceLayer.FloatKind]()
+      var floats = [Grid.ID: GridSurfaceState.FloatKind]()
       messageSeparatorView.isHidden = true
 
       state.walkingGridFrames { id, frame, _ in

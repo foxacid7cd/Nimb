@@ -76,7 +76,7 @@ struct GridLatestFrameTests {
 
   @discardableResult
   private mutating func update(sequence: Int, _ metalFrame: GridPreparedMetalFrame?, at now: Double) -> Bool {
-    latest.update(with: input(sequence: sequence, metalFrame), at: now)
+    latest.update(with: .init(sequence: sequence, metalFrame: metalFrame), at: now)
   }
 
   private func frame(
@@ -96,9 +96,13 @@ struct GridLatestFrameTests {
       isJump: isJump,
     )
   }
+}
 
-  private func input(sequence: Int, _ metalFrame: GridPreparedMetalFrame?) -> GridRenderInput {
-    .init(
+@MainActor
+extension GridRenderInput {
+  /// Of an empty grid, for tests of what happens to its frames.
+  init(sequence: Int, metalFrame: GridPreparedMetalFrame?) {
+    self.init(
       snapshot: .init(
         size: .init(columnsCount: 1, rowsCount: 1),
         drawRuns: .init(rowDrawRuns: []),
