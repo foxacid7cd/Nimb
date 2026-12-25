@@ -676,7 +676,6 @@ public extension Actions {
             let gridID = params.grid
             let row = params.row
             let colStart = params.colStart
-            let data = params.data
 
             // Avoid binding the grid to a local, which would make the row
             // replacement below copy the entire buffer.
@@ -686,37 +685,7 @@ public extension Actions {
             }
 
             let cells = measuringRenderStage("grid line expand", .gridLineExpand) {
-              var cells = [Cell]()
-              cells.reserveCapacity(data.runs.reduce(into: 0) { count, run in
-                count += run.repeatCount ?? 1
-              })
-              var highlightID = 0
-
-              for run in data.runs {
-                if let runHighlightID = run.highlightID {
-                  highlightID = runHighlightID
-                }
-
-                var cell: Cell
-                switch run.text {
-                case let .scalar(value):
-                  cell = Cell(scalarValue: value, isDoubleWidth: false, highlightID: highlightID)
-
-                case let .cluster(text):
-                  cell = Cell(text: text, isDoubleWidth: false, highlightID: highlightID)
-                  if text.count > 1 {
-                    handleError(Failure("grid line cell text has more than one character", text))
-                    cell = Cell(character: text.first, isDoubleWidth: false, highlightID: highlightID)
-                  }
-                }
-                if !cell.hasCharacter, !cells.isEmpty {
-                  cells[cells.count - 1].isDoubleWidth = true
-                }
-                for _ in 0 ..< (run.repeatCount ?? 1) {
-                  cells.append(cell)
-                }
-              }
-              return cells
+              [Cell](params.data, handleError: handleError)
             }
             renderStats.count(.expandedCells, by: cells.count)
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 
+import NimbCore
 import Synchronization
 
 /// Plain data, so copying and comparing cells takes no reference counting. A
@@ -121,6 +122,43 @@ public struct Cell: Sendable, Hashable, BitwiseCopyable {
       bytes.append(0x80 | UInt8((content >> 12) & 0x3F))
       bytes.append(0x80 | UInt8((content >> 6) & 0x3F))
       bytes.append(0x80 | UInt8(content & 0x3F))
+    }
+  }
+}
+
+extension [Cell] {
+  /// The cells of one grid_line. A run without a highlight keeps the last one,
+  /// and an empty cell makes the one before it double-width.
+  init(_ data: RawCellRuns, handleError: (any Error) -> Void) {
+    self = []
+    reserveCapacity(data.runs.reduce(into: 0) { count, run in
+      count += run.repeatCount ?? 1
+    })
+    var highlightID = 0
+
+    for run in data.runs {
+      if let runHighlightID = run.highlightID {
+        highlightID = runHighlightID
+      }
+
+      var cell: Cell
+      switch run.text {
+      case let .scalar(value):
+        cell = Cell(scalarValue: value, isDoubleWidth: false, highlightID: highlightID)
+
+      case let .cluster(text):
+        cell = Cell(text: text, isDoubleWidth: false, highlightID: highlightID)
+        if text.count > 1 {
+          handleError(Failure("grid line cell text has more than one character", text))
+          cell = Cell(character: text.first, isDoubleWidth: false, highlightID: highlightID)
+        }
+      }
+      if !cell.hasCharacter, !isEmpty {
+        self[count - 1].isDoubleWidth = true
+      }
+      for _ in 0 ..< (run.repeatCount ?? 1) {
+        append(cell)
+      }
     }
   }
 }
