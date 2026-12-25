@@ -18,6 +18,8 @@ Notable changes to Nimb. The format follows
   right distance. Steps after the first could scroll twice.
 - A force click looks up whole words in Chinese and Japanese text, on either
   half of a character. It took one character at a time.
+- ⌘⇧Space, and ⌥⇧Space with Option as Meta, reach Neovim with Shift, as
+  `<D-S-Space>` and `<M-S-Space>`. Mappings for them never ran.
 
 ## [0.9.1] - 2026-12-24
 

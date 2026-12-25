@@ -69,6 +69,8 @@ struct KeyPressTests {
     Case(characters: "s", modifiers: [.control, .option, .command], expected: "<C-M-D-s>"),
     Case(characters: "|", modifiers: [.command, .shift], expected: "<D-Bar>"),
     Case(characters: key(NSLeftArrowFunctionKey), modifiers: [.command, .shift], expected: "<S-D-Left>"),
+    Case(characters: " ", modifiers: [.command, .shift], expected: "<S-D-Space>"),
+    Case(characters: " ", modifiers: [.option, .shift], expected: "<S-M-Space>"),
     Case(characters: "S", modifiers: [.control, .shift], expected: "<C-s>"),
     Case(characters: "S", modifiers: [.option, .shift], expected: "<M-S>"),
   ])

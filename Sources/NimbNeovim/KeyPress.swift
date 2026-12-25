@@ -53,8 +53,8 @@ public struct KeyPress: Sendable {
     guard let scalar = typed.unicodeScalars.first else {
       return nil
     }
-    // A character has Shift in it already, unlike an arrow or a function key.
-    if scalar.value >= 0x20, scalar.value != 0x7F, !(0xF700 ... 0xF8FF).contains(scalar.value) {
+    // A character has Shift in it already, unlike Space, an arrow or a function key.
+    if scalar.value > 0x20, scalar.value != 0x7F, !(0xF700 ... 0xF8FF).contains(scalar.value) {
       characters = typed
       modifierFlags.remove(.shift)
     }
