@@ -83,14 +83,14 @@ struct GridSurfaceStateTests {
   }
 
   @Test mutating func `a first frame is news once, and again after a reset`() {
-    let firstFrames = firstFrames(of: take(at: 1))
+    let firstFrames = take(at: 1).firstFrames
     #expect(surface.signalFirstFrames(firstFrames) == [1, 2])
     #expect(surface.signalFirstFrames(firstFrames).isEmpty)
-    #expect(self.firstFrames(of: take(at: 2)).isEmpty)
+    #expect(take(at: 2).firstFrames.isEmpty)
 
     surface.resetFirstFrame(gridID: 2)
     #expect(surface.signalFirstFrames(firstFrames).isEmpty)
-    #expect(surface.signalFirstFrames(self.firstFrames(of: take(at: 3))) == [2])
+    #expect(surface.signalFirstFrames(take(at: 3).firstFrames) == [2])
   }
 
   @Test mutating func `a floating window fades in, and out once it is gone`() throws {
@@ -191,10 +191,6 @@ struct GridSurfaceStateTests {
   private mutating func take(at now: Double) -> GridSurfaceFrame {
     surface.hasPendingFrame = false
     return surface.takeFrame(at: now, scale: 2, surfaceSize: Self.size)
-  }
-
-  private func firstFrames(of frame: GridSurfaceFrame) -> [(id: Grid.ID, generation: Int)] {
-    frame.allGrids.compactMap { grid in grid.firstFrameGeneration.map { (grid.id, $0) } }
   }
 
   private func frame(

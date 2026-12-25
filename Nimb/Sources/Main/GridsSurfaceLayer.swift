@@ -8,82 +8,6 @@ import NimbState
 import QuartzCore
 import Synchronization
 
-/// Hosts the one Metal layer every grid is drawn into, behind the grid views.
-final class GridsSurfaceView: NSView {
-  let surfaceLayer = GridsSurfaceLayer()
-
-  private var backingScale: CGFloat = 0
-  private var screenObserver: (any NSObjectProtocol)? = nil
-
-  override init(frame frameRect: NSRect) {
-    super.init(frame: frameRect)
-    wantsLayer = true
-  }
-
-  @available(*, unavailable)
-  required init?(coder: NSCoder) {
-    fatalError("init(coder:) has not been implemented")
-  }
-
-  override func makeBackingLayer() -> CALayer {
-    surfaceLayer
-  }
-
-  override func hitTest(_: NSPoint) -> NSView? {
-    nil
-  }
-
-  override func setFrameSize(_ newSize: NSSize) {
-    super.setFrameSize(newSize)
-    surfaceLayer.updateDrawableSize(pointSize: newSize, scale: backingScale, presenting: false)
-  }
-
-  override func viewDidMoveToWindow() {
-    super.viewDidMoveToWindow()
-    if let scale = window?.backingScaleFactor {
-      apply(backingScale: scale)
-    }
-    surfaceLayer.setActive(window != nil)
-    if let screenObserver {
-      NotificationCenter.default.removeObserver(screenObserver)
-    }
-    screenObserver = window.map { window in
-      NotificationCenter.default.addObserver(
-        forName: NSWindow.didChangeScreenNotification,
-        object: window,
-        queue: .main,
-      ) { [weak self] _ in
-        MainActor.assumeIsolated {
-          self?.updateRefreshPeriod()
-        }
-      }
-    }
-    updateRefreshPeriod()
-  }
-
-  override func viewDidChangeBackingProperties() {
-    super.viewDidChangeBackingProperties()
-    if let scale = window?.backingScaleFactor {
-      apply(backingScale: scale)
-    }
-  }
-
-  private func updateRefreshPeriod() {
-    if let framesPerSecond = window?.screen?.maximumFramesPerSecond, framesPerSecond > 0 {
-      surfaceLayer.setRefreshPeriod(1 / Double(framesPerSecond))
-    }
-  }
-
-  private func apply(backingScale scale: CGFloat) {
-    guard backingScale != scale else {
-      return
-    }
-    backingScale = scale
-    surfaceLayer.contentsScale = scale
-    surfaceLayer.updateDrawableSize(pointSize: bounds.size, scale: scale)
-  }
-}
-
 /// Draws every visible grid into one drawable per frame, back to front, each
 /// clipped to its frame, so the window composites one surface however many
 /// grids changed. Stays off the main actor: CALayer's initialisers are
@@ -288,14 +212,13 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
     }
 
     presentsWithTransaction = true
-    let didRender = measuringRenderStage("display", .display) {
-      renderWithMetal(renderer: renderer, drawable: drawable, waitsUntilScheduled: true)
+    let didPresent = measuringRenderStage("display", .display) {
+      present(drawable, renderer: renderer, waitsUntilScheduled: true)
     }
     presentsWithTransaction = false
-    guard didRender else {
+    guard didPresent else {
       return false
     }
-    renderStats.count(.presentedMetalFrames)
     CATransaction.flush()
     return true
   }
@@ -341,17 +264,16 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
       return
     }
 
-    let didRender = measuringRenderStage("display", .display) {
+    let didPresent = measuringRenderStage("display", .display) {
       guard let drawable = nextDrawable() else {
         return false
       }
-      return renderWithMetal(renderer: renderer, drawable: drawable)
+      return present(drawable, renderer: renderer)
     }
-    guard didRender else {
+    guard didPresent else {
       deferPresentation()
       return
     }
-    renderStats.count(.presentedMetalFrames)
     nonisolated(unsafe) let layer = self
     presentationQueue.async {
       layer.presentPendingFrames()
@@ -384,9 +306,11 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
     isOpaque = false
   }
 
-  private func renderWithMetal(
+  /// False, presenting nothing, when the drawable no longer has the layer's size
+  /// or Metal cannot draw.
+  private func present(
+    _ drawable: CAMetalDrawable,
     renderer: GridMetalRenderer,
-    drawable: CAMetalDrawable,
     waitsUntilScheduled: Bool = false,
   )
   -> Bool {
@@ -417,43 +341,30 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
       return false
     }
 
-    let redrawReceivedAt = frame.redrawReceivedAt
-    let firstFrames = frame.allGrids.compactMap { grid in grid.firstFrameGeneration.map { (id: grid.id, generation: $0) } }
-    if !firstFrames.isEmpty {
-      nonisolated(unsafe) let layer = self
-      commandBuffer.addCompletedHandler { buffer in
-        guard buffer.status == .completed else {
-          return
-        }
-        layer.signalFirstFrames(firstFrames)
-      }
-    }
-    if renderStats.isEnabled {
-      let presentClock = presentClock
-      let submittedAt = CACurrentMediaTime()
-      drawable.addPresentedHandler { drawable in
-        let presentedTime = drawable.presentedTime
-        guard presentedTime > 0 else {
-          renderStats.count(.droppedMetalFrames)
-          return
-        }
-        presentClock.record(presentedTime: presentedTime)
-        if let redrawReceivedAt, presentedTime > redrawReceivedAt {
-          renderStats.recordPresentationLatency(
-            seconds: presentedTime - redrawReceivedAt,
-            submittedAfter: submittedAt - redrawReceivedAt,
-          )
-        }
-      }
-    }
+    signalFirstFrames(of: frame, renderedBy: commandBuffer)
+    recordPresentation(of: frame, by: drawable)
     commandBuffer.commit()
     // presentsWithTransaction requires the work to be scheduled first.
     if waitsUntilScheduled {
       commandBuffer.waitUntilScheduled()
     }
     drawable.present()
-
+    renderStats.count(.presentedMetalFrames)
     return true
+  }
+
+  private func signalFirstFrames(of frame: GridSurfaceFrame, renderedBy commandBuffer: MTLCommandBuffer) {
+    let firstFrames = frame.firstFrames
+    guard !firstFrames.isEmpty else {
+      return
+    }
+    nonisolated(unsafe) let layer = self
+    commandBuffer.addCompletedHandler { buffer in
+      guard buffer.status == .completed else {
+        return
+      }
+      layer.signalFirstFrames(firstFrames)
+    }
   }
 
   private func signalFirstFrames(_ firstFrames: [(id: Grid.ID, generation: Int)]) {
@@ -464,6 +375,29 @@ public final nonisolated class GridsSurfaceLayer: CAMetalLayer, GridRenderTarget
     Task { @MainActor in
       for id in signalled {
         onFirstFrameReady(id)
+      }
+    }
+  }
+
+  private func recordPresentation(of frame: GridSurfaceFrame, by drawable: CAMetalDrawable) {
+    guard renderStats.isEnabled else {
+      return
+    }
+    let presentClock = presentClock
+    let redrawReceivedAt = frame.redrawReceivedAt
+    let submittedAt = CACurrentMediaTime()
+    drawable.addPresentedHandler { drawable in
+      let presentedTime = drawable.presentedTime
+      guard presentedTime > 0 else {
+        renderStats.count(.droppedMetalFrames)
+        return
+      }
+      presentClock.record(presentedTime: presentedTime)
+      if let redrawReceivedAt, presentedTime > redrawReceivedAt {
+        renderStats.recordPresentationLatency(
+          seconds: presentedTime - redrawReceivedAt,
+          submittedAfter: submittedAt - redrawReceivedAt,
+        )
       }
     }
   }

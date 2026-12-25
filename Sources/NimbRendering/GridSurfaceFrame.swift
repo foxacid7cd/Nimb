@@ -72,4 +72,9 @@ public struct GridSurfaceFrame: Sendable {
   public var allGrids: [DrawnGrid] {
     grids + layers.joined().map(\.grid)
   }
+
+  /// Of the grids whose first frame has not been signalled yet.
+  public var firstFrames: [(id: Grid.ID, generation: Int)] {
+    allGrids.compactMap { grid in grid.firstFrameGeneration.map { (grid.id, $0) } }
+  }
 }
