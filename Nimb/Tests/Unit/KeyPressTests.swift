@@ -32,7 +32,8 @@ struct KeyPressTests {
     Case(characters: "a", modifiers: [.control, .shift], expected: "<C-a>"),
     Case(characters: "<", expected: "<lt>"),
     Case(characters: "<", modifiers: .shift, expected: "<lt>"),
-    Case(characters: "<", modifiers: .control, expected: "<C-<>"),
+    Case(characters: "<", modifiers: .control, expected: "<C-lt>"),
+    Case(characters: "|", modifiers: .control, expected: "<C-Bar>"),
     Case(characters: " ", expected: "<Space>"),
     Case(characters: " ", modifiers: .control, expected: "<C-Space>"),
     Case(characters: "\\", expected: "<Bslash>"),
@@ -56,26 +57,72 @@ struct KeyPressTests {
   }
 
   @Test func `an event gives the key without its modifiers applied`() throws {
-    let event = try #require(NSEvent.keyEvent(
-      with: .keyDown,
-      location: .zero,
-      modifierFlags: [.control, .shift],
-      timestamp: 0,
-      windowNumber: 0,
-      context: nil,
-      characters: "\u{1}",
-      charactersIgnoringModifiers: "A",
-      isARepeat: false,
-      keyCode: UInt16(kVK_ANSI_A),
-    ))
-    let keyPress = KeyPress(event: event)
+    let keyPress = try KeyPress(event: event("A", modifiers: [.control, .shift], keyCode: kVK_ANSI_A))
     #expect(keyPress.keyCode == kVK_ANSI_A)
     #expect(keyPress.characters == "a")
     #expect(keyPress.makeNvimKeyCode() == "<C-a>")
   }
 
+  @Test(arguments: [
+    Case(characters: "s", modifiers: .command, expected: "<D-s>"),
+    Case(characters: "S", modifiers: [.command, .shift], expected: "<D-S>"),
+    Case(characters: "s", modifiers: [.control, .option, .command], expected: "<C-M-D-s>"),
+    Case(characters: "|", modifiers: [.command, .shift], expected: "<D-Bar>"),
+    Case(characters: key(NSLeftArrowFunctionKey), modifiers: [.command, .shift], expected: "<S-D-Left>"),
+    Case(characters: "S", modifiers: [.control, .shift], expected: "<C-s>"),
+    Case(characters: "S", modifiers: [.option, .shift], expected: "<M-S>"),
+  ])
+  func `a chord keeps the case Shift gives, except with Control`(testCase: Case) throws {
+    let chord = try KeyPress(
+      chord: event(testCase.characters, modifiers: testCase.modifiers),
+      isMeta: true,
+      asciiCharacter: { _, _ in nil },
+    )
+    #expect(chord?.makeNvimKeyCode() == testCase.expected)
+  }
+
+  @Test(arguments: [
+    Case(characters: "ц", modifiers: .control, expected: "<C-w>"),
+    Case(characters: "Ц", modifiers: [.control, .shift], expected: "<C-w>"),
+    Case(characters: "ц", modifiers: .command, expected: "<D-w>"),
+    Case(characters: "Ц", modifiers: [.option, .shift], expected: "<M-W>"),
+  ])
+  func `a chord is the same key on any layout`(testCase: Case) throws {
+    let chord = try KeyPress(
+      chord: event(testCase.characters, modifiers: testCase.modifiers, keyCode: kVK_ANSI_W),
+      isMeta: true,
+      asciiCharacter: { keyCode, isShifted in keyCode == kVK_ANSI_W ? (isShifted ? "W" : "w") : nil },
+    )
+    #expect(chord?.makeNvimKeyCode() == testCase.expected)
+  }
+
+  @Test func `a key that types text is no chord`() throws {
+    let typing: [(String, NSEvent.ModifierFlags, Bool)] = [
+      ("a", [], true), ("A", .shift, true), ("a", .option, false), ("", .option, true),
+    ]
+    for (characters, modifiers, isMeta) in typing {
+      let event = try event(characters, modifiers: modifiers)
+      #expect(KeyPress(chord: event, isMeta: isMeta, asciiCharacter: { _, _ in nil }) == nil)
+    }
+  }
+
   @Test func `escape is recognised by its key code`() {
     #expect(KeyPress(keyCode: kVK_Escape, characters: "\u{1B}", modifierFlags: []).isEscape)
     #expect(!KeyPress(keyCode: kVK_ANSI_A, characters: "a", modifierFlags: []).isEscape)
+  }
+
+  private func event(_ characters: String, modifiers: NSEvent.ModifierFlags, keyCode: Int = 0) throws -> NSEvent {
+    try #require(NSEvent.keyEvent(
+      with: .keyDown,
+      location: .zero,
+      modifierFlags: modifiers,
+      timestamp: 0,
+      windowNumber: 0,
+      context: nil,
+      characters: characters,
+      charactersIgnoringModifiers: characters,
+      isARepeat: false,
+      keyCode: UInt16(keyCode),
+    ))
   }
 }

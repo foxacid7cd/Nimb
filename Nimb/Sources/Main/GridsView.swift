@@ -358,24 +358,21 @@ public class GridsView: NSView, Rendering {
       return
     }
     dismissMessages()
+    let chord = KeyPress(
+      chord: event,
+      isMeta: UserDefaults.standard.optionAsMeta.isMeta(event.modifierFlags),
+      asciiCharacter: KeyboardLayout.asciiCharacter(keyCode:isShifted:),
+    )
     // No menu item took it, so it is Neovim's to map as <D-…>.
     if event.modifierFlags.contains(.command) {
-      if let keys = chordKeys(for: event, modifiers: commandModifiers(of: event.modifierFlags)) {
-        store.api.fastCall(APIFunctions.NvimInput(keys: keys))
+      if let chord {
+        store.api.keyPressed(chord)
       }
       return
     }
     NSCursor.setHiddenUntilMouseMoves(true)
-    if event.modifierFlags.contains(.control), !hasMarkedText() {
-      var keyPress = KeyPress(event: event)
-      if let character = KeyboardLayout.asciiCharacter(keyCode: event.keyCode, isShifted: false) {
-        keyPress.characters = character
-      }
-      store.api.keyPressed(keyPress)
-      return
-    }
-    if let keys = metaKeys(for: event) {
-      store.api.fastCall(APIFunctions.NvimInput(keys: keys))
+    if let chord, !hasMarkedText() {
+      store.api.keyPressed(chord)
       return
     }
 
@@ -621,62 +618,6 @@ public class GridsView: NSView, Rendering {
     }
     lastMouseMoveCell = (target.gridID, cell)
     target.report(mouseButton: "move", action: "", with: event)
-  }
-
-  /// An Option chord as Neovim's <M-…>, for the Option keys set to act as Meta.
-  private func metaKeys(for event: NSEvent) -> String? {
-    guard
-      event.modifierFlags.contains(.option),
-      UserDefaults.standard.optionAsMeta.isMeta(event.modifierFlags),
-      !hasMarkedText()
-    else {
-      return nil
-    }
-    return chordKeys(for: event, modifiers: ["M"])
-  }
-
-  private func commandModifiers(of flags: NSEvent.ModifierFlags) -> [String] {
-    var modifiers = [String]()
-    if flags.contains(.control) {
-      modifiers.append("C")
-    }
-    if flags.contains(.option) {
-      modifiers.append("M")
-    }
-    modifiers.append("D")
-    return modifiers
-  }
-
-  /// A chord in Neovim's notation, keeping the case Shift gives a character.
-  /// Taken from the ASCII layout, so <C-w> is the same key on any layout.
-  private func chordKeys(for event: NSEvent, modifiers: [String]) -> String? {
-    guard
-      let characters = KeyboardLayout.asciiCharacter(
-        keyCode: event.keyCode,
-        isShifted: event.modifierFlags.contains(.shift),
-      ) ?? event.charactersIgnoringModifiers,
-      let scalar = characters.unicodeScalars.first
-    else {
-      return nil
-    }
-    // Arrows, function keys and the like already go out with every modifier.
-    if scalar.value < 0x20 || scalar.value == 0x7F || (0xF700 ... 0xF8FF).contains(scalar.value) {
-      return KeyPress(event: event).makeNvimKeyCode()
-    }
-    let key =
-      switch characters {
-      case "<":
-        "lt"
-      case "\\":
-        "Bslash"
-      case "|":
-        "Bar"
-      case " ":
-        "Space"
-      default:
-        characters
-      }
-    return "<\((modifiers + [key]).joined(separator: "-"))>"
   }
 
   /// A grid view's frame is a multiple of the cell size, which is fractional,

@@ -33,8 +33,35 @@ public struct KeyPress: Sendable {
     )
   }
 
+  /// A chord for Neovim to map, nil for a key that types text. `asciiCharacter`
+  /// looks a key up on the ASCII layout, so <C-w> is the same key on any layout.
+  public init?(
+    chord event: NSEvent,
+    isMeta: Bool,
+    asciiCharacter: (_ keyCode: UInt16, _ isShifted: Bool) -> String?,
+  ) {
+    self.init(event: event)
+    let isCommand = modifierFlags.contains(.command)
+    if !isCommand, modifierFlags.contains(.control) {
+      characters = asciiCharacter(event.keyCode, false) ?? characters
+      return
+    }
+    guard isCommand || (isMeta && modifierFlags.contains(.option)) else {
+      return nil
+    }
+    let typed = asciiCharacter(event.keyCode, modifierFlags.contains(.shift)) ?? event.charactersIgnoringModifiers ?? ""
+    guard let scalar = typed.unicodeScalars.first else {
+      return nil
+    }
+    // A character has Shift in it already, unlike an arrow or a function key.
+    if scalar.value >= 0x20, scalar.value != 0x7F, !(0xF700 ... 0xF8FF).contains(scalar.value) {
+      characters = typed
+      modifierFlags.remove(.shift)
+    }
+  }
+
   public func makeNvimKeyCode() -> String {
-    guard let unicodeScalar = characters.unicodeScalars.first else {
+    guard let character = characters.first, let unicodeScalar = character.unicodeScalars.first else {
       return characters
     }
     let specialKey: String? =
@@ -44,19 +71,11 @@ public struct KeyPress: Sendable {
         specialKeys[Int(unicodeScalar.value)]
       }
     let modifiers = modifierFlags.makeModifiers(isSpecialKey: specialKey != nil)
-    if !modifiers.isEmpty, let specialKey {
-      return "<\((modifiers + [specialKey]).joined(separator: "-"))>"
-    } else if !modifiers.isEmpty {
-      return "<\((modifiers + [String(unicodeScalar)]).joined(separator: "-"))>"
-    } else if let specialKey {
-      return "<\(specialKey)>"
-    } else {
-      var string = String(unicodeScalar)
-      if modifierFlags.contains(.shift) {
-        string = string.uppercased()
-      }
-      return string.replacingOccurrences(of: "<", with: "<lt>")
+    let name = specialKey ?? escapedCharacters[character]
+    if name != nil || !modifiers.isEmpty {
+      return "<\((modifiers + [name ?? String(character)]).joined(separator: "-"))>"
     }
+    return modifierFlags.contains(.shift) ? character.uppercased() : String(character)
   }
 }
 
@@ -78,6 +97,8 @@ public extension NSEvent.ModifierFlags {
     return accumulator
   }
 }
+
+private let escapedCharacters: [Character: String] = ["<": "lt", "|": "Bar"]
 
 private let specialKeys = [
   NSEnterCharacter: "CR", NSDeleteCharacter: "BS", NSBackspaceCharacter: "BS",
