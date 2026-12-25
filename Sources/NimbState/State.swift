@@ -274,13 +274,17 @@ public struct State: Sendable {
     public var address: String
     /// Channel properties `:restart` hands over, restored before attaching.
     public var channelConfig: [Value: Value] = [:]
+    /// `:restart` stops the new server again when the old one does not quit.
+    public var isRestart = false
 
     public init(
       address: String,
       channelConfig: [Value: Value] = [:],
+      isRestart: Bool = false,
     ) {
       self.address = address
       self.channelConfig = channelConfig
+      self.isRestart = isRestart
     }
   }
 

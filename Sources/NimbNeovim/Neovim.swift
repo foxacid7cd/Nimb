@@ -197,6 +197,11 @@ public final class Neovim: Sendable {
   private let workingDirectory: URL?
   private let configuration: Configuration
 
+  /// The number `NeovimNotification.channelClosed` reports the server in use by.
+  public var channelNumber: Int {
+    api.rpc.channelNumber
+  }
+
   /// `workingDirectory` is where Neovim starts, now and after a restart; the
   /// home directory when nil.
   public init(workingDirectory: URL? = nil, configuration: Configuration = .bundled) {
@@ -307,15 +312,19 @@ public final class Neovim: Sendable {
   }
 
   /// Returns the RPC channel number `NeovimNotification.channelClosed` reports
-  /// once the server goes away.
+  /// once the server goes away. `onConnect` runs before the server is told anything.
   public func reattach(
     to address: String,
     channelConfig: [Value: Value] = [:],
     outerGridSize: IntegerSize? = nil,
+    onConnect: @Sendable () async -> Void = { },
   ) async throws
-  -> Int {
+    -> Int
+  {
     do {
-      let channelNumber = try api.rpc.reconnect(to: SocketChannel(path: address))
+      let channel = try SocketChannel(path: address)
+      await onConnect()
+      let channelNumber = api.rpc.reconnect(to: channel)
       try await sendClientInfo()
       try await installRuntime()
       if !channelConfig.isEmpty {

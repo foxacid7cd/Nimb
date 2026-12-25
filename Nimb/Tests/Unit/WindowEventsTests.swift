@@ -305,7 +305,7 @@ struct StateEventsTests {
     var harness = ReducerHarness()
 
     try harness.redraw(Redraw.call("restart", ["/tmp/nvim.sock", ["rpc": true]]), Redraw.flush)
-    #expect(harness.state.pendingReattach == .init(address: "/tmp/nvim.sock", channelConfig: ["rpc": true]))
+    #expect(harness.state.pendingReattach == .init(address: "/tmp/nvim.sock", channelConfig: ["rpc": true], isRestart: true))
 
     try harness.redraw(Redraw.call("connect", ["127.0.0.1:6666"]), Redraw.flush)
     #expect(harness.state.pendingReattach == .init(address: "127.0.0.1:6666"))

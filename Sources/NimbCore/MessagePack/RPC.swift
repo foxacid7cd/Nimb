@@ -28,6 +28,11 @@ public final class RPC: Sendable {
   private let packer = Mutex<Packer>(.init())
   private let requestHandler = Mutex<RequestHandler?>(nil)
 
+  /// The number `Event.channelClosed` reports the channel in use by.
+  public var channelNumber: Int {
+    target.withLock { $0.number }
+  }
+
   public init(_ target: any Channel) {
     self.target = .init((target, 0))
 

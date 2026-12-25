@@ -811,6 +811,46 @@ struct NeovimIntegrationTests {
     #expect(server.isRunning)
   }
 
+  @Test func `restart moves the window to a new server once the old one has quit`() async throws {
+    let session = NeovimSession()
+    try await session.waitUntil { $0.windowGrid != nil }
+    let first = try await session.lua("return vim.fn.getpid()")
+    let oldChannelNumber = session.neovim.channelNumber
+
+    _ = try? await session.neovim.api.nvimCommand(cmd: "restart!")
+    #expect(try await session.termination().status == 0)
+    await #expect(throws: NeovimSession.Ended.self) {
+      try await session.waitUntil { _ in false }
+    }
+    let address = try #require(session.state.pendingReattach?.address)
+
+    try await session.reattach(to: address, size: .init(columnsCount: 50, rowsCount: 10))
+    try await session.waitUntil { $0.state.outerGrid?.size == .init(columnsCount: 50, rowsCount: 10) }
+    #expect(session.neovim.channelNumber == oldChannelNumber + 1)
+    #expect(try await session.lua("return vim.fn.getpid()") != first)
+    _ = try? await session.neovim.api.nvimCommand(cmd: "qa!")
+  }
+
+  @Test func `a server that will not quit for a restart stays, and there is no other`() async throws {
+    let session = NeovimSession()
+    try await session.waitUntil { $0.windowGrid != nil }
+    _ = try await session.neovim.api.nvimInput(keys: "iunsaved<Esc>")
+    try await session.waitUntil { $0.windowGrid?.trimmedText.first == "unsaved" }
+
+    _ = try? await session.neovim.api.nvimCommand(cmd: "restart!")
+    try await session.waitUntil { $0.state.pendingReattach != nil }
+    let address = try #require(session.state.pendingReattach?.address)
+    #expect(try await session.lua("return vim.api.nvim_get_current_line()") == "unsaved")
+    #expect(session.windowGrid?.trimmedText.first == "unsaved")
+
+    await #expect(throws: SocketChannel.ConnectionFailure.self) {
+      try await session.neovim.reattach(to: address) {
+        Issue.record("Connected to a server that should be gone")
+      }
+    }
+    #expect(try await session.quit().status == 0)
+  }
+
   @Test func `moving to a server that is not there fails, and expects no exit any more`() async throws {
     let session = NeovimSession()
     try await session.waitUntil { $0.windowGrid != nil }

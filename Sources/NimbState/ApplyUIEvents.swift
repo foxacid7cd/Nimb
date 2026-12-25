@@ -313,7 +313,7 @@ public extension Actions {
 
         case let .restart(batch):
           for params in batch {
-            state.pendingReattach = .init(address: params.listenAddr, channelConfig: params.chanConfig)
+            state.pendingReattach = .init(address: params.listenAddr, channelConfig: params.chanConfig, isRestart: true)
           }
           updates.isPendingReattachUpdated = true
 

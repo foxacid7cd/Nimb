@@ -57,7 +57,7 @@ final class EditorSession: Rendering {
 
   /// Runs while the server `:restart` or `:connect` handed over to stays
   /// reachable, since there is no process of its own to wait on.
-  private var reattachTask: Task<Void, any Error>? = nil
+  private var reattachTask: Task<Bool, any Error>? = nil
   private var isAwaitingReattachTask = false
   private var lastClosedChannelNumber: Int? = nil
   private var channelClosures = [(number: Int, continuation: CheckedContinuation<Void, Never>)]()
@@ -374,24 +374,36 @@ final class EditorSession: Rendering {
     renderStats.frameCompleted()
   }
 
+  /// The task's value is false when there was no server to move to.
   private func reattach(_ pendingReattach: State.PendingReattach) {
     let store = store
-    let outerGridSize = renderContext?.state.outerGrid?.size
+    let oldChannelNumber = neovim.channelNumber
     neovim.prepareForReattach()
+    reattachTask?.cancel()
     reattachTask = Task {
+      // The old server may still refuse to quit, and stays in use then.
+      await closure(ofChannel: oldChannelNumber)
+      guard !Task.isCancelled else {
+        return false
+      }
       do {
-        await store.dispatchAndWait(Actions.ResetState(initialState: restartState()))
+        let restartState = restartState()
         let channelNumber = try await neovim.reattach(
           to: pendingReattach.address,
           channelConfig: pendingReattach.channelConfig,
-          outerGridSize: outerGridSize,
+          outerGridSize: renderContext?.state.outerGrid?.size,
+          onConnect: { await store.dispatchAndWait(Actions.ResetState(initialState: restartState)) },
         )
         await closure(ofChannel: channelNumber)
+        return true
+      } catch let error as SocketChannel.ConnectionFailure where pendingReattach.isRestart {
+        logger.info("No server to restart into: \(dumped(error))")
+        return false
       } catch {
         // Awaited, the failure goes to runNeovim's recovery prompt instead.
         guard isAwaitingReattachTask else {
           await show(alert: .init(error))
-          return
+          return false
         }
         throw error
       }
@@ -435,7 +447,9 @@ final class EditorSession: Rendering {
         while neovim.consumeExpectedServerExit(), let reattachTask {
           isAwaitingReattachTask = true
           defer { isAwaitingReattachTask = false }
-          try await reattachTask.value
+          guard try await reattachTask.value else {
+            break
+          }
           termination = .init(status: 0, reason: .exit, standardError: "")
         }
         if
