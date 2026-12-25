@@ -107,10 +107,22 @@ public class GridsView: NSView, Rendering {
   private var markedText = NSAttributedString()
   private var markedSelectionRange = NSRange(location: NSNotFound, length: 0)
   private var interpretingKeyEvent: NSEvent? = nil
-  private var textOffsets: [References.Window: (columns: Int, fetchedAt: TimeInterval)] = [:]
-  private var textOffsetRequests: Set<References.Window> = []
-  private var resolvedPaths: [PathKey: (path: String?, fetchedAt: TimeInterval)] = [:]
-  private var pathRequests: Set<PathKey> = []
+  /// Fetched rather than pushed, and refreshed at most once a second, since the
+  /// number column widens with the buffer and only matters under the pointer.
+  private lazy var textOffsets = AnswerCache<References.Window, Int>(lifetime: 1) { [api = store.api] windowID in
+    await (try? api.textOffset(of: windowID)) ?? 0
+  } onAnswer: { [weak self] in
+    self?.updateMouseCursorUnderPointer()
+  }
+
+  /// Asked of Neovim, which knows the window's directories, and kept briefly
+  /// so hovering does not ask again on every move.
+  private lazy var resolvedPaths = AnswerCache<PathKey, String?>(lifetime: 2) { [api = store.api] key in
+    try? await api.resolvePath(key.path, in: key.windowID)
+  } onAnswer: { [weak self] in
+    self?.updateMouseCursorUnderPointer()
+  }
+
   private var hoveredLink: HoveredLink? = nil
   private var lookupRow: LookupRow? = nil
   private var pressureMonitor: Any? = nil
@@ -671,7 +683,7 @@ public class GridsView: NSView, Rendering {
     }
 
     let cell = gridView.point(at: locationInWindow)
-    guard let windowID = state.windowOfText(at: cell, inGridWithID: grid.id, textOffset: textOffset(of:)) else {
+    guard let windowID = state.windowOfText(at: cell, inGridWithID: grid.id, textOffset: textOffsets.answer(for:)) else {
       return nil
     }
     return .init(gridView: gridView, grid: grid, windowID: windowID, cell: cell)
@@ -687,7 +699,7 @@ public class GridsView: NSView, Rendering {
 
     var hoveredLink = HoveredLink(gridView: hit.gridView, windowID: hit.windowID, row: hit.cell.row, link: link)
     if case let .path(path, _, _) = link.target {
-      guard let resolvedPath = resolvedPath(path, in: hit.windowID) else {
+      guard let resolvedPath = resolvedPaths.answer(for: .init(windowID: hit.windowID, path: path)) ?? nil else {
         return nil
       }
       hoveredLink.resolvedPath = resolvedPath
@@ -745,44 +757,6 @@ public class GridsView: NSView, Rendering {
       .snappedToDevicePixels(scale: backingScale)
     linkUnderlineView.layer?.backgroundColor = NSColor.linkColor.cgColor
     linkUnderlineView.isHidden = false
-  }
-
-  /// Asked of Neovim, which knows the window's directories, and kept briefly
-  /// so hovering does not ask again on every move.
-  private func resolvedPath(_ path: String, in windowID: References.Window) -> String? {
-    let key = PathKey(windowID: windowID, path: path)
-    let cached = resolvedPaths[key]
-    let isStale = cached.map { CACurrentMediaTime() - $0.fetchedAt > 2 } ?? true
-    if isStale, !pathRequests.contains(key) {
-      pathRequests.insert(key)
-      Task {
-        let resolvedPath = await (try? store.api.resolvePath(path, in: windowID)) ?? nil
-        pathRequests.remove(key)
-        if resolvedPaths.count > 512 {
-          resolvedPaths.removeAll()
-        }
-        resolvedPaths[key] = (resolvedPath, CACurrentMediaTime())
-        updateMouseCursorUnderPointer()
-      }
-    }
-    return cached?.path
-  }
-
-  /// Fetched rather than pushed, and refreshed at most once a second, since the
-  /// number column widens with the buffer and only matters under the pointer.
-  private func textOffset(of windowID: References.Window) -> Int? {
-    let cached = textOffsets[windowID]
-    let isStale = cached.map { CACurrentMediaTime() - $0.fetchedAt > 1 } ?? true
-    if isStale, !textOffsetRequests.contains(windowID) {
-      textOffsetRequests.insert(windowID)
-      Task {
-        let columns = try? await store.api.textOffset(of: windowID)
-        textOffsetRequests.remove(windowID)
-        textOffsets[windowID] = (columns ?? 0, CACurrentMediaTime())
-        updateMouseCursorUnderPointer()
-      }
-    }
-    return cached?.columns
   }
 
   private func updateMarkedTextView() {
@@ -1011,7 +985,7 @@ private struct HoveredLink {
   var resolvedPath: String? = nil
 }
 
-private struct PathKey: Hashable {
+private nonisolated struct PathKey: Hashable {
   var windowID: References.Window
   var path: String
 }
