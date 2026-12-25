@@ -21,12 +21,14 @@ public struct SocketChannel: Channel {
     guard descriptor >= 0 else {
       throw ConnectionFailure(path: path, errnoValue: errno)
     }
+    let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+    // Before connecting: a socket whose server has already gone takes no options.
+    handle.throwOnBrokenPipe()
 
     var address = sockaddr_un()
     address.sun_family = sa_family_t(AF_UNIX)
     let capacity = MemoryLayout.size(ofValue: address.sun_path)
     guard path.utf8.count < capacity else {
-      close(descriptor)
       throw ConnectionFailure(path: path, errnoValue: ENAMETOOLONG)
     }
     _ = withUnsafeMutablePointer(to: &address.sun_path) { destination in
@@ -45,12 +47,10 @@ public struct SocketChannel: Channel {
       }
     }
     guard result == 0 else {
-      let failure = ConnectionFailure(path: path, errnoValue: errno)
-      close(descriptor)
-      throw failure
+      throw ConnectionFailure(path: path, errnoValue: errno)
     }
 
-    handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+    self.handle = handle
     dataBatches = handle.dataBatches
   }
 

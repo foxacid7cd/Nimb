@@ -14,6 +14,7 @@ public struct ProcessChannel: Channel {
   public init(_ process: Foundation.Process) {
     process.standardOutput = standardOutput
     process.standardInput = standardInput
+    standardInput.fileHandleForWriting.throwOnBrokenPipe()
     dataBatches = standardOutput.fileHandleForReading.dataBatches
   }
 

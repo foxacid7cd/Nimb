@@ -3,6 +3,11 @@
 import Foundation
 
 public extension FileHandle {
+  /// Makes a write nobody is left to read throw, where SIGPIPE would end the app.
+  func throwOnBrokenPipe() {
+    _ = fcntl(fileDescriptor, F_SETNOSIGPIPE, 1)
+  }
+
   /// Reads through a dispatch source into one reused buffer, rather than
   /// readabilityHandler and availableData, which stat the descriptor and go
   /// through NSFileHandle's machinery on every read.
