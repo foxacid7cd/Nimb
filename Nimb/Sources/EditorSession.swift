@@ -30,7 +30,6 @@ final class EditorSession: Rendering {
 
   let store: Store
   let windowController: MainWindowController
-  private(set) var isNeovimAttached = false
 
   private let neovim: Neovim
   private let initialFont: Font
@@ -43,20 +42,13 @@ final class EditorSession: Rendering {
 
   private nonisolated let pendingStateAndUpdates = Mutex<Store.Update?>(nil)
 
-  private var appliedGuifont: String? = nil
+  private var reports = ServerReports()
   private var isEnded = false
 
   /// Handed over by Launch Services, held until startup has run the user's
   /// config: the first ones arrive before the process has even been spawned.
   private var pendingOpenRequests = [OpenRequest]()
-  private var isVimEntered = false
-  /// What Neovim was last told, so a background window does not get FocusLost
-  /// again on every app switch. nil for a server not told anything yet.
-  private var reportedFocus: Bool? = nil
-  private var appliedLangmap: String? = nil
-  private var isCommandLineFloating = false
   private var lastMessageNumber = 0
-  private var reportedCommandLinePosition: IntegerPoint? = nil
   private var keyboardLayoutObserver: NSObjectProtocol? = nil
   private var appearanceObservation: NSKeyValueObservation? = nil
 
@@ -69,6 +61,10 @@ final class EditorSession: Rendering {
   private var isAwaitingReattachTask = false
   private var lastClosedChannelNumber: Int? = nil
   private var channelClosures = [(number: Int, continuation: CheckedContinuation<Void, Never>)]()
+
+  var isNeovimAttached: Bool {
+    reports.isAttached
+  }
 
   init(
     initialState: State,
@@ -109,7 +105,7 @@ final class EditorSession: Rendering {
       queue: .main,
     ) { [weak self] _ in
       MainActor.assumeIsolated {
-        self?.applyLangmapIfNeeded()
+        self?.reportChanges()
       }
     }
     appearanceObservation = NSApplication.shared.observe(\.effectiveAppearance) { [weak self] _, _ in
@@ -150,40 +146,33 @@ final class EditorSession: Rendering {
     store.dispatch(Actions.SetApplicationActive(value: isActive))
   }
 
-  /// After VimEnter, once the plugins that may draw the command line are known.
-  func applyCommandLineSetting() {
-    let isFloating = UserDefaults.standard.isCommandLineFloating
-    guard isNeovimAttached, isVimEntered, isFloating != isCommandLineFloating else {
-      return
-    }
-    isCommandLineFloating = isFloating
-    guard isFloating else {
-      store.api.setCommandLineExternal(false)
-      return
-    }
-    Task {
-      do {
-        if try await store.api.allowsExternalCommandLine(), isCommandLineFloating {
-          store.api.setCommandLineExternal(true)
-        }
-      } catch {
-        logger.error("Could not float the command line: \(error)")
-      }
+  /// For what changes without a frame: the settings and the keyboard layout.
+  func reportChanges() {
+    if let state = renderContext?.state {
+      reportChanges(in: state)
     }
   }
 
-  /// Drives FocusGained and FocusLost, which Neovim fires only when told. Only
-  /// the key window's Neovim has focus.
-  private func reportFocus() {
-    guard isNeovimAttached, let state = renderContext?.state else {
-      return
+  private func reportChanges(in state: State) {
+    let due = reports.due(
+      in: state,
+      langmap: KeyboardLayout.langmap,
+      isCommandLineFloating: UserDefaults.standard.isCommandLineFloating,
+    )
+    for report in due {
+      switch report {
+      case .background:
+        reportBackground()
+      case let .langmap(langmap):
+        store.api.nimbFast(method: "set_langmap", parameters: [.string(langmap)])
+      case let .commandLineFloating(isFloating):
+        setCommandLineFloating(isFloating)
+      case let .commandLinePosition(position):
+        store.api.setCommandLinePosition(position)
+      case let .focus(isFocused):
+        store.api.fastCall(APIFunctions.NvimUISetFocus(gained: isFocused))
+      }
     }
-    let isFocused = state.isApplicationActive && state.isWindowKey
-    guard isFocused != reportedFocus else {
-      return
-    }
-    reportedFocus = isFocused
-    store.api.fastCall(APIFunctions.NvimUISetFocus(gained: isFocused))
   }
 
   private func reportBackground() {
@@ -193,23 +182,20 @@ final class EditorSession: Rendering {
     store.api.setBackground(Self.background)
   }
 
-  /// After VimEnter, so a 'langmap' the user's config set is there to keep.
-  private func applyLangmapIfNeeded() {
-    let langmap = KeyboardLayout.langmap
-    guard isNeovimAttached, isVimEntered, langmap != appliedLangmap else {
+  private func setCommandLineFloating(_ isFloating: Bool) {
+    guard isFloating else {
+      store.api.setCommandLineExternal(false)
       return
     }
-    appliedLangmap = langmap
-    store.api.nimbFast(method: "set_langmap", parameters: [.string(langmap)])
-  }
-
-  private func reportCommandLinePosition(state: State) {
-    let position = state.rawOptions[UIOption.extCmdline.rawValue] == .boolean(true) ? state.commandLinePosition : nil
-    guard isNeovimAttached, position != reportedCommandLinePosition else {
-      return
+    Task {
+      do {
+        if try await store.api.allowsExternalCommandLine(), reports.isCommandLineFloating {
+          store.api.setCommandLineExternal(true)
+        }
+      } catch {
+        logger.error("Could not float the command line: \(error)")
+      }
     }
-    reportedCommandLinePosition = position
-    store.api.setCommandLinePosition(position)
   }
 
   /// Gives new messages the time Neovim's own message window does.
@@ -242,7 +228,7 @@ final class EditorSession: Rendering {
   }
 
   private func openPendingRequests() {
-    guard isNeovimAttached, isVimEntered else {
+    guard reports.isVimEntered else {
       return
     }
     for request in pendingOpenRequests {
@@ -296,8 +282,7 @@ final class EditorSession: Rendering {
       return
     }
     var font = state.latestFont
-    if case let .string(guifont)? = state.rawOptions["guifont"], guifont != appliedGuifont {
-      appliedGuifont = guifont
+    if let guifont = reports.newGuifont(in: state) {
       if guifont == "*" {
         delegate?.sessionDidRequestFontPanel(self)
         return
@@ -353,23 +338,9 @@ final class EditorSession: Rendering {
     guard !isEnded else {
       return
     }
-    var needsFocusReport = updates.isWindowKeyUpdated || updates.isApplicationActiveUpdated
-    if !isNeovimAttached {
-      // Updates only start once the UI is attached, so the first one is the
-      // signal that API calls will be answered.
-      isNeovimAttached = true
-      needsFocusReport = true
-      // It may have changed since Neovim was started with it.
-      reportBackground()
-    }
-    if isVimEntered != state.isVimEntered {
-      isVimEntered = state.isVimEntered
-      isCommandLineFloating = false
-      openPendingRequests()
-    }
-    applyLangmapIfNeeded()
-    applyCommandLineSetting()
-    reportCommandLinePosition(state: state)
+    reports.follow(state, updates: updates)
+    openPendingRequests()
+    reportChanges(in: state)
     expireMessages(state: state)
     if updates.isProgressUpdated {
       expireProgress(state: state)
@@ -399,9 +370,6 @@ final class EditorSession: Rendering {
       update(renderContext: .init(state: state, updates: updates, redrawReceivedAt: redrawReceivedAt))
       render()
     }
-    if needsFocusReport {
-      reportFocus()
-    }
     delegate?.sessionDidRender(self)
     renderStats.frameCompleted()
   }
@@ -409,9 +377,6 @@ final class EditorSession: Rendering {
   private func reattach(_ pendingReattach: State.PendingReattach) {
     let store = store
     let outerGridSize = renderContext?.state.outerGrid?.size
-    appliedGuifont = nil
-    reportedFocus = nil
-    appliedLangmap = nil
     neovim.prepareForReattach()
     reattachTask = Task {
       do {
@@ -482,8 +447,7 @@ final class EditorSession: Rendering {
         }
         logger.debug("Neovim process terminated with status \(termination.status)")
 
-        isNeovimAttached = false
-        isVimEntered = false
+        reports = .init()
         if termination.reason == .exit, termination.status == 0 {
           end()
           return
@@ -494,8 +458,7 @@ final class EditorSession: Rendering {
           return
         }
       } catch {
-        isNeovimAttached = false
-        isVimEntered = false
+        reports = .init()
         logger.error("Could not start Neovim: \(dumped(error))")
         guard await recoveryChoice(startupError: error) == .restart else {
           end()
@@ -505,9 +468,6 @@ final class EditorSession: Rendering {
 
       cursorBlinkTask?.cancel()
       cursorBlinkTask = nil
-      appliedGuifont = nil
-      reportedFocus = nil
-      appliedLangmap = nil
       restartOuterGridSize = renderContext?.state.outerGrid?.size
       await store.dispatchAndWait(Actions.ResetState(initialState: restartState()))
       isRestart = true

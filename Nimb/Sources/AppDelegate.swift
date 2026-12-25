@@ -261,7 +261,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
           self?.sessions.forEach { $0.store.dispatch(Actions.SetLigaturesEnabled(value: isEnabled)) }
         },
         applyCommandLineSetting: { [weak self] in
-          self?.sessions.forEach { $0.applyCommandLineSetting() }
+          self?.sessions.forEach { $0.reportChanges() }
         },
         setMessagesCorner: { [weak self] corner in
           self?.sessions.forEach { $0.store.dispatch(Actions.SetMessagesCorner(value: corner)) }
