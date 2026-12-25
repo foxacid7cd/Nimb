@@ -6,6 +6,8 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-25
+
 ### Changed
 
 - A trackpad swipe scrolls one way at a time, up and down or sideways, and
@@ -250,7 +252,8 @@ Neovim 0.13.0.
   waits for closed files as `$EDITOR`.
 - `:NimbSettings`, `:NimbNewWindow` and `:checkhealth nimb-gui`.
 
-[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.9.2...HEAD
+[0.9.2]: https://github.com/foxacid7cd/Nimb/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/foxacid7cd/Nimb/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/foxacid7cd/Nimb/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/foxacid7cd/Nimb/compare/v0.8.0...v0.8.1
