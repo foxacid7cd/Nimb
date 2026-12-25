@@ -2,7 +2,6 @@
 
 import NimbCore
 import NimbNeovim
-import OSLog
 
 public extension Actions {
   struct ApplyUIEvents<S: Sequence & Sendable>: Action where S.Element == UIEvent {
@@ -31,24 +30,12 @@ public extension Actions {
         }
       }
 
-      func cursorUpdated(oldCursor: Cursor? = nil) {
-        state.cursorUpdated(from: oldCursor, updates: &updates)
-      }
-
-      func updatedLayout(forGridWithID gridID: Grid.ID) {
-        updates.updatedLayoutGridIDs.insert(gridID)
-      }
-
-      func viewportUpdated(forGridWithID gridID: Grid.ID) {
-        updates.updatedViewportGridIDs.insert(gridID)
+      func cursorUpdated() {
+        state.cursorUpdated(updates: &updates)
       }
 
       func mergeGridUpdate(_ gridUpdate: Grid.UpdateResult, forGridWithID gridID: Grid.ID) {
         updates.merge(gridUpdate, forGridWithID: gridID)
-      }
-
-      func apply(update: Grid.Update, toGridWithID gridID: Grid.ID) {
-        state.apply(update, toGridWithID: gridID, updates: &updates)
       }
 
       func isBusyUpdated() {
@@ -158,292 +145,44 @@ public extension Actions {
           }
 
         case let .gridResize(batch):
-          for params in batch {
-            let size = IntegerSize(
-              columnsCount: params.width,
-              rowsCount: params.height,
-            )
-            if params.grid == Grid.OuterID, state.applyPendingFont(where: { $0.outerGridSize == size }) {
-              updates.isFontUpdated = true
-            }
-            if
-              state.grids[params.grid]?.size != size
-            {
-              let font = state.font
-              let appearance = state.appearance
-              if state.grids[params.grid] == nil {
-                let cells = TwoDimensionalArray(
-                  size: size,
-                  repeatingElement: Cell.whitespace,
-                )
-                let layout = GridLayout(cells: cells)
-                state.grids[params.grid] = .init(
-                  id: params.grid,
-                  layout: layout,
-                  drawRuns: .init(
-                    layout: layout,
-                    font: font,
-                    appearance: appearance,
-                  ),
-                  associatedWindow: nil,
-                  isHidden: false,
-                )
-              }
-
-              func isCutOff(_ cursor: Cursor) -> Bool {
-                cursor.gridID == params.grid
-                  && (cursor.position.column >= size.columnsCount || cursor.position.row >= size.rowsCount)
-              }
-              if let cursor = state.neovimCursor, isCutOff(cursor) {
-                state.neovimCursor = nil
-              }
-              if let cursor = state.cursor, isCutOff(cursor) {
-                state.cursor = nil
-
-                cursorUpdated(oldCursor: cursor)
-              }
-              if params.grid == Grid.OuterID {
-                needsCommandLineLayout = needsCommandLineLayout || state.commandLine.isVisible
-                needsMessagesLayout = true
-              }
-
-              updatedLayout(forGridWithID: params.grid)
-              apply(update: .resize(size), toGridWithID: params.grid)
-              updates.gridScrolls.formUnion([params.grid: .discontinuous])
-            }
-
-            let parent = state.gridsHierarchy.allNodes[params.grid]?.parent ?? Grid.OuterID
-            state.gridsHierarchy.addNode(id: params.grid, parent: parent)
+          if state.resizeGrids(batch, updates: &updates) {
+            needsCommandLineLayout = needsCommandLineLayout || state.commandLine.isVisible
+            needsMessagesLayout = true
           }
-          updates.isGridsHierarchyUpdated = true
 
         case let .gridScroll(batch):
-          for params in batch {
-            let rectangle = IntegerRectangle(
-              origin: .init(column: params.left, row: params.top),
-              size: .init(columnsCount: params.right - params.left, rowsCount: params.bot - params.top),
-            )
-            let offset = IntegerSize(
-              columnsCount: params.cols,
-              rowsCount: params.rows,
-            )
-
-            apply(
-              update: .scroll(rectangle: rectangle, offset: offset),
-              toGridWithID: params.grid,
-            )
-            updates.gridScrolls.formUnion([
-              params.grid: params.cols == 0 ? .init(rectangle: rectangle, rowsCount: params.rows) : .discontinuous,
-            ])
-          }
+          state.scrollGrids(batch, updates: &updates)
 
         case let .gridClear(batch):
-          for params in batch {
-            apply(update: .clear, toGridWithID: params.grid)
-            updates.gridScrolls.formUnion([params.grid: .discontinuous])
-          }
+          state.clearGrids(batch, updates: &updates)
 
         case let .gridDestroy(batch):
-          for params in batch {
-            if state.grids.removeValue(forKey: params.grid) != nil {
-              updates.destroyedGridIDs.insert(params.grid)
-            }
-            state.viewports.removeValue(forKey: params.grid)
-            state.viewportMargins.removeValue(forKey: params.grid)
-            viewportUpdated(forGridWithID: params.grid)
-
-            state.gridsHierarchy.removeNode(id: params.grid)
-          }
-          updates.isGridsHierarchyUpdated = true
+          state.destroyGrids(batch, updates: &updates)
 
         case let .gridCursorGoto(batch):
-          for params in batch {
-            let oldCursor = state.cursor
-
-            let cursorPosition = IntegerPoint(
-              column: params.col,
-              row: params.row,
-            )
-            let cursor = Cursor(
-              gridID: params.grid,
-              position: cursorPosition,
-            )
-            state.neovimCursor = cursor
-            guard !state.commandLine.isVisible else {
-              continue
-            }
-            state.cursor = cursor
-
-            cursorUpdated(oldCursor: oldCursor)
-          }
+          state.moveCursor(batch, updates: &updates)
 
         case let .winPos(batch):
-          for params in batch {
-            let origin = IntegerPoint(column: params.startcol, row: params.startrow)
-            let size = IntegerSize(
-              columnsCount: params.width,
-              rowsCount: params.height,
-            )
-
-            guard
-              state
-                .grids[params.grid] != nil
-            else {
-              logger.error("winPos UI event: Grid \(params.grid) doesn't exist or destroyed")
-              continue
-            }
-
-            state.grids[params.grid]?.associatedWindow = .plain(
-              .init(
-                id: params.windowID,
-                origin: origin,
-                size: size,
-              ),
-            )
-            state.grids[params.grid]?.isHidden = false
-
-            state.gridsHierarchy.addNode(id: params.grid, parent: Grid.OuterID)
-
-            updatedLayout(forGridWithID: params.grid)
-          }
-          updates.isGridsHierarchyUpdated = true
+          state.placeWindows(batch, updates: &updates)
           needsMessagesLayout = true
 
         case let .winFloatPos(batch):
-          for params in batch {
-            guard
-              state
-                .grids[params.grid] != nil
-            else {
-              logger.error("winFloatPos UI event: Grid \(params.grid) doesn't exist or destroyed")
-              continue
-            }
-
-            state.grids[params.grid]?.associatedWindow = .floating(
-              .init(
-                id: params.windowID,
-                anchorGridID: params.anchorGrid,
-                screenRow: params.screenRow,
-                screenColumn: params.screenCol,
-                isFocusable: params.mouseEnabled,
-                zIndex: params.zindex,
-                compositingIndex: params.compindex,
-              ),
-            )
-            state.grids[params.grid]?.isHidden = false
-
-            state.gridsHierarchy.addNode(id: params.grid, parent: params.anchorGrid)
-
-            updatedLayout(forGridWithID: params.grid)
-          }
-          updates.isGridsHierarchyUpdated = true
+          state.placeFloats(batch, updates: &updates)
 
         case let .winHide(batch):
-          for params in batch {
-            if state.grids[params.grid] == nil {
-              logger.error("winHide UI event: grid \(params.grid) doesn't exist or destroyed")
-              continue
-            }
-
-            state.grids[params.grid]?.isHidden = true
-
-            state.gridsHierarchy.removeNode(id: params.grid)
-
-            updatedLayout(forGridWithID: params.grid)
-          }
-          updates.isGridsHierarchyUpdated = true
+          state.hideWindows(batch, updates: &updates)
 
         case let .winClose(batch):
-          for params in batch {
-            if state.grids[params.grid] == nil {
-              logger.error("winClose UI event: Grid \(params.grid) doesn't exist or destroyed")
-              continue
-            }
-            state.grids[params.grid]?.associatedWindow = nil
-            state.viewports.removeValue(forKey: params.grid)
-            state.viewportMargins.removeValue(forKey: params.grid)
-
-            state.gridsHierarchy.removeNode(id: params.grid)
-
-            updatedLayout(forGridWithID: params.grid)
-            viewportUpdated(forGridWithID: params.grid)
-          }
-          updates.isGridsHierarchyUpdated = true
+          state.closeWindows(batch, updates: &updates)
 
         case let .msgSetPos(batch):
-          for params in batch {
-            guard
-              state
-                .grids[params.grid] != nil
-            else {
-              logger.error("msgSetPos UI event: Grid \(params.grid) doesn't exist or destroyed")
-              continue
-            }
-
-            // Nvim hides the message grid by repositioning it at or past the
-            // last screen row rather than sending a dedicated hide event.
-            if params.row >= (state.outerGrid?.rowsCount ?? 0) {
-              state.grids[params.grid]?.isHidden = true
-
-              state.gridsHierarchy.removeNode(id: params.grid)
-            } else {
-              // No real window backs the message grid, so borrow the "current
-              // window" reference; nothing reads FloatingWindow.id for it.
-              state.grids[params.grid]?.associatedWindow = .floating(
-                .init(
-                  id: .current,
-                  anchorGridID: Grid.OuterID,
-                  screenRow: params.row,
-                  screenColumn: 0,
-                  isFocusable: false,
-                  zIndex: params.zindex,
-                  compositingIndex: params.compindex,
-                  messageSeparator: params.scrolled && params.row > 0 ? params.sepChar : nil,
-                ),
-              )
-              state.grids[params.grid]?.isHidden = false
-
-              state.gridsHierarchy.addNode(id: params.grid, parent: Grid.OuterID)
-            }
-
-            updatedLayout(forGridWithID: params.grid)
-          }
-          updates.isGridsHierarchyUpdated = true
+          state.placeMessageGrid(batch, updates: &updates)
 
         case let .winViewport(batch):
-          for params in batch {
-            // Another line count means an edit or another buffer, not a scroll.
-            if
-              params.scrollDelta != 0,
-              let previous = state.viewports[params.grid],
-              previous.windowID == params.windowID,
-              previous.lineCount == params.lineCount
-            {
-              updates.viewportScrolls[params.grid, default: 0] += params.scrollDelta
-            }
-            state.viewports[params.grid] = .init(
-              windowID: params.windowID,
-              topLine: params.topline,
-              bottomLine: params.botline,
-              cursorLine: params.curline,
-              cursorColumn: params.curcol,
-              lineCount: params.lineCount,
-              scrollDelta: params.scrollDelta,
-            )
-            viewportUpdated(forGridWithID: params.grid)
-          }
+          state.updateViewports(batch, updates: &updates)
 
         case let .winViewportMargins(batch):
-          for params in batch {
-            state.viewportMargins[params.grid] = .init(
-              windowID: params.windowID,
-              top: params.top,
-              bottom: params.bottom,
-              left: params.left,
-              right: params.right,
-            )
-            viewportUpdated(forGridWithID: params.grid)
-          }
+          state.updateViewportMargins(batch, updates: &updates)
 
         case let .tablineUpdate(batch):
           for params in batch {
