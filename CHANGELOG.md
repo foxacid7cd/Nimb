@@ -6,6 +6,17 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-26
+
+### Fixed
+
+- Nimb kept everything it had drawn for a window or popup after it closed, so a
+  long session took more and more memory and drew slower. A thousand closed
+  popups held about 360 MB.
+- `:restart` with unsaved changes left empty windows and an error. Nimb now
+  stays as it was, with Neovim's message about the changes.
+- A key pressed just as Neovim quit could end Nimb with all its windows.
+
 ## [0.9.2] - 2026-12-25
 
 ### Changed
@@ -252,7 +263,8 @@ Neovim 0.13.0.
   waits for closed files as `$EDITOR`.
 - `:NimbSettings`, `:NimbNewWindow` and `:checkhealth nimb-gui`.
 
-[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.9.2...HEAD
+[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.9.3...HEAD
+[0.9.3]: https://github.com/foxacid7cd/Nimb/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/foxacid7cd/Nimb/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/foxacid7cd/Nimb/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/foxacid7cd/Nimb/compare/v0.8.1...v0.9.0
