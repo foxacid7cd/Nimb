@@ -21,6 +21,16 @@ struct ServerReportsTests {
     #expect(try due(after: harness.frame(Actions.SetApplicationActive(value: false))).isEmpty)
   }
 
+  @Test mutating func `a server hears nothing before it draws, and then what holds by now`() throws {
+    #expect(try due(after: harness.frame(Actions.SetApplicationActive(value: true))).isEmpty)
+    #expect(try due(after: harness.frame(Actions.SetWindowKey(value: true))).isEmpty)
+    #expect(try due(after: attach()) == [.background, .focus(true)])
+
+    let reset = Actions.ResetState(initialState: State(font: Font(), isApplicationActive: true, isWindowKey: true))
+    #expect(try due(after: harness.frame(reset)).isEmpty)
+    #expect(try due(after: attach()) == [.background, .focus(true)])
+  }
+
   @Test mutating func `the langmap and the command line wait for the config`() throws {
     #expect(try due(after: attach(), langmap: "ц;w", isFloating: true) == [.background, .focus(false)])
     #expect(!reports.isVimEntered)

@@ -20,6 +20,8 @@ Notable changes to Nimb. The format follows
   half of a character. It took one character at a time.
 - ⌘⇧Space, and ⌥⇧Space with Option as Meta, reach Neovim with Shift, as
   `<D-S-Space>` and `<M-S-Space>`. Mappings for them never ran.
+- `FocusGained` fires in a new window and after `:restart`. Neovim did not know
+  the window had focus until you left it and came back.
 
 ## [0.9.1] - 2026-12-24
 

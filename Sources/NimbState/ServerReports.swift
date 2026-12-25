@@ -41,7 +41,8 @@ public struct ServerReports: Sendable {
 
   /// What to tell the server now, which counts as told.
   public mutating func due(in state: State, langmap: String, isCommandLineFloating: Bool) -> [Report] {
-    guard isAttached else {
+    // Neovim takes no focus from a UI it has not attached, and draws once it has.
+    guard isAttached, state.outerGrid != nil else {
       return []
     }
     var reports = [Report]()
