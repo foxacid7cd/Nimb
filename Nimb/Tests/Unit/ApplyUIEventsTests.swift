@@ -260,7 +260,7 @@ struct ApplyUIEventsTests {
     #expect(harness.state.appearance.highlights[3] != nil)
   }
 
-  @Test(arguments: ["altfont", "blink", "conceal", "dim", "nocombine", "overline", "standout"])
+  @Test(arguments: ["altfont", "nocombine", "standout"])
   func `hl_attr_define skips attributes Nimb does not draw`(attribute: String) throws {
     var harness = try harness()
 

@@ -33,6 +33,8 @@ public struct Appearance: Sendable {
   public var defaultForegroundColor: Color = .black
   public var defaultBackgroundColor: Color = .clear
   public var defaultSpecialColor: Color = .black
+  /// false in the half of the cycle that hides blinking text.
+  public var isBlinkingTextShown = true
 
   public init(
     observedHighlights: TreeDictionary<ObservedHighlightName, Int> = [:],
@@ -125,11 +127,20 @@ public struct Appearance: Sendable {
   public func decorations(for highlightID: Highlight.ID) -> Highlight
     .Decorations
   {
-    guard highlightID != .zero, let highlight = highlight(for: highlightID) else {
+    guard highlightID != .zero, let highlight = highlight(for: highlightID), !isTextHidden(highlight) else {
       return .init()
     }
 
     return highlight.decorations
+  }
+
+  /// Whether text with this highlight leaves only its background.
+  public func isTextHidden(for highlightID: Highlight.ID) -> Bool {
+    guard highlightID != .zero, let highlight = highlight(for: highlightID) else {
+      return false
+    }
+
+    return isTextHidden(highlight)
   }
 
   public func foregroundColor(for highlightID: Highlight.ID) -> Color {
@@ -137,9 +148,12 @@ public struct Appearance: Sendable {
       return defaultForegroundColor
     }
 
-    return highlight.isReverse ?
-      highlight.backgroundColor ?? defaultBackgroundColor :
-      highlight.foregroundColor ?? defaultForegroundColor
+    var color = highlight.foregroundColor ?? defaultForegroundColor
+    var behind = highlight.backgroundColor ?? defaultBackgroundColor
+    if highlight.isReverse {
+      swap(&color, &behind)
+    }
+    return highlight.isDim ? color.halfway(to: behind) : color
   }
 
   public func backgroundColor(for highlightID: Highlight.ID) -> Color {
@@ -180,6 +194,10 @@ public struct Appearance: Sendable {
     panelHighlightID(for: observedHighlights[name] ?? Highlight.defaultID)
   }
 
+  private func isTextHidden(_ highlight: Highlight) -> Bool {
+    highlight.isConcealed || highlight.isBlinking && !isBlinkingTextShown
+  }
+
   private func highlight(for highlightID: Highlight.ID) -> Highlight? {
     guard highlightID < 0 else {
       return highlights[highlightID]
@@ -199,6 +217,8 @@ public struct Appearance: Sendable {
 
 /// Neovim numbers highlights densely from 1, so a lookup is an array index.
 public struct HighlightTable: Sendable {
+  public private(set) var blinkingIDs = Set<Highlight.ID>()
+
   private var storage: [Highlight?] = []
 
   public init() { }
@@ -218,6 +238,11 @@ public struct HighlightTable: Sendable {
         storage.append(contentsOf: repeatElement(nil, count: id + 1 - storage.count))
       }
       storage[id] = newValue
+      if newValue?.isBlinking == true {
+        blinkingIDs.insert(id)
+      } else {
+        blinkingIDs.remove(id)
+      }
     }
   }
 

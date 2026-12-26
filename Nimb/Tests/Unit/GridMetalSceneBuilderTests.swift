@@ -91,7 +91,9 @@ struct GridMetalSceneBuilderTests {
         "foreground": .integer(int(0 ... 0xFFFFFF)),
         "background": .integer(chance(0.3) ? 0x000000 : int(0 ... 0xFFFFFF)),
       ]
-      for name in ["bold", "italic", "underline", "undercurl", "strikethrough", "underdouble"] where chance(0.2) {
+      for name in ["bold", "italic", "dim", "conceal", "underline", "undercurl", "strikethrough", "underdouble", "overline"]
+        where chance(0.2)
+      {
         attributes[.string(name)] = true
       }
       if chance(0.5) {

@@ -397,15 +397,7 @@ public extension Actions {
             }
           }
 
-          let font = state.font
-          let appearance = state.appearance
-          for gridID in Array(state.grids.keys) where state.grids[gridID]!.refreshDrawRuns(
-            forHighlightIDs: updatedHighlightIDs,
-            font: font,
-            appearance: appearance,
-          ) {
-            mergeGridUpdate(.needsDisplay, forGridWithID: gridID)
-          }
+          state.refreshDrawRuns(forHighlightIDs: updatedHighlightIDs, updates: &updates)
 
         case let .gridLine(batch):
           // A batch touches one grid or a few, so a linear scan beats hashing.

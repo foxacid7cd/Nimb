@@ -635,7 +635,7 @@ public struct DrawRun: Sendable {
     font: Font,
     appearance: Appearance,
   ) {
-    guard case let .text(_, cellsCount, _) = rowPartContent, let glyphRuns else {
+    guard case let .text(_, cellsCount, _) = rowPartContent, let glyphRuns, !appearance.isTextHidden(for: highlightID) else {
       return
     }
 
@@ -652,6 +652,15 @@ public struct DrawRun: Sendable {
       context.beginPath()
       context.move(to: .init(x: rect.minX, y: strikethroughY))
       context.addLine(to: .init(x: rect.maxX, y: strikethroughY))
+      context.drawPath(using: .stroke)
+    }
+
+    if decorations.isOverline {
+      let overlineY = rect.maxY - 0.5
+
+      context.beginPath()
+      context.move(to: .init(x: rect.minX, y: overlineY))
+      context.addLine(to: .init(x: rect.maxX, y: overlineY))
       context.drawPath(using: .stroke)
     }
 
@@ -1017,7 +1026,12 @@ public struct CursorDrawRun: Sendable {
 
     // A hollow cursor leaves the row's own text showing through, so there is
     // nothing to redraw in the swapped colour.
-    if !isHollow, shouldDrawParentText, let glyphRuns = parentGlyphRuns ?? parentDrawRun.glyphRuns {
+    if
+      !isHollow,
+      shouldDrawParentText,
+      !appearance.isTextHidden(for: parentDrawRun.highlightID),
+      let glyphRuns = parentGlyphRuns ?? parentDrawRun.glyphRuns
+    {
       context.clip(to: [rect])
 
       context.setFillColor(cursorForegroundColor.cg)

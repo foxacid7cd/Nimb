@@ -596,6 +596,19 @@ public struct State: Sendable {
     }
   }
 
+  /// Has the rows with these highlights drawn anew.
+  mutating func refreshDrawRuns(forHighlightIDs highlightIDs: Set<Highlight.ID>, updates: inout Updates) {
+    let font = font
+    let appearance = appearance
+    for gridID in Array(grids.keys) where grids[gridID]!.refreshDrawRuns(
+      forHighlightIDs: highlightIDs,
+      font: font,
+      appearance: appearance,
+    ) {
+      updates.merge(.needsDisplay, forGridWithID: gridID)
+    }
+  }
+
   /// Switches to the newest pending font that matches, dropping older ones.
   mutating func applyPendingFont(where matches: (PendingFont) -> Bool) -> Bool {
     guard let index = pendingFonts.lastIndex(where: matches) else {

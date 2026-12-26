@@ -53,6 +53,7 @@ final class EditorSession: Rendering {
   private var appearanceObservation: NSKeyValueObservation? = nil
 
   private var cursorBlinkTask: Task<Void, Never>? = nil
+  private var textBlinkTask: Task<Void, Never>? = nil
   private var progressExpiryTask: Task<Void, Never>? = nil
 
   /// Runs while the server `:restart` or `:connect` handed over to stays
@@ -273,6 +274,34 @@ final class EditorSession: Rendering {
     }
   }
 
+  /// Runs only while a highlight blinks. Like the cursor, text is steady in a
+  /// window not taking keys.
+  private func updateTextBlinking(state: State) {
+    let isBlinking = state.isWindowKey
+      && !state.appearance.highlights.blinkingIDs.isEmpty
+      && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    guard isBlinking != (textBlinkTask != nil) else {
+      return
+    }
+    textBlinkTask?.cancel()
+    textBlinkTask = nil
+    guard isBlinking else {
+      store.dispatch(Actions.SetTextBlinkingPhase(value: true))
+      return
+    }
+    textBlinkTask = Task { [store] in
+      var isShown = true
+      while true {
+        try? await Task.sleep(for: .milliseconds(500))
+        guard !Task.isCancelled else {
+          return
+        }
+        isShown.toggle()
+        store.dispatch(Actions.SetTextBlinkingPhase(value: isShown))
+      }
+    }
+  }
+
   /// 'guifont', 'guifontwide' and 'linespace' together, so a batch changing
   /// several ends in one font rather than one undoing another.
   private func applyFontOptionsIfNeeded(state: State) {
@@ -355,6 +384,9 @@ final class EditorSession: Rendering {
     // mode change may have brought a different set of timings with it.
     if updates.isCursorUpdated || updates.isModeUpdated || updates.isWindowKeyUpdated {
       restartCursorBlinking(state: state)
+    }
+    if updates.isHighlightsUpdated || updates.isWindowKeyUpdated {
+      updateTextBlinking(state: state)
     }
     if updates.isPendingReattachUpdated, let pendingReattach = state.pendingReattach {
       reattach(pendingReattach)
@@ -497,7 +529,7 @@ final class EditorSession: Rendering {
       NotificationCenter.default.removeObserver(keyboardLayoutObserver)
     }
     appearanceObservation = nil
-    for task in [alertsTask, notifiesTask, settingsRequestsTask, newWindowRequestsTask, updatesTask, cursorBlinkTask, progressExpiryTask] {
+    for task in [alertsTask, notifiesTask, settingsRequestsTask, newWindowRequestsTask, updatesTask, cursorBlinkTask, textBlinkTask, progressExpiryTask] {
       task?.cancel()
     }
     windowController.close()

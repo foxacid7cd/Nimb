@@ -10,6 +10,7 @@ public struct Highlight: Identifiable, Sendable {
     public var isUnderdouble: Bool = false
     public var isUnderdotted: Bool = false
     public var isUnderdashed: Bool = false
+    public var isOverline: Bool = false
 
     public init(
       isStrikethrough: Bool = false,
@@ -18,6 +19,7 @@ public struct Highlight: Identifiable, Sendable {
       isUnderdouble: Bool = false,
       isUnderdotted: Bool = false,
       isUnderdashed: Bool = false,
+      isOverline: Bool = false,
     ) {
       self.isStrikethrough = isStrikethrough
       self.isUnderline = isUnderline
@@ -25,6 +27,7 @@ public struct Highlight: Identifiable, Sendable {
       self.isUnderdouble = isUnderdouble
       self.isUnderdotted = isUnderdotted
       self.isUnderdashed = isUnderdashed
+      self.isOverline = isOverline
     }
   }
 
@@ -37,6 +40,9 @@ public struct Highlight: Identifiable, Sendable {
   public var isReverse: Bool = false
   public var isItalic: Bool = false
   public var isBold: Bool = false
+  public var isDim: Bool = false
+  public var isBlinking: Bool = false
+  public var isConcealed: Bool = false
   public var decorations: Decorations = .init()
   public var blend: Int = 0
   /// Where text drawn with this highlight links to.
@@ -54,6 +60,9 @@ public struct Highlight: Identifiable, Sendable {
     isReverse: Bool = false,
     isItalic: Bool = false,
     isBold: Bool = false,
+    isDim: Bool = false,
+    isBlinking: Bool = false,
+    isConcealed: Bool = false,
     decorations: Decorations = .init(),
     blend: Int = 0,
     url: String? = nil,
@@ -65,6 +74,9 @@ public struct Highlight: Identifiable, Sendable {
     self.isReverse = isReverse
     self.isItalic = isItalic
     self.isBold = isBold
+    self.isDim = isDim
+    self.isBlinking = isBlinking
+    self.isConcealed = isConcealed
     self.decorations = decorations
     self.blend = blend
     self.url = url
@@ -86,22 +98,22 @@ public struct Highlight: Identifiable, Sendable {
       case "reverse": isReverse = value.boolean ?? false
       case "italic": isItalic = value.boolean ?? false
       case "bold": isBold = value.boolean ?? false
+      case "dim": isDim = value.boolean ?? false
+      case "blink": isBlinking = value.boolean ?? false
+      case "conceal": isConcealed = value.boolean ?? false
       case "strikethrough": decorations.isStrikethrough = value.boolean ?? false
       case "underline": decorations.isUnderline = value.boolean ?? false
       case "undercurl": decorations.isUndercurl = value.boolean ?? false
       case "underdouble": decorations.isUnderdouble = value.boolean ?? false
       case "underdotted": decorations.isUnderdotted = value.boolean ?? false
       case "underdashed": decorations.isUnderdashed = value.boolean ?? false
+      case "overline": decorations.isOverline = value.boolean ?? false
       case "blend": blend = value.integer ?? 0
       case "url": url = value.string
       case "altfont",
            "bg_indexed",
-           "blink",
-           "conceal",
-           "dim",
            "fg_indexed",
            "nocombine",
-           "overline",
            "standout":
         continue
       default:

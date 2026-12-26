@@ -428,7 +428,7 @@ public final class GridMetalSceneBuilder {
         to: &row.decorationQuads,
       )
 
-      if let glyphRuns = drawRun.glyphRuns {
+      if let glyphRuns = drawRun.glyphRuns, !snapshot.appearance.isTextHidden(for: drawRun.highlightID) {
         appendGlyphInstances(
           glyphRuns,
           in: rect,
@@ -665,6 +665,7 @@ public final class GridMetalSceneBuilder {
     if
       !isHollow,
       cursorDrawRun.shouldDrawParentText,
+      !snapshot.appearance.isTextHidden(for: cursorDrawRun.parentDrawRun.highlightID),
       let glyphRuns = cursorDrawRun.parentGlyphRuns ?? cursorDrawRun.parentDrawRun.glyphRuns
     {
       let parentRectangle = IntegerRectangle(
@@ -715,6 +716,16 @@ public final class GridMetalSceneBuilder {
       quads.append(
         quadInstance(
           rect: .init(x: rect.minX, y: rect.midY - thickness / 2, width: rect.width, height: thickness),
+          color: color,
+          rowSlot: rowSlot,
+        ),
+      )
+    }
+
+    if decorations.isOverline {
+      quads.append(
+        quadInstance(
+          rect: .init(x: rect.minX, y: rect.maxY - 0.5 - thickness, width: rect.width, height: thickness),
           color: color,
           rowSlot: rowSlot,
         ),

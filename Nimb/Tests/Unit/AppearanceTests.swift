@@ -92,6 +92,40 @@ struct AppearanceTests {
     #expect(appearance.backgroundColor(for: -9) == appearance.backgroundColor(for: 1))
   }
 
+  @Test(arguments: [false, true])
+  func `dim text is halfway to what is behind it, and so is its underline`(isReverse: Bool) {
+    let appearance = appearance(Highlight(id: 1, isReverse: isReverse, isDim: true))
+    #expect(appearance.foregroundColor(for: 1) == Color(rgb: 0x808080))
+    #expect(appearance.specialColor(for: 1) == Color(rgb: 0x808080))
+    #expect(appearance.backgroundColor(for: 1) == (isReverse ? foreground : background))
+  }
+
+  @Test func `concealed text is hidden with its decorations, blinking text only half the time`() {
+    var appearance = appearance(
+      Highlight(id: 1, isConcealed: true, decorations: .init(isUnderline: true)),
+      Highlight(id: 2, isBlinking: true, decorations: .init(isUnderline: true)),
+    )
+    #expect(appearance.isTextHidden(for: 1))
+    #expect(appearance.decorations(for: 1) == .init())
+    #expect(!appearance.isTextHidden(for: 2))
+    #expect(appearance.decorations(for: 2).isUnderline)
+
+    appearance.isBlinkingTextShown = false
+    #expect(appearance.isTextHidden(for: 2))
+    #expect(appearance.decorations(for: 2) == .init())
+    #expect(!appearance.isTextHidden(for: 0))
+  }
+
+  @Test func `highlight table knows which highlights blink`() {
+    var table = HighlightTable()
+    table[1] = Highlight(id: 1, isBlinking: true)
+    table[2] = Highlight(id: 2)
+    #expect(table.blinkingIDs == [1])
+
+    table[1] = Highlight(id: 1)
+    #expect(table.blinkingIDs.isEmpty)
+  }
+
   @Test func `highlight table grows only for definitions`() {
     var table = HighlightTable()
 

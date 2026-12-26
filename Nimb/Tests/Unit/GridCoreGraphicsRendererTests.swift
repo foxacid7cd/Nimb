@@ -83,6 +83,24 @@ struct GridCoreGraphicsRendererTests {
     #expect(rows.allSatisfy { abs(Double($0) - cellSize.height / 2) < 2 }, "\(rows)")
   }
 
+  @Test mutating func `an overline is drawn at the top`() throws {
+    let rows = try specialRows("overline")
+    #expect(!rows.isEmpty)
+    #expect(rows.allSatisfy { Double($0) < cellSize.height * 0.2 }, "\(rows)")
+  }
+
+  @Test mutating func `dim text is fainter and concealed text is not there`() throws {
+    try harness.redraw(
+      Redraw.call("hl_attr_define", [2, ["dim": true], [:], []], [3, ["conceal": true], [:], []]),
+      Redraw.line(row: 0, "█", highlightID: 2),
+      Redraw.line(row: 1, "█", highlightID: 3),
+      Redraw.flush,
+    )
+    let image = try draw()
+    #expect(center(of: .init(column: 0, row: 0), in: image) == .init(red: 0x80, green: 0x80, blue: 0xC0, alpha: 0xFF))
+    #expect(center(of: .init(column: 0, row: 1), in: image) == .background)
+  }
+
   @Test mutating func `undecorated text has no special color`() throws {
     #expect(try specialRows("bold").isEmpty)
   }

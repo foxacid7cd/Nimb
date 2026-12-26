@@ -43,4 +43,12 @@ public struct Color: Sendable, Hashable {
     copy.alpha = alpha
     return copy
   }
+
+  /// Halfway to `other`, keeping this colour's alpha.
+  func halfway(to other: Color) -> Color {
+    func component(_ shift: Int) -> Int {
+      (((rgb >> shift) & 0xFF) + ((other.rgb >> shift) & 0xFF) + 1) / 2 << shift
+    }
+    return .init(rgb: component(16) | component(8) | component(0), alpha: alpha)
+  }
 }

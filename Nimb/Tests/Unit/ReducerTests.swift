@@ -140,6 +140,26 @@ struct ReducerTests {
     #expect(harness.apply(Actions.SetCursorBlinkingPhase(value: true))?.needFlush != true)
   }
 
+  @Test func `blinking redraws only the grids with text that blinks`() throws {
+    var harness = ReducerHarness()
+    try harness.redraw(
+      Redraw.call("grid_resize", [1, 4, 2], [2, 4, 2]),
+      Redraw.call("hl_attr_define", [1, ["blink": true], [:], []]),
+      Redraw.line(grid: 1, row: 0, "text"),
+      Redraw.line(grid: 2, row: 0, "text", highlightID: 1),
+      Redraw.flush,
+    )
+
+    let frame = try harness.frame(Actions.SetTextBlinkingPhase(value: false))
+    #expect(Array(frame.gridUpdates.keys) == [2])
+    #expect(harness.state.appearance.isTextHidden(for: 1))
+
+    _ = try harness.frame(Actions.SetTextBlinkingPhase(value: true))
+    try harness.redraw(Redraw.line(grid: 2, row: 0, "text"), Redraw.flush)
+    #expect(harness.apply(Actions.SetTextBlinkingPhase(value: false))?.needFlush != true)
+    harness.expectClean()
+  }
+
   @Test func `action between frames renders at once`() throws {
     var harness = ReducerHarness()
 

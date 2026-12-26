@@ -228,6 +228,28 @@ public enum Actions {
     }
   }
 
+  public struct SetTextBlinkingPhase: Action {
+    public var value: Bool
+
+    public init(
+      value: Bool,
+    ) {
+      self.value = value
+    }
+
+    public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
+      guard state.appearance.isBlinkingTextShown != value else {
+        return .init()
+      }
+      state.appearance.isBlinkingTextShown = value
+      var updates = State.Updates()
+      let blinkingIDs = state.appearance.highlights.blinkingIDs
+      state.refreshDrawRuns(forHighlightIDs: blinkingIDs.union(blinkingIDs.map(-)), updates: &updates)
+      updates.needFlush = !updates.gridUpdates.isEmpty
+      return updates
+    }
+  }
+
   public struct SetFont: Action {
     public var value: Font
 

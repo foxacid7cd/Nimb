@@ -6,6 +6,11 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Dim, blinking, concealed and overlined text, which programs in `:terminal` use
+  and highlights can set. Blinking text is steady with Reduce motion on.
+
 ## [0.9.3] - 2026-12-26
 
 ### Fixed
