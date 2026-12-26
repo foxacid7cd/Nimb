@@ -171,6 +171,23 @@ extension State {
     updates.isGridsHierarchyUpdated = true
   }
 
+  mutating func placeExternalWindows(_ batch: [UIEvent.WinExternalPos], updates: inout Updates) {
+    for params in batch {
+      guard grids[params.grid] != nil else {
+        logger.error("winExternalPos UI event: Grid \(params.grid) doesn't exist or destroyed")
+        continue
+      }
+
+      grids[params.grid]?.associatedWindow = .external(.init(id: params.windowID))
+      grids[params.grid]?.isHidden = false
+
+      gridsHierarchy.addNode(id: params.grid, parent: Grid.OuterID)
+
+      updates.updatedLayoutGridIDs.insert(params.grid)
+    }
+    updates.isGridsHierarchyUpdated = true
+  }
+
   mutating func hideWindows(_ batch: [UIEvent.WinHide], updates: inout Updates) {
     for params in batch {
       guard grids[params.grid] != nil else {

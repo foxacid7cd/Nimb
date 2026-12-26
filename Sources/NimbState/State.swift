@@ -493,8 +493,12 @@ public struct State: Sendable {
     return undeclared
   }
 
-  public func walkingGridFrames(_ body: (_ id: Grid.ID, _ frame: CGRect, _ zPosition: Double) throws -> Void) rethrows {
-    var queue: Deque<Grid.ID> = [Grid.OuterID]
+  /// From the outer grid, or from an external window's.
+  public func walkingGridFrames(
+    from rootGridID: Grid.ID = Grid.OuterID,
+    _ body: (_ id: Grid.ID, _ frame: CGRect, _ zPosition: Double) throws -> Void,
+  ) rethrows {
+    var queue: Deque<Grid.ID> = [rootGridID]
     var layouts = OrderedDictionary<Grid.ID, (size: IntegerSize, positionInParent: CGPoint, compositingIndex: Int?)>()
     while let id = queue.popFirst() {
       guard let grid = grids[id], let gridsHierarchyNode = gridsHierarchy.allNodes[id] else {
@@ -506,7 +510,7 @@ public struct State: Sendable {
         continue
       }
 
-      if id == Grid.OuterID {
+      if id == rootGridID {
         layouts.updateValue(
           (
             size: grid.size,
@@ -553,7 +557,7 @@ public struct State: Sendable {
           )
 
         case .external:
-          break
+          continue
         }
       }
 
@@ -562,7 +566,7 @@ public struct State: Sendable {
       }
     }
 
-    let screenSize = (grids[Grid.OuterID]?.size ?? .init()) * font.cellSize
+    let screenSize = (grids[rootGridID]?.size ?? .init()) * font.cellSize
 
     let orderedLayouts = layouts.enumerated().sorted { lhs, rhs in
       switch (lhs.element.value.compositingIndex, rhs.element.value.compositingIndex) {

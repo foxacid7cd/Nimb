@@ -54,6 +54,45 @@ struct WindowEventsTests {
     harness.expectClean()
   }
 
+  @Test func `win_external_pos gives a grid a window of its own`() throws {
+    var harness = try harness()
+    let frame = try harness.frame(
+      Redraw.call("win_pos", [2, Redraw.window(5), 0, 0, 8, 4]),
+      Redraw.call("win_external_pos", [3, Redraw.window(6)]),
+      Redraw.call("grid_cursor_goto", [3, 0, 0]),
+      Redraw.flush,
+    )
+    #expect(frame.updatedLayoutGridIDs.contains(3))
+    #expect(harness.state.externalGridIDs == [3])
+    #expect(harness.state.grids[3]?.textWindowID == References.Window(data: Data([6])))
+    #expect(harness.state.rootGridID(of: 3) == 3)
+    #expect(harness.state.rootGridID(of: 2) == Grid.OuterID)
+    #expect(harness.state.cursorWindowGridID == 3)
+
+    try harness.redraw(Redraw.call("win_float_pos", [3, Redraw.window(6), "NW", 1, .float(0), .float(0), true, 50, 1, 0, 0]), Redraw.flush)
+    #expect(harness.state.externalGridIDs.isEmpty)
+    #expect(harness.state.rootGridID(of: 3) == Grid.OuterID)
+
+    try harness.redraw(Redraw.call("win_external_pos", [3, Redraw.window(6)]), Redraw.call("win_close", [3]), Redraw.flush)
+    #expect(harness.state.externalGridIDs.isEmpty)
+    harness.expectClean()
+  }
+
+  @Test func `focus leaves an external window for the last window, or else the first split`() throws {
+    var harness = try harness()
+    try harness.redraw(
+      Redraw.call("win_pos", [2, Redraw.window(5), 0, 0, 8, 4]),
+      floatPosition(grid: 3, window: 6, anchorGrid: 2, row: 1, column: 1),
+      Redraw.flush,
+    )
+    #expect(harness.state.gridToFocus(preferring: 3) == 3)
+    #expect(harness.state.gridToFocus(preferring: nil) == 2)
+
+    try harness.redraw(Redraw.call("win_hide", [3]), Redraw.flush)
+    #expect(harness.state.gridToFocus(preferring: 3) == 2)
+    harness.expectClean()
+  }
+
   @Test func `win_hide hides the grid and takes it out of the hierarchy`() throws {
     var harness = try harness()
     try harness.redraw(Redraw.call("win_pos", [2, Redraw.window(5), 0, 0, 8, 4]), Redraw.flush)

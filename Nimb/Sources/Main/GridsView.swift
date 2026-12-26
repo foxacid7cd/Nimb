@@ -54,10 +54,10 @@ private final class MessageSeparatorView: NSView {
 
 public class GridsView: NSView, Rendering {
   override public var intrinsicContentSize: NSSize {
-    guard isRendered, let outerGrid = state.outerGrid else {
+    guard isRendered, let rootGrid = state.grids[rootGridID] else {
       return .zero
     }
-    return outerGrid.size * state.font.cellSize
+    return rootGrid.size * state.font.cellSize
   }
 
   override public var acceptsFirstResponder: Bool {
@@ -71,6 +71,8 @@ public class GridsView: NSView, Rendering {
   let sceneBuildQueue = GridSceneBuildQueue()
 
   let store: Store
+  /// The outer grid, or the external window's this view shows.
+  let rootGridID: Grid.ID
   let markedTextView = MarkedTextView()
   var markedText = NSAttributedString()
   var markedSelectionRange = NSRange(location: NSNotFound, length: 0)
@@ -122,8 +124,9 @@ public class GridsView: NSView, Rendering {
     NSEvent.modifierFlags.contains(.option)
   }
 
-  init(store: Store) {
+  init(store: Store, rootGridID: Grid.ID = Grid.OuterID) {
     self.store = store
+    self.rootGridID = rootGridID
     super.init(frame: .init())
 
     canDrawConcurrently = true
@@ -161,6 +164,12 @@ public class GridsView: NSView, Rendering {
   @available(*, unavailable)
   required init?(coder: NSCoder) {
     fatalError("init(coder:) has not been implemented")
+  }
+
+  isolated deinit {
+    if let pressureMonitor {
+      NSEvent.removeMonitor(pressureMonitor)
+    }
   }
 
   /// Mouse events off a scroller are handled here rather than by the grid views.
@@ -414,7 +423,7 @@ public class GridsView: NSView, Rendering {
       hasReceivedInput = false
     }
     for gridID in updates.destroyedGridIDs {
-      guard gridID == Grid.OuterID || state.grids[gridID] != nil else {
+      guard gridID == rootGridID || (state.grids[gridID] != nil && state.rootGridID(of: gridID) == rootGridID) else {
         removeGridView(forGridWithID: gridID)
         continue
       }
@@ -423,7 +432,7 @@ public class GridsView: NSView, Rendering {
       view.setHiddenByState(true)
     }
 
-    let updatedLayoutGridIDs =
+    var updatedLayoutGridIDs =
       if updates.isFontUpdated {
         Set(state.grids.keys)
 
@@ -431,28 +440,31 @@ public class GridsView: NSView, Rendering {
         updates.updatedLayoutGridIDs
       }
 
+    if updates.isGridsHierarchyUpdated {
+      // A float moves to or from an external window along with the one it hangs off.
+      updatedLayoutGridIDs.formUnion(state.grids.keys.filter { gridID in
+        (arrangedGridViews[gridID] != nil) != (state.rootGridID(of: gridID) == rootGridID)
+      })
+    }
+
     for gridID in updatedLayoutGridIDs {
       guard let grid = state.grids[gridID] else {
+        continue
+      }
+      guard state.rootGridID(of: gridID) == rootGridID else {
+        removeGridView(forGridWithID: gridID)
         continue
       }
 
       let gridView = arrangedGridView(forGridWithID: gridID)
       gridView.setHiddenByState(grid.isHidden)
 
-      if gridID == Grid.OuterID {
+      if gridID == rootGridID {
         invalidateIntrinsicContentSize()
-      } else if let associatedWindow = grid.associatedWindow {
-        switch associatedWindow {
-        case .external:
-          gridView.setHiddenByState(true)
-
-        default:
-          break
-        }
       }
     }
 
-    let isResized = updatedLayoutGridIDs.contains(Grid.OuterID)
+    let isResized = updatedLayoutGridIDs.contains(rootGridID)
     if isResized {
       // The surface is sized with this view, and has to be before it presents below.
       superview?.layoutSubtreeIfNeeded()
@@ -464,7 +476,7 @@ public class GridsView: NSView, Rendering {
       || updates.isAppearanceUpdated
       || updates.updatedObservedHighlightNames.contains(.msgSeparator)
     {
-      guard let arrangement = GridArrangement(state: state, backingScale: backingScale) else {
+      guard let arrangement = GridArrangement(state: state, rootGridID: rootGridID, backingScale: backingScale) else {
         messageSeparatorView.isHidden = true
         markedTextView.isHidden = true
         return
@@ -497,8 +509,8 @@ public class GridsView: NSView, Rendering {
       surfaceView.surfaceLayer.setOrder(arrangement.order, floats: arrangement.floats, cellSize: state.font.cellSize)
 
       // Apply it. subviews[0] is the backmost view in AppKit, which matches
-      // the order above. Anything the arrangement leaves out — hidden or
-      // external grids — keeps its relative position underneath.
+      // the order above. Anything the arrangement leaves out — hidden
+      // grids — keeps its relative position underneath.
       let ordered = Set(orderedGridViews.map(ObjectIdentifier.init))
       let overlays: [NSView] = [linkUnderlineView, markedTextView, dropHintView]
       let unvisited = subviews.filter { view in
@@ -570,6 +582,15 @@ public class GridsView: NSView, Rendering {
       arrangedGridViews[id] = view
       return view
     }
+  }
+
+  /// Minimized, hidden or covered, nothing would show the frames, so building
+  /// them waits until the window shows again.
+  func pauseWhileHidden(in window: NSWindow) {
+    guard !UserDefaults.standard.rendersWhileHidden else {
+      return
+    }
+    sceneBuildQueue.setPaused(!window.occlusionState.contains(.visible))
   }
 
   /// A cell of a window's text, outside its gutter, winbar and border.
@@ -661,7 +682,7 @@ public class GridsView: NSView, Rendering {
     {
       return gridView
     }
-    return arrangedGridViews[Grid.OuterID]
+    return arrangedGridViews[rootGridID]
   }
 
   private func updateMouseCursorUnderPointer() {

@@ -12,30 +12,13 @@ public class MainWindowController: NSWindowController, Rendering {
     case restoring(RestorableWindow)
   }
 
-  private class CustomWindow: NSWindow {
-    override var canBecomeMain: Bool {
-      true
-    }
-
-    override var canBecomeKey: Bool {
-      true
-    }
-
-    var onPerformClose: (() -> Void)? = nil
-
-    /// Close in the File menu, not the close button.
-    override func performClose(_: Any?) {
-      onPerformClose?()
-    }
-  }
-
   public var renderContext: RenderContext! = nil
 
   var onBecameKey: (() -> Void)? = nil
   var onCloseRequested: (() -> Void)? = nil
 
   private let store: Store
-  private let customWindow = CustomWindow(
+  private let customWindow = EditorWindow(
     contentRect: .init(),
     styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
     backing: .buffered,
@@ -44,6 +27,12 @@ public class MainWindowController: NSWindowController, Rendering {
   private let viewController: MainViewController
   private var isWindowInitiallyShown = false
   private var canReportOuterGridSize = false
+
+  private var externalWindowControllers = [Grid.ID: ExternalWindowController]()
+  /// The outer grid, or the external window's the cursor was last in.
+  private var focusedRootGridID = Grid.OuterID
+  /// The window the cursor was last in here.
+  private var lastFocusedGridID: Grid.ID? = nil
 
   /// Outside full screen, so a snapshot taken in it restores to this frame.
   private var frameBeforeFullScreen: CGRect? = nil
@@ -59,6 +48,10 @@ public class MainWindowController: NSWindowController, Rendering {
       isFullScreen: isFullScreen,
       workingDirectory: renderContext?.state.workingDirectory,
     )
+  }
+
+  private var hasKeyWindow: Bool {
+    customWindow.isKeyWindow || externalWindowControllers.values.contains { $0.window?.isKeyWindow == true }
   }
 
   public init(
@@ -91,24 +84,20 @@ public class MainWindowController: NSWindowController, Rendering {
     fatalError("init(coder:) has not been implemented")
   }
 
+  override public func close() {
+    for controller in externalWindowControllers.values {
+      controller.close()
+    }
+    externalWindowControllers = [:]
+    super.close()
+  }
+
   public func render() {
     if updates.isMouseUserInteractionEnabledUpdated {
       renderIsMouseUserInteractionEnabled()
     }
     if updates.isAppearanceUpdated {
-      let backgroundColor = state.appearance.defaultBackgroundColor
-      if backgroundColor.alpha == 0 {
-        customWindow.isOpaque = true
-        customWindow.backgroundColor = .windowBackgroundColor
-        customWindow.appearance = nil
-      } else {
-        customWindow.isOpaque = backgroundColor.alpha == 1
-        customWindow.backgroundColor = backgroundColor.appKit
-        // Title bar, menus and scrollers follow the colorscheme rather than the system.
-        let luminance = 0.2126 * backgroundColor.red + 0.7152 * backgroundColor.green
-          + 0.0722 * backgroundColor.blue
-        customWindow.appearance = NSAppearance(named: luminance < 0.5 ? .darkAqua : .aqua)
-      }
+      customWindow.follow(state.appearance)
     }
 
     if updates.isTitleUpdated {
@@ -124,6 +113,8 @@ public class MainWindowController: NSWindowController, Rendering {
     }
 
     renderChildren(viewController)
+    renderExternalWindows()
+    followCursor()
 
     if !canReportOuterGridSize, state.outerGrid != nil {
       canReportOuterGridSize = true
@@ -138,6 +129,9 @@ public class MainWindowController: NSWindowController, Rendering {
     }
     if customWindow.isMiniaturized {
       customWindow.deminiaturize(nil)
+    }
+    for controller in externalWindowControllers.values where controller.window?.isMiniaturized == false {
+      controller.window?.orderFront(nil)
     }
     customWindow.makeKeyAndOrderFront(nil)
   }
@@ -154,6 +148,14 @@ public class MainWindowController: NSWindowController, Rendering {
       contentSize: contentSize,
       outerGridSize: outerGridSize,
     )
+  }
+
+  /// Leaves the session running.
+  func hideWindow() {
+    for controller in externalWindowControllers.values {
+      controller.window?.orderOut(nil)
+    }
+    customWindow.orderOut(nil)
   }
 
   @objc func closeWindow(_: Any?) {
@@ -235,6 +237,73 @@ public class MainWindowController: NSWindowController, Rendering {
     viewController.requestOuterGridSize(size)
   }
 
+  private func renderExternalWindows() {
+    let gridIDs = state.externalGridIDs
+    for (gridID, controller) in externalWindowControllers where !gridIDs.contains(gridID) {
+      externalWindowControllers[gridID] = nil
+      let wasKey = controller.window?.isKeyWindow == true
+      controller.close()
+      if wasKey {
+        customWindow.makeKeyAndOrderFront(nil)
+      }
+    }
+    renderChildren(externalWindowControllers.values.lazy.map(\.self))
+    for gridID in gridIDs where externalWindowControllers[gridID] == nil {
+      guard let windowID = state.grids[gridID]?.textWindowID else {
+        continue
+      }
+      let controller = ExternalWindowController(store: store, gridID: gridID, windowID: windowID)
+      controller.onBecameKey = { [weak self] in
+        self?.becameKey(rootGridID: gridID)
+      }
+      controller.onResignedKey = { [weak self] in
+        self?.resignedKey()
+      }
+      controller.update(renderContext: .init(state: state, updates: .everything(in: state)))
+      controller.render()
+      controller.show(over: customWindow, cascadedBy: externalWindowControllers.count)
+      externalWindowControllers[gridID] = controller
+    }
+  }
+
+  /// Gives keys to the window Neovim moved the cursor to, if one of these has them.
+  private func followCursor() {
+    guard let gridID = state.cursorWindowGridID else {
+      return
+    }
+    let rootGridID = state.rootGridID(of: gridID)
+    if rootGridID == Grid.OuterID {
+      lastFocusedGridID = gridID
+    }
+    guard rootGridID != focusedRootGridID else {
+      return
+    }
+    focusedRootGridID = rootGridID
+    let window = rootGridID == Grid.OuterID ? customWindow : externalWindowControllers[rootGridID]?.window
+    if hasKeyWindow, let window, !window.isKeyWindow {
+      window.makeKeyAndOrderFront(nil)
+    }
+  }
+
+  private func becameKey(rootGridID: Grid.ID) {
+    store.dispatch(Actions.SetWindowKey(value: true))
+    onBecameKey?()
+    guard isRendered, let currentGridID = state.cursorWindowGridID, state.rootGridID(of: currentGridID) != rootGridID else {
+      return
+    }
+    let gridID = rootGridID == Grid.OuterID ? state.gridToFocus(preferring: lastFocusedGridID) : rootGridID
+    if let gridID, let windowID = state.grids[gridID]?.textWindowID {
+      store.api.fastCall(APIFunctions.NvimSetCurrentWin(windowID: windowID))
+    }
+  }
+
+  /// Another window of this session becomes key only after this one stops being it.
+  private func resignedKey() {
+    Task {
+      store.dispatch(Actions.SetWindowKey(value: hasKeyWindow))
+    }
+  }
+
   private func renderIsMouseUserInteractionEnabled() {
     if state.isMouseUserInteractionEnabled {
       customWindow.styleMask.insert(.resizable)
@@ -253,21 +322,15 @@ extension MainWindowController: NSWindowDelegate {
 
   public func windowDidBecomeKey(_: Notification) {
     customWindow.makeFirstResponder(viewController.gridsView)
-    store.dispatch(Actions.SetWindowKey(value: true))
-    onBecameKey?()
+    becameKey(rootGridID: Grid.OuterID)
   }
 
   public func windowDidResignKey(_: Notification) {
-    store.dispatch(Actions.SetWindowKey(value: false))
+    resignedKey()
   }
 
-  /// Minimized, hidden or covered, nothing would show the frames, so building
-  /// them waits until the window shows again.
   public func windowDidChangeOcclusionState(_: Notification) {
-    guard !UserDefaults.standard.rendersWhileHidden else {
-      return
-    }
-    viewController.gridsView.sceneBuildQueue.setPaused(!customWindow.occlusionState.contains(.visible))
+    viewController.gridsView.pauseWhileHidden(in: customWindow)
   }
 
   public func windowWillEnterFullScreen(_: Notification) {

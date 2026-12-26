@@ -169,6 +169,9 @@ public extension Actions {
         case let .winFloatPos(batch):
           state.placeFloats(batch, updates: &updates)
 
+        case let .winExternalPos(batch):
+          state.placeExternalWindows(batch, updates: &updates)
+
         case let .winHide(batch):
           state.hideWindows(batch, updates: &updates)
 

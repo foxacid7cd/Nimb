@@ -10,12 +10,24 @@ public enum WindowEdge: Sendable {
 }
 
 public extension Grid {
+  var hasScrollbar: Bool {
+    switch associatedWindow {
+    case .external,
+         .plain:
+      true
+    default:
+      false
+    }
+  }
+
   /// The window whose text the grid shows. The popup menu has none.
   var textWindowID: References.Window? {
     switch associatedWindow {
     case let .plain(window):
       window.id
     case let .floating(window) where !window.isPopupMenu:
+      window.id
+    case let .external(window):
       window.id
     default:
       nil

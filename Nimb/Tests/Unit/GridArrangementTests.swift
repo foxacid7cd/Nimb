@@ -49,6 +49,26 @@ struct GridArrangementTests {
     #expect(arrangement.floats == [4: .window, 3: .window, 5: .messages, Grid.CommandLineID: .window])
   }
 
+  @Test mutating func `an external window is arranged by itself, with the floats that hang off it`() throws {
+    try harness.redraw(
+      Redraw.call("win_external_pos", [3, Redraw.window(3)]),
+      Redraw.call("win_float_pos", [4, Redraw.window(4), "NW", 3, .float(1), .float(2), true, 50, 1, 1, 2]),
+      Redraw.flush,
+    )
+    #expect(try arrange().order == [1, 2])
+
+    let external = try #require(GridArrangement(state: harness.state, rootGridID: 3, backingScale: Self.scale))
+    #expect(external.order == [3, 4])
+    #expect(external.floats == [4: .window])
+    #expect(external.grids[0].frame == .init(
+      origin: .zero,
+      size: .init(width: 6 * cellSize.width, height: 2 * cellSize.height),
+    ).snappedToDevicePixels(scale: Self.scale))
+    // Clipped to the window it is in.
+    #expect(external.grids[1].frame.maxX <= external.grids[0].frame.maxX)
+    #expect(GridArrangement(state: harness.state, rootGridID: 9, backingScale: Self.scale) == nil)
+  }
+
   @Test mutating func `scrolled messages have a separator in the row above`() throws {
     try harness.redraw(Redraw.call("msg_set_pos", [5, 7, true, "─", 200, 9]), Redraw.flush)
     let messages = try #require(arrange().grids.last)

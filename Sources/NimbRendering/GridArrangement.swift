@@ -31,17 +31,17 @@ public struct GridArrangement: Sendable {
     .init(uniqueKeysWithValues: grids.compactMap { grid in grid.floatKind.map { (grid.id, $0) } })
   }
 
-  /// nil without an outer grid to place the others on.
-  public init?(state: State, backingScale: CGFloat) {
-    guard let outerGrid = state.outerGrid else {
+  /// nil without the root grid to place the others on.
+  public init?(state: State, rootGridID: Grid.ID = Grid.OuterID, backingScale: CGFloat) {
+    guard let rootGrid = state.grids[rootGridID] else {
       return nil
     }
     let upsideDownTransform = CGAffineTransform(scaleX: 1, y: -1)
       .translatedBy(
         x: 0,
-        y: -Double(outerGrid.rowsCount) * state.font.cellHeight,
+        y: -Double(rootGrid.rowsCount) * state.font.cellHeight,
       )
-    state.walkingGridFrames { id, frame, _ in
+    state.walkingGridFrames(from: rootGridID) { id, frame, _ in
       let frame = frame.applying(upsideDownTransform).snappedToDevicePixels(scale: backingScale)
       var floatKind: GridSurfaceState.FloatKind? = nil
       var messageSeparator: MessageSeparator? = nil

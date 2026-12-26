@@ -140,6 +140,10 @@ public extension API {
     )
   }
 
+  func closeWindow(_ windowID: References.Window) {
+    nimbFast(method: "close", parameters: [.ext(type: References.Window.type, data: windowID.data)])
+  }
+
   func scrollWindow(_ windowID: References.Window, toTopLine topLine: Int) {
     nimbFast(
       method: "scroll_window",

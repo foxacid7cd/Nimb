@@ -559,7 +559,14 @@ end
 
 -- confirm: quitting is where unsaved work is lost, so Neovim asks rather than
 -- refusing with an error the user has no way to answer.
-function M.close()
+---@param window integer? the current one by default
+function M.close(window)
+  if window then
+    if not vim.api.nvim_win_is_valid(window) then
+      return
+    end
+    vim.api.nvim_set_current_win(window)
+  end
   return run({ cmd = "quit", mods = { confirm = true } })
 end
 

@@ -323,7 +323,7 @@ extension AppDelegate: EditorSessionDelegate {
     if !isOnlySession(session) {
       session.quit()
     } else if UserDefaults.standard.keepsNeovimRunningWhenWindowCloses {
-      session.windowController.window?.orderOut(nil)
+      session.windowController.hideWindow()
     } else {
       NSApplication.shared.terminate(nil)
     }

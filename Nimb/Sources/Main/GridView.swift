@@ -91,7 +91,7 @@ public class GridView: NSView, CALayerDelegate, Rendering {
     guard
       gridID != Grid.OuterID,
       let grid = state.grids[gridID],
-      case .some(.plain) = grid.associatedWindow,
+      grid.hasScrollbar,
       let viewport = state.viewports[gridID],
       viewport.lineCount > 0
     else {
