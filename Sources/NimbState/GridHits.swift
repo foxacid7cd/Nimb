@@ -24,6 +24,24 @@ public extension Grid {
 }
 
 public extension State {
+  /// Neovim leaves 'mousehide' to the UI, and has it on by default.
+  var hidesPointerWhileTyping: Bool {
+    rawOptions["mousehide"] != .boolean(false)
+  }
+
+  /// The window to make current as the pointer enters it, which 'mousefocus'
+  /// leaves to the UI. A command or an operator being typed keeps its window.
+  func windowFocusedByPointer(inGridWithID gridID: Grid.ID) -> References.Window? {
+    guard
+      rawOptions["mousefocus"] == .boolean(true),
+      isMouseUserInteractionEnabled,
+      let mode, !["cmdline", "operator", "more", "confirm"].contains(where: mode.name.hasPrefix)
+    else {
+      return nil
+    }
+    return grids[gridID]?.textWindowID
+  }
+
   /// The window whose text is in a cell, unless that is its gutter, winbar or
   /// border. `textOffset` is how many columns the gutter takes.
   func windowOfText(

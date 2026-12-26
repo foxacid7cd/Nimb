@@ -11,6 +11,8 @@ Notable changes to Nimb. The format follows
 - Dim, blinking, concealed and overlined text, which programs in `:terminal` use
   and highlights can set. Blinking text is steady with Reduce motion on.
 - `:connect` reaches servers over TCP, such as `:connect 192.168.1.5:6666`.
+- `mousefocus` makes the window under the pointer the current one, and
+  `nomousehide` keeps the pointer visible while typing.
 
 ### Fixed
 

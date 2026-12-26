@@ -56,6 +56,32 @@ struct GridHitsTests {
     #expect(edge(column: 12, row: 1) == nil)
   }
 
+  @Test mutating func `the pointer focuses windows only with mousefocus, and not while a command is typed`() throws {
+    try harness.redraw(
+      Redraw.call("win_float_pos", float(grid: 3, window: 3), float(grid: 4, window: 0xFF)),
+      Redraw.call("mode_change", ["normal", 0]),
+      Redraw.flush,
+    )
+    #expect(harness.state.windowFocusedByPointer(inGridWithID: 2) == nil)
+
+    try harness.redraw(Redraw.call("option_set", ["mousefocus", true]), Redraw.flush)
+    #expect(harness.state.windowFocusedByPointer(inGridWithID: 2) == Self.window)
+    #expect(harness.state.windowFocusedByPointer(inGridWithID: 3) == .init(data: Data([3])))
+    #expect(harness.state.windowFocusedByPointer(inGridWithID: 4) == nil)
+    #expect(harness.state.windowFocusedByPointer(inGridWithID: 1) == nil)
+
+    for mode in ["cmdline_normal", "operator"] {
+      try harness.redraw(Redraw.call("mode_change", [.string(mode), 0]), Redraw.flush)
+      #expect(harness.state.windowFocusedByPointer(inGridWithID: 2) == nil)
+    }
+  }
+
+  @Test mutating func `the pointer hides while typing unless mousehide is off`() throws {
+    #expect(harness.state.hidesPointerWhileTyping)
+    try harness.redraw(Redraw.call("option_set", ["mousehide", false]), Redraw.flush)
+    #expect(!harness.state.hidesPointerWhileTyping)
+  }
+
   private func windowOfText(column: Int, row: Int, in gridID: Grid.ID = 2, textOffset: Int? = 0) -> References.Window? {
     harness.state.windowOfText(at: .init(column: column, row: row), inGridWithID: gridID) { _ in textOffset }
   }

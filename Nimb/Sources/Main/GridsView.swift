@@ -89,6 +89,7 @@ public class GridsView: NSView, Rendering {
   private var otherMouseInteractionTarget: GridView? = nil
   private var otherMouseButton = "middle"
   private var lastMouseMoveCell: (gridID: Grid.ID, cell: IntegerPoint)? = nil
+  private var lastPointerGridID: Grid.ID? = nil
   private var interpretingKeyEvent: NSEvent? = nil
   /// Fetched rather than pushed, and refreshed at most once a second, since the
   /// number column widens with the buffer and only matters under the pointer.
@@ -192,6 +193,7 @@ public class GridsView: NSView, Rendering {
     let target = gridView(for: event)
     updateMouseCursor(at: event.locationInWindow)
     reportMouseMove(with: event, over: target)
+    focusWindow(under: target)
   }
 
   override public func cursorUpdate(with event: NSEvent) {
@@ -199,6 +201,7 @@ public class GridsView: NSView, Rendering {
   }
 
   override public func mouseExited(with _: NSEvent) {
+    lastPointerGridID = nil
     hoveredLink = nil
     updateLinkUnderline()
   }
@@ -356,7 +359,9 @@ public class GridsView: NSView, Rendering {
       }
       return
     }
-    NSCursor.setHiddenUntilMouseMoves(true)
+    if isRendered, state.hidesPointerWhileTyping {
+      NSCursor.setHiddenUntilMouseMoves(true)
+    }
     if let chord, !hasMarkedText() {
       store.api.keyPressed(chord)
       return
@@ -603,6 +608,17 @@ public class GridsView: NSView, Rendering {
   private func windowID(at locationInWindow: NSPoint) -> References.Window? {
     gridView(at: convert(locationInWindow, from: nil))
       .flatMap { state.grids[$0.gridID]?.textWindowID }
+  }
+
+  /// Only as the pointer enters another window, so one reached from the keyboard stays current.
+  private func focusWindow(under target: GridView?) {
+    guard let gridID = target?.gridID, gridID != lastPointerGridID else {
+      return
+    }
+    lastPointerGridID = gridID
+    if let windowID = state.windowFocusedByPointer(inGridWithID: gridID) {
+      store.api.fastCall(APIFunctions.NvimSetCurrentWin(windowID: windowID))
+    }
   }
 
   /// Only with 'mousemoveevent' set, and once per cell rather than per point.
