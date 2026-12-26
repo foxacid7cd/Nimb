@@ -9,6 +9,9 @@ public enum NeovimNotification: Sendable, Equatable {
   /// Whether a buffer has unsaved changes.
   case modified(Bool)
   case progress(NimbProgress)
+  case image(NimbImage)
+  /// nil for all of them.
+  case imageRemoved(Int?)
   /// Whether the config draws the tabline itself.
   case customTabline(Bool)
   /// Stands in for tabline_update while it does.

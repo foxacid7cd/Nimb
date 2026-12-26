@@ -78,6 +78,7 @@ local function reset()
       package.loaded[name] = nil
     end
   end
+  package.loaded["vim.ui.img._kitty"] = nil
   vim.notify = originals.notify
   vim.rpcnotify = originals.rpcnotify
   vim.rpcrequest = originals.rpcrequest

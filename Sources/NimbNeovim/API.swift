@@ -74,6 +74,12 @@ public final class API: Sendable {
       case "nimb_progress":
         return try .progress(.init(nimbParameters: notification.parameters))
 
+      case "nimb_image":
+        return try .image(.init(nimbParameters: notification.parameters))
+
+      case "nimb_image_removed":
+        return .imageRemoved(notification.parameters.first?.integer)
+
       case "nimb_custom_tabline":
         return .customTabline(notification.parameters.first == .boolean(true))
 

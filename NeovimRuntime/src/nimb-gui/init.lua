@@ -841,6 +841,64 @@ local function follow_modified(channel, group)
   schedule()
 end
 
+---Has vim.ui.img show its images in Nimb. By itself it writes them to a terminal,
+---which one attached to the same server still gets.
+---@param channel integer
+local function show_images(channel)
+  -- A server older than the bundled one may lack it.
+  local ok, backend = pcall(require, "vim.ui.img._kitty")
+  if not ok then
+    return
+  end
+  local terminal = backend.terminal or backend
+
+  local function place(image, opts, data)
+    local function cells(value)
+      return type(value) == "number" and math.floor(value) or vim.NIL
+    end
+    pcall(
+      vim.rpcnotify,
+      channel,
+      "nimb_image",
+      image,
+      cells(opts.row),
+      cells(opts.col),
+      cells(opts.width),
+      cells(opts.height),
+      cells(opts.zindex),
+      data and vim.base64.encode(data) or vim.NIL
+    )
+  end
+
+  package.loaded["vim.ui.img._kitty"] = setmetatable({
+    terminal = terminal,
+    set = function(data, opts)
+      local image, placement = terminal.set(data, opts)
+      place(image, opts, data)
+      return image, placement
+    end,
+    update = function(image, placement, opts)
+      terminal.update(image, placement, opts)
+      place(image, opts)
+    end,
+    delete = function(image)
+      terminal.delete(image)
+      pcall(vim.rpcnotify, channel, "nimb_image_removed", image == math.huge and vim.NIL or image)
+    end,
+    supported = function(opts)
+      local asked = opts and opts.chan or channel
+      local is_shown = asked == channel
+        and vim.iter(vim.api.nvim_list_uis()):any(function(ui)
+          return ui.chan == channel
+        end)
+      if is_shown then
+        return true
+      end
+      return terminal.supported(opts)
+    end,
+  }, { __index = terminal })
+end
+
 ---Tells Nimb which file the current window shows, for the title bar icon and
 ---Open Recent, whenever that changes.
 ---@param channel integer
@@ -864,6 +922,7 @@ function M.attach(channel)
   follow_tabline(channel, group)
   forward_progress(channel, group)
   follow_modified(channel, group)
+  show_images(channel)
   M.find.attach(channel, group)
   vim.api.nvim_create_user_command("NimbSettings", function(opts)
     pcall(vim.rpcnotify, channel, "nimb_settings", opts.args)

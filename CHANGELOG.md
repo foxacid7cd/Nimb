@@ -15,6 +15,7 @@ Notable changes to Nimb. The format follows
   `nomousehide` keeps the pointer visible while typing.
 - Windows opened with `external = true` in `nvim_open_win()` show as macOS
   windows of their own. They were invisible, though they could take the cursor.
+- Images shown with `vim.ui.img`.
 
 ### Fixed
 

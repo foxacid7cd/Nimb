@@ -189,6 +189,20 @@ public final class Store: Sendable {
             case let .progress(progress):
               pendingActionsContinuation.yield(.single(Actions.SetProgress(value: progress)))
 
+            case let .image(image):
+              let picture = image.data.flatMap(PlacedImage.decode)
+              if image.data != nil, picture == nil {
+                logger.warning("vim.ui.img: could not read image \(image.id)")
+              }
+              pendingActionsContinuation.yield(.single(Actions.SetImage(
+                id: image.id,
+                placement: image.placement,
+                image: picture,
+              )))
+
+            case let .imageRemoved(id):
+              pendingActionsContinuation.yield(.single(Actions.RemoveImage(id: id)))
+
             case let .channelClosed(number):
               closedChannelNumber = number
             }

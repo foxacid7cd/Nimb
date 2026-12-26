@@ -19,6 +19,14 @@ struct NeovimNotificationTests {
     ("nimb_progress", ["1", true, 40], .progress(.init(id: "1", isRunning: true, percent: 40))),
     ("nimb_progress", ["1", true, 140], .progress(.init(id: "1", isRunning: true, percent: 100))),
     ("nimb_progress", ["a.b", false, .nil], .progress(.init(id: "a.b", isRunning: false))),
+    (
+      "nimb_image",
+      [9, 2, 3, 40, .nil, .nil, "UE5H"],
+      .image(.init(id: 9, placement: .init(row: 1, column: 2, columnsCount: 40), data: Data("PNG".utf8))),
+    ),
+    ("nimb_image", [9, .nil, .nil, .nil, 5, 6, .nil], .image(.init(id: 9, placement: .init(rowsCount: 5, zIndex: 6)))),
+    ("nimb_image_removed", [9], .imageRemoved(9)),
+    ("nimb_image_removed", [.nil], .imageRemoved(nil)),
     ("nimb_vim_entered", [], .vimEntered),
     ("nimb_settings", ["startup"], .settings("startup")),
     ("nimb_settings", [""], .settings(nil)),
@@ -66,6 +74,7 @@ struct NeovimNotificationTests {
     [2, "nimb_tabline", [1, "no list", 1, []]],
     [2, "nimb_tabline", []],
     [2, "nimb_progress", ["1"]],
+    [2, "nimb_image", [1]],
   ] as [Value])
   func `a malformed notification ends the stream with an error`(message: Value) async {
     await #expect(throws: Failure.self) { try await decoded(message) }

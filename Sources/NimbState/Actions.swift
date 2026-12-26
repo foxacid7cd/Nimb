@@ -53,6 +53,7 @@ public enum Actions {
         isStatusUpdated: true,
         isProgressUpdated: true,
         isModifiedUpdated: true,
+        isImagesUpdated: true,
       )
     }
   }

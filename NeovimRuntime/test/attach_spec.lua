@@ -70,6 +70,34 @@ describe("progress", function()
   end)
 end)
 
+describe("images", function()
+  it("reach Nimb as vim.ui.img shows, moves and removes them", function()
+    local calls = record_rpc()
+    M.attach(channel)
+    local id = vim.ui.img.set("\137PNG\0", { row = 2, col = 3, width = 4.5 })
+    vim.ui.img.set(id, { height = 6, zindex = 7 })
+    vim.ui.img.del(id)
+    vim.ui.img.set("other")
+    vim.ui.img.del(math.huge)
+
+    local placed = calls_to(calls, "nimb_image")
+    local image = placed[1][1]
+    eq({ image, 2, 3, 4, vim.NIL, vim.NIL, vim.base64.encode("\137PNG\0") }, placed[1])
+    eq({ image, 2, 3, 4, 6, 7, vim.NIL }, placed[2])
+    eq({ { image }, { vim.NIL } }, calls_to(calls, "nimb_image_removed"))
+  end)
+
+  it("are supported while Nimb is attached", function()
+    record_rpc()
+    M.attach(channel)
+    vim.api.nvim_list_uis = function()
+      return { { chan = channel } }
+    end
+    eq(true, vim.ui.img._supported())
+    eq(false, (vim.ui.img._supported({ chan = channel + 1 })))
+  end)
+end)
+
 describe("unsaved changes", function()
   local function reported(calls, count)
     vim.wait(1000, function()

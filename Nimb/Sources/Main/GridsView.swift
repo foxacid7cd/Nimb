@@ -112,6 +112,7 @@ public class GridsView: NSView, Rendering {
   private var hoveredLink: HoveredLink? = nil
   private var pressureMonitor: Any? = nil
   private var pressureStage = 0
+  private let imagesView = ImagesView()
   private let linkUnderlineView = NSView()
   private let dropHintView = DropHintView()
   private var draggedFilesCount = 0
@@ -137,6 +138,7 @@ public class GridsView: NSView, Rendering {
     messageSeparatorView.isHidden = true
     messageSeparatorView.clipsToBounds = true
     addSubview(messageSeparatorView)
+    addSubview(imagesView)
     markedTextView.isHidden = true
     addSubview(markedTextView)
     linkUnderlineView.wantsLayer = true
@@ -414,6 +416,7 @@ public class GridsView: NSView, Rendering {
   override public func setFrameSize(_ newSize: NSSize) {
     super.setFrameSize(newSize)
     surfaceView.frame = bounds
+    imagesView.frame = bounds
   }
 
   public func render() {
@@ -470,6 +473,11 @@ public class GridsView: NSView, Rendering {
       superview?.layoutSubtreeIfNeeded()
     }
 
+    // They are placed on the screen, not in a window.
+    if rootGridID == Grid.OuterID, updates.isImagesUpdated || !state.images.isEmpty {
+      imagesView.show(state.images, cellSize: state.font.cellSize, backingScale: backingScale)
+    }
+
     if
       !updatedLayoutGridIDs.isEmpty
       || updates.isGridsHierarchyUpdated
@@ -512,7 +520,7 @@ public class GridsView: NSView, Rendering {
       // the order above. Anything the arrangement leaves out — hidden
       // grids — keeps its relative position underneath.
       let ordered = Set(orderedGridViews.map(ObjectIdentifier.init))
-      let overlays: [NSView] = [linkUnderlineView, markedTextView, dropHintView]
+      let overlays: [NSView] = [imagesView, linkUnderlineView, markedTextView, dropHintView]
       let unvisited = subviews.filter { view in
         view !== surfaceView && !overlays.contains(view) && !ordered.contains(ObjectIdentifier(view))
       }

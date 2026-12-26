@@ -80,6 +80,7 @@ public struct State: Sendable {
     public var isStatusUpdated: Bool = false
     public var isProgressUpdated: Bool = false
     public var isModifiedUpdated: Bool = false
+    public var isImagesUpdated: Bool = false
     /// What `:messages` or `g<` asked to show, for the app to open.
     public var messageHistory: UIEvent.MsgHistoryShow? = nil
 
@@ -129,6 +130,7 @@ public struct State: Sendable {
       isStatusUpdated: Bool = false,
       isProgressUpdated: Bool = false,
       isModifiedUpdated: Bool = false,
+      isImagesUpdated: Bool = false,
       messageHistory: UIEvent.MsgHistoryShow? = nil,
     ) {
       self.needFlush = needFlush
@@ -165,6 +167,7 @@ public struct State: Sendable {
       self.isStatusUpdated = isStatusUpdated
       self.isProgressUpdated = isProgressUpdated
       self.isModifiedUpdated = isModifiedUpdated
+      self.isImagesUpdated = isImagesUpdated
       self.messageHistory = messageHistory
     }
 
@@ -204,6 +207,7 @@ public struct State: Sendable {
       isStatusUpdated = isStatusUpdated || other.isStatusUpdated
       isProgressUpdated = isProgressUpdated || other.isProgressUpdated
       isModifiedUpdated = isModifiedUpdated || other.isModifiedUpdated
+      isImagesUpdated = isImagesUpdated || other.isImagesUpdated
       messageHistory = other.messageHistory ?? messageHistory
     }
 
@@ -323,6 +327,9 @@ public struct State: Sendable {
 
   /// Whether a buffer has unsaved changes.
   public internal(set) var isModified = false
+
+  /// What vim.ui.img shows, by its own numbers.
+  public internal(set) var images: [Int: PlacedImage] = [:]
 
   /// Neovim's working directory, where file panels start.
   public var workingDirectory: String? = nil
@@ -489,6 +496,7 @@ public struct State: Sendable {
     check("status", updates.isStatusUpdated, status != previous.status)
     check("progress", updates.isProgressUpdated, progress != previous.progress)
     check("isModified", updates.isModifiedUpdated, isModified != previous.isModified)
+    check("images", updates.isImagesUpdated, images != previous.images)
 
     return undeclared
   }
