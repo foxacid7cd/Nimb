@@ -10,6 +10,12 @@ Notable changes to Nimb. The format follows
 
 - Dim, blinking, concealed and overlined text, which programs in `:terminal` use
   and highlights can set. Blinking text is steady with Reduce motion on.
+- `:connect` reaches servers over TCP, such as `:connect 192.168.1.5:6666`.
+
+### Fixed
+
+- `:restart` and `:connect` on a server reached with `:connect ssh://…` go through
+  the same SSH tunnel. Neovim was not told the address Nimb had connected to.
 
 ## [0.9.3] - 2026-12-26
 

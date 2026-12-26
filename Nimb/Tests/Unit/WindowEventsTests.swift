@@ -308,7 +308,7 @@ struct StateEventsTests {
     #expect(harness.state.pendingReattach == .init(address: "/tmp/nvim.sock", channelConfig: ["rpc": true], isRestart: true))
 
     try harness.redraw(Redraw.call("connect", ["127.0.0.1:6666"]), Redraw.flush)
-    #expect(harness.state.pendingReattach == .init(address: "127.0.0.1:6666"))
+    #expect(harness.state.pendingReattach == .init(address: "127.0.0.1:6666", channelConfig: ["addr": "127.0.0.1:6666"]))
     harness.expectClean()
   }
 

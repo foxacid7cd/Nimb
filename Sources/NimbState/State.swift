@@ -272,7 +272,7 @@ public struct State: Sendable {
 
   public struct PendingReattach: Sendable, Equatable {
     public var address: String
-    /// Channel properties `:restart` hands over, restored before attaching.
+    /// Channel properties to set before attaching.
     public var channelConfig: [Value: Value] = [:]
     /// `:restart` stops the new server again when the old one does not quit.
     public var isRestart = false

@@ -322,13 +322,18 @@ public final class Neovim: Sendable {
     -> Int
   {
     do {
-      let channel = try SocketChannel(path: address)
+      let channel = try await SocketChannel.connect(to: address)
       await onConnect()
       let channelNumber = api.rpc.reconnect(to: channel)
       try await sendClientInfo()
       try await installRuntime()
       if !channelConfig.isEmpty {
-        try await api.nvimChanSet(chan: 0, config: channelConfig)
+        do {
+          try await api.nvimChanSet(chan: 0, config: channelConfig)
+        } catch let error as NeovimError {
+          // Neovim before 0.13 has no channel properties, but attaches all the same.
+          logger.info("Could not set the channel properties: \(dumped(error.raw))")
+        }
       }
       try await attachUI(outerGridSize: outerGridSize)
       return channelNumber

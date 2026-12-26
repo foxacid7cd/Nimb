@@ -319,7 +319,10 @@ public extension Actions {
 
         case let .connect(batch):
           for params in batch {
-            state.pendingReattach = .init(address: params.serverAddr)
+            state.pendingReattach = .init(
+              address: params.serverAddr,
+              channelConfig: ["addr": .string(params.serverAddr)],
+            )
           }
           updates.isPendingReattachUpdated = true
 

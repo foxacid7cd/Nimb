@@ -811,6 +811,30 @@ struct NeovimIntegrationTests {
     #expect(server.isRunning)
   }
 
+  @Test func `connect moves the window to a server on TCP, which learns the address it was reached by`() async throws {
+    let server = NeovimSession()
+    try await server.waitUntil { $0.windowGrid != nil }
+    let address = try #require(await server.lua("return vim.fn.serverstart('127.0.0.1:0')").string)
+
+    let session = NeovimSession()
+    try await session.waitUntil { $0.windowGrid != nil }
+    _ = try? await session.neovim.api.nvimCommand(cmd: "connect \(address)")
+    #expect(try await session.termination().status == 0)
+    await #expect(throws: NeovimSession.Ended.self) {
+      try await session.waitUntil { _ in false }
+    }
+    let pendingReattach = try #require(session.state.pendingReattach)
+    #expect(pendingReattach.address == address)
+
+    _ = try await session.neovim.reattach(to: address, channelConfig: pendingReattach.channelConfig)
+    #expect(try await session.lua("return vim.fn.getpid()") == server.lua("return vim.fn.getpid()"))
+    let addresses = try await session.lua(
+      "return vim.tbl_map(function(ui) return vim.api.nvim_get_chan_info(ui.chan).addr or '' end, vim.api.nvim_list_uis())",
+    )
+    #expect(addresses.array?.compactMap(\.string).sorted() == ["", address])
+    _ = try await server.quit()
+  }
+
   @Test func `restart moves the window to a new server once the old one has quit`() async throws {
     let session = NeovimSession()
     try await session.waitUntil { $0.windowGrid != nil }
@@ -859,7 +883,7 @@ struct NeovimIntegrationTests {
       let failure = await #expect(throws: SocketChannel.ConnectionFailure.self) {
         try await session.neovim.reattach(to: address)
       }
-      #expect(failure?.path == address)
+      #expect(failure?.address == address)
       #expect(!session.neovim.consumeExpectedServerExit())
     }
     _ = try await session.quit()
