@@ -17,8 +17,8 @@ Neovim GUI for macOS
 </div>
 
 Nimb is a Mac app for Neovim. It uses your existing config and plugins, but the
-tabs and menus are native and the text is drawn with Metal. Neovim 0.13 is
-inside the app, so there is nothing else to install.
+menus are native and the text is drawn with Metal. Neovim 0.13 is inside the app,
+so there is nothing else to install.
 
 ![Nimb with two Lua files side by side](.github/screenshot.png)
 
