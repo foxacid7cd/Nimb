@@ -210,6 +210,32 @@ struct GridMetalSceneBuilderTests {
     )
   }
 
+  @Test func `extra cursors blink with the main one and scroll with the text`() throws {
+    let renderer = try #require(GridMetalRenderer.shared)
+    var session = Session(seed: 0)
+    _ = try session.harness.frame(
+      Redraw.call("mode_info_set", [true, [["cursor_shape": "block", "attr_id": 0]]]),
+      Redraw.call("mode_change", ["normal", 0]),
+      Redraw.call("grid_resize", [1, 10, 6]),
+      Redraw.call("win_pos", [1, Redraw.window(5), 0, 0, 10, 6]),
+      Redraw.call("default_colors_set", [0xDDDDDD, 0x202020, 0xFF0000, 0, 0]),
+      Redraw.line(row: 1, "abc"),
+      Redraw.flush,
+    )
+    session.harness.apply(Actions.SetExtraCursors(value: .init(
+      positions: [.init(data: .init([5])): [.init(column: 1, row: 1), .init(column: 0, row: 3)]],
+    )))
+    let builder = GridMetalSceneBuilder(renderer: renderer)
+    for (isShown, count) in [(true, 2), (false, 0), (true, 2)] {
+      let (snapshot, bounds) = try session.snapshot(cursorBlinkingPhase: isShown, scrolls: true)
+      let frame = try #require(builder.makeFrame(gridID: 1, snapshot: snapshot, updates: .init(), bounds: bounds, scale: 2))
+      #expect(frame.scene.extraCursorQuads.count == count)
+      #expect(frame.scene.extraCursorGlyphs.instances.isEmpty != isShown)
+      #expect(frame.scene.rowOffsets[GridMetalScene.extraCursorsSlot].y == GridMetalRowKind.scrolling.rawValue)
+      #expect(frame.scene.cursor == nil)
+    }
+  }
+
   @Test(arguments: [false, true])
   func `a blinked out cursor keeps its place only when filled`(isWindowKey: Bool) throws {
     let renderer = try #require(GridMetalRenderer.shared)

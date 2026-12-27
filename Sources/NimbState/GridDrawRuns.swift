@@ -17,6 +17,12 @@ public struct GridDrawRuns: Sendable {
 
   public var rowDrawRuns: [RowDrawRun]
   public var cursorDrawRun: CursorDrawRun? = nil
+  public var extraCursorDrawRuns: [CursorDrawRun] = []
+
+  /// Bottom to top.
+  public var cursorDrawRuns: [CursorDrawRun] {
+    extraCursorDrawRuns + (cursorDrawRun.map { [$0] } ?? [])
+  }
 
   public init(
     rowDrawRuns: [RowDrawRun],
@@ -778,6 +784,11 @@ public struct GlyphRun: @unchecked Sendable {
 }
 
 public struct CursorDrawRun: Sendable {
+  public struct Colors: Sendable {
+    public var foreground: Color
+    public var background: Color
+  }
+
   public var origin: IntegerPoint
   public var columnsCount: Int
   public var style: CursorStyle
@@ -789,6 +800,8 @@ public struct CursorDrawRun: Sendable {
   /// The glyphs of the whole shaped group under the cursor, relative to
   /// `parentOrigin`. A ligature can extend into a neighbouring part.
   public var parentGlyphRuns: [GlyphRun]? = nil
+  /// Instead of the highlight's.
+  public var ownColors: Colors? = nil
 
   public var rectangle: IntegerRectangle {
     .init(
@@ -979,6 +992,9 @@ public struct CursorDrawRun: Sendable {
   public func colors(with appearance: Appearance)
     -> (foreground: Color, background: Color)
   {
+    if let ownColors {
+      return (ownColors.foreground, ownColors.background)
+    }
     guard highlightID != .zero else {
       return (
         foreground: appearance.backgroundColor(for: parentDrawRun.highlightID),

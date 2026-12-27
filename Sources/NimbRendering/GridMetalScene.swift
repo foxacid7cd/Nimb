@@ -244,14 +244,17 @@ public struct GridMetalCursorShape {
 
 public struct GridMetalScene {
   public static let cursorSlot = 1
+  public static let extraCursorsSlot = 2
 
   /// How far each row slot has moved since its instances were built, and its
   /// GridMetalRowKind. The shader adds the offset, so scrolling a row costs one
-  /// float. Slot zero is reserved, slot one is the cursor's.
-  public var rowOffsets: [SIMD2<Float>] = [.zero, .zero]
+  /// float. Slot zero is reserved, the next two are for the cursors.
+  public var rowOffsets: [SIMD2<Float>] = [.zero, .zero, .zero]
   public var backgroundQuads: [GridMetalQuadInstance] = []
   public var decorationQuads: [GridMetalQuadInstance] = []
   public var glyphs = GridMetalGlyphs()
+  public var extraCursorQuads: [GridMetalQuadInstance] = []
+  public var extraCursorGlyphs = GridMetalGlyphs()
   public var cursorQuads: [GridMetalQuadInstance] = []
   public var cursorGlyphs = GridMetalGlyphs()
   public var cursor: GridMetalCursor? = nil

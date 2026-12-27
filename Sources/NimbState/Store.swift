@@ -203,6 +203,12 @@ public final class Store: Sendable {
             case let .imageRemoved(id):
               pendingActionsContinuation.yield(.single(Actions.RemoveImage(id: id)))
 
+            case let .cursors(cursors):
+              pendingActionsContinuation.yield(.single(Actions.SetExtraCursors(value: cursors)))
+
+            case let .languageMapping(isOn):
+              pendingActionsContinuation.yield(.single(Actions.SetLanguageMapping(isOn: isOn)))
+
             case let .channelClosed(number):
               closedChannelNumber = number
             }

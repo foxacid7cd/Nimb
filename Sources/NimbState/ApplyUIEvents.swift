@@ -455,6 +455,9 @@ public extension Actions {
           }
           updates.isErrorExitStatusUpdated = true
 
+        case .updateMenu:
+          updates.isMenuUpdated = true
+
         default:
           break
         }
@@ -468,6 +471,7 @@ public extension Actions {
       if needsMessagesLayout {
         state.layoutMessages(updates: &updates)
       }
+      state.layoutExtraCursors(updates: &updates)
 
       updates.isFromRedrawBatch = true
 

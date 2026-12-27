@@ -130,6 +130,10 @@ final class NeovimSession {
           neovim.api.setTablineExternal(!isCustom)
         case let .tabline(event):
           completedFrame = harness.apply(Actions.SetTabline(event: event)) != nil || completedFrame
+        case let .cursors(cursors):
+          completedFrame = harness.apply(Actions.SetExtraCursors(value: cursors)) != nil || completedFrame
+        case let .languageMapping(isOn):
+          completedFrame = harness.apply(Actions.SetLanguageMapping(isOn: isOn)) != nil || completedFrame
         case .channelClosed(channelNumber):
           throw Ended()
         default:
@@ -429,6 +433,82 @@ struct NeovimIntegrationTests {
     let link = try #require(GridLink.find(in: cells, at: 5, appearance: session.state.appearance))
     #expect(try link.target == .url(#require(URL(string: "https://example.com"))))
     #expect(link.columns == 4 ..< 8)
+    _ = try await session.quit()
+    session.harness.expectClean()
+  }
+
+  @Test func `every cursor of a multicursor session shows, as a cursor`() async throws {
+    let session = NeovimSession()
+    try await session.waitUntil { $0.windowGrid != nil }
+    let api = session.neovim.api
+    func waitForCursors(_ positions: [IntegerPoint]) async throws {
+      try await session.waitUntil { $0.windowGrid?.drawRuns.extraCursorDrawRuns.map(\.origin) == positions }
+    }
+    _ = try await session.lua("vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'one two', 'one two', 'one two' })")
+    api.input(text: "QjQj")
+    try await waitForCursors([.init(column: 0, row: 0), .init(column: 0, row: 1)])
+    let text = try #require(session.windowGrid?.drawRuns.extraCursorDrawRuns.first?.parentDrawRun)
+    #expect(text.highlightID == Highlight.defaultID)
+
+    api.input(text: "ve")
+    try await waitForCursors([.init(column: 2, row: 0), .init(column: 2, row: 1)])
+    _ = try await api.nvimInput(keys: "<Esc>A")
+    try await waitForCursors([.init(column: 7, row: 0), .init(column: 7, row: 1)])
+    #expect(session.windowGrid?.drawRuns.extraCursorDrawRuns.first?.style.cursorShape == .vertical)
+    _ = try await api.nvimInput(keys: "<Esc><C-l>")
+    try await waitForCursors([])
+    _ = try await session.quit()
+    session.harness.expectClean()
+  }
+
+  @Test func `the cursor shows whether lmap mappings apply`() async throws {
+    let session = NeovimSession()
+    try await session.waitUntil { $0.windowGrid != nil }
+    _ = try await session.lua("vim.cmd('lmap a b')")
+    _ = try await session.neovim.api.nvimInput(keys: "i<C-^>")
+    try await session.waitUntil { $0.state.isLanguageMappingOn }
+    _ = try await session.neovim.api.nvimInput(keys: "<Esc>")
+    try await session.waitUntil { !$0.state.isLanguageMappingOn }
+    _ = try await session.neovim.api.nvimInput(keys: "/")
+    try await session.waitUntil { $0.state.isLanguageMappingOn }
+    _ = try await session.neovim.api.nvimInput(keys: "<C-^>")
+    try await session.waitUntil { !$0.state.isLanguageMappingOn }
+    _ = try await session.quit()
+    session.harness.expectClean()
+  }
+
+  @Test func `menus are listed and run as if typed`() async throws {
+    let session = NeovimSession()
+    try await session.waitUntil { $0.windowGrid != nil }
+    let api = session.neovim.api
+    #expect(try await api.menus().isEmpty)
+    _ = try await session.lua("""
+    vim.cmd([[amenu 20.10 &Tools.&Add<Tab>:add Ahello<Esc>]])
+    vim.cmd([[tmenu Tools.Add Adds]])
+    vim.cmd([[amenu 20.20 Tools.-1- <Nop>]])
+    vim.cmd([[inoremenu 20.30 Tools.More.Type there]])
+    vim.cmd([[nmenu 20.40 Tools.Off :]])
+    vim.cmd([[menu disable Tools.Off]])
+    """)
+    let menus = try await api.menus()
+    #expect(menus.map(\.name) == ["Tools"])
+    guard case let .submenu(items)? = menus.first?.content, items.count == 4 else {
+      Issue.record("Unexpected menus \(menus)")
+      return
+    }
+    #expect(items[0] == .init(name: "Add", content: .item(modes: ["n", "v", "s", "o", "i", "c"]), keys: ":add", tip: "Adds"))
+    #expect(items[1].isSeparator)
+    #expect(items[2].content == .submenu([.init(name: "Type", content: .item(modes: ["i"]))]))
+    #expect(items[3].content == .item(modes: []))
+
+    api.runMenu(path: ["Tools", "Add"])
+    try await session.expectWindowText(["hello"])
+    api.runMenu(path: ["Tools", "More", "Type"])
+    api.runMenu(path: ["Tools", "Gone"])
+    api.input(text: "o")
+    try await session.waitUntil { $0.state.mode?.name == "insert" }
+    api.runMenu(path: ["Tools", "More", "Type"])
+    try await session.expectWindowText(["hello", "there"])
     _ = try await session.quit()
     session.harness.expectClean()
   }

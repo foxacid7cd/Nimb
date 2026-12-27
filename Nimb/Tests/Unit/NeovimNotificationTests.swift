@@ -26,6 +26,16 @@ struct NeovimNotificationTests {
     ),
     ("nimb_image", [9, .nil, .nil, .nil, 5, 6, .nil, .nil], .image(.init(id: 9, placement: .init(rowsCount: 5, zIndex: 6)))),
     ("nimb_image_removed", [9], .imageRemoved(9)),
+    (
+      "nimb_cursors",
+      [0x112233, .nil, [[5, 1, 2], [5, 3, 4]]],
+      .cursors(.init(
+        positions: [.init(data: Data([5])): [.init(column: 2, row: 1), .init(column: 4, row: 3)]],
+        foreground: 0x112233,
+      )),
+    ),
+    ("nimb_language_mapping", [true], .languageMapping(true)),
+    ("nimb_language_mapping", [false], .languageMapping(false)),
     ("nimb_image_removed", [.nil], .imageRemoved(nil)),
     ("nimb_vim_entered", [], .vimEntered),
     ("nimb_settings", ["startup"], .settings("startup")),
@@ -75,6 +85,8 @@ struct NeovimNotificationTests {
     [2, "nimb_tabline", []],
     [2, "nimb_progress", ["1"]],
     [2, "nimb_image", [1]],
+    [2, "nimb_cursors", [.nil, .nil]],
+    [2, "nimb_cursors", [.nil, .nil, [[5, 1]]]],
   ] as [Value])
   func `a malformed notification ends the stream with an error`(message: Value) async {
     await #expect(throws: Failure.self) { try await decoded(message) }

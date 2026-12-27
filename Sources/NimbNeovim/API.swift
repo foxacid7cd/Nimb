@@ -80,6 +80,12 @@ public final class API: Sendable {
       case "nimb_image_removed":
         return .imageRemoved(notification.parameters.first?.integer)
 
+      case "nimb_cursors":
+        return try .cursors(.init(nimbParameters: notification.parameters))
+
+      case "nimb_language_mapping":
+        return .languageMapping(notification.parameters.first == .boolean(true))
+
       case "nimb_custom_tabline":
         return .customTabline(notification.parameters.first == .boolean(true))
 

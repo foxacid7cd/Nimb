@@ -41,6 +41,67 @@ function M.window_kind(window)
   return r.success(buffer.buftype == "" and "" or buffer.filetype)
 end
 
+---The menus :menu made for the menu bar.
+function M.menus()
+  local function described(menu)
+    local modes = {}
+    for mode, mapping in pairs(menu.mappings or {}) do
+      if mapping.enabled == 1 then
+        table.insert(modes, mode)
+      end
+    end
+    return {
+      name = menu.name,
+      keys = menu.actext,
+      tip = menu.tooltip,
+      items = menu.submenus and vim.tbl_map(described, menu.submenus),
+      modes = modes,
+    }
+  end
+  local menus = vim.tbl_filter(function(menu)
+    local is_elsewhere = vim.iter({ "PopUp", "ToolBar", "WinBar" }):any(function(prefix)
+      return vim.startswith(menu.name, prefix)
+    end)
+    return menu.hidden == 0 and not is_elsewhere
+  end, vim.fn.menu_get(""))
+  return r.success(vim.tbl_map(described, menus))
+end
+
+local menu_modes = {
+  n = "n",
+  v = "v",
+  V = "v",
+  ["\22"] = "v",
+  s = "s",
+  S = "s",
+  ["\19"] = "s",
+  i = "i",
+  R = "i",
+  c = "c",
+  t = "tl",
+}
+
+---Types what a menu item stands for in the current mode.
+---@param path string[]
+function M.run_menu(path)
+  local menus, item = vim.fn.menu_get(""), nil
+  for _, name in ipairs(path) do
+    item = vim.iter(menus or {}):find(function(menu)
+      return menu.name == name
+    end)
+    if not item then
+      return
+    end
+    menus = item.submenus
+  end
+  local mode = vim.api.nvim_get_mode().mode
+  local key = vim.startswith(mode, "no") and "o" or menu_modes[mode:sub(1, 1)]
+  local mapping = item and item.mappings and item.mappings[key]
+  if mapping and mapping.enabled == 1 then
+    vim.api.nvim_feedkeys(vim.keycode(mapping.rhs), mapping.noremap == 1 and "n" or "m", false)
+  end
+end
+
 local visual_modes = selection.modes
 
 ---The visual selection, or the current line when nothing is selected.
@@ -942,6 +1003,109 @@ local function show_images(channel)
   }, { __index = terminal })
 end
 
+---Has Nimb draw the cursors of a multicursor session, in the shape of the main
+---one. By itself Neovim highlights their cells, as it still does with a terminal
+---attached to the same server.
+---@param channel integer
+---@param group integer
+local function show_multicursors(channel, group)
+  -- A server older than the bundled one may lack them.
+  local ok, mcursor = pcall(require, "vim._core.mcursor")
+  if not ok or not mcursor.tty_cursors then
+    return
+  end
+  local namespace = vim.api.nvim_create_namespace("nvim.multicursor")
+  -- Where their selections end, in Visual mode.
+  local visual_namespace = vim.api.nvim_create_namespace("nvim.multicursor.cursor")
+  local is_shown, was_attached = false, false
+  local reported = { vim.NIL, vim.NIL, {} }
+
+  local function add_cursors(window, cursors)
+    local buffer = vim.api.nvim_win_get_buf(window)
+    local function has_marks(marks)
+      return #vim.api.nvim_buf_get_extmarks(buffer, marks, 0, -1, { limit = 1 }) > 0
+    end
+    if not has_marks(namespace) then
+      return
+    end
+    local marks = has_marks(visual_namespace) and visual_namespace or namespace
+    local first, last = vim.fn.line("w0", window) - 1, vim.fn.line("w$", window) - 1
+    local top, left = unpack(vim.fn.win_screenpos(window))
+    local line_count = vim.api.nvim_buf_line_count(buffer)
+    for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buffer, marks, { first, 0 }, { last, -1 }, {})) do
+      if mark[2] < line_count then
+        local position = vim.fn.screenpos(window, mark[2] + 1, mark[3] + 1)
+        if position.row > 0 and position.col > 0 then
+          table.insert(cursors, { window, position.row - top, position.col - left })
+        end
+      end
+    end
+  end
+
+  local function report()
+    local cursors = {}
+    if is_shown then
+      for _, window in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+        add_cursors(window, cursors)
+      end
+    end
+    local foreground, background
+    if #cursors > 0 then
+      local highlight = vim.api.nvim_get_hl(0, { name = "MCursor", link = false })
+      foreground, background = highlight.fg, highlight.bg
+      if highlight.reverse then
+        foreground, background = background, foreground
+      end
+    end
+    local current = { foreground or vim.NIL, background or vim.NIL, cursors }
+    if not vim.deep_equal(current, reported) then
+      reported = current
+      pcall(vim.rpcnotify, channel, "nimb_cursors", unpack(current))
+    end
+  end
+
+  local function update()
+    local is_attached, has_terminal = false, false
+    for _, ui in ipairs(vim.api.nvim_list_uis()) do
+      is_attached = is_attached or ui.chan == channel
+      has_terminal = has_terminal or ui.stdout_tty
+    end
+    is_shown = is_attached and not has_terminal
+    if is_attached or was_attached then
+      mcursor.tty_cursors(is_shown)
+    end
+    was_attached = is_attached
+  end
+
+  vim.api.nvim_set_decoration_provider(vim.api.nvim_create_namespace("nimb-multicursors"), { on_end = report })
+  vim.api.nvim_create_autocmd({ "UIEnter", "UILeave" }, { group = group, callback = vim.schedule_wrap(update) })
+  update()
+end
+
+---Tells Nimb while :lmap mappings apply to what is typed, for the colour
+---'guicursor' can give the cursor then.
+---@param channel integer
+---@param group integer
+local function follow_language_mapping(channel, group)
+  local reported = false
+  local function report()
+    local mode = vim.fn.mode()
+    local setting = 0
+    if mode == "i" or mode == "R" then
+      setting = vim.bo.iminsert
+    elseif mode == "c" and vim.list_contains({ "/", "?", "@" }, vim.fn.getcmdtype()) then
+      setting = vim.bo.imsearch == -1 and vim.bo.iminsert or vim.bo.imsearch
+    end
+    local is_on = setting == 1
+    if is_on ~= reported then
+      reported = is_on
+      pcall(vim.rpcnotify, channel, "nimb_language_mapping", is_on)
+    end
+  end
+  -- CTRL-^ turns them on and off without an OptionSet.
+  vim.api.nvim_create_autocmd({ "ModeChanged", "SafeState" }, { group = group, callback = report })
+end
+
 ---Tells Nimb which file the current window shows, for the title bar icon and
 ---Open Recent, whenever that changes.
 ---@param channel integer
@@ -966,6 +1130,8 @@ function M.attach(channel)
   forward_progress(channel, group)
   follow_modified(channel, group)
   show_images(channel)
+  show_multicursors(channel, group)
+  follow_language_mapping(channel, group)
   M.find.attach(channel, group)
   vim.api.nvim_create_user_command("NimbSettings", function(opts)
     pcall(vim.rpcnotify, channel, "nimb_settings", opts.args)

@@ -55,12 +55,11 @@ public enum GridCoreGraphicsRenderer {
       }
     }
 
-    if
-      snapshot.cursorBlinkingPhase,
-      !snapshot.isBusy,
-      let cursorDrawRun = snapshot.drawRuns.cursorDrawRun,
-      boundingRect.contains(cursorDrawRun.origin)
-    {
+    guard snapshot.cursorBlinkingPhase, !snapshot.isBusy else {
+      return
+    }
+    for cursorDrawRun in snapshot.drawRuns.cursorDrawRuns where boundingRect.contains(cursorDrawRun.origin) {
+      ctx.saveGState()
       cursorDrawRun.draw(
         to: ctx,
         font: snapshot.font,
@@ -68,6 +67,7 @@ public enum GridCoreGraphicsRenderer {
         upsideDownTransform: snapshot.upsideDownTransform,
         isWindowKey: snapshot.isWindowKey,
       )
+      ctx.restoreGState()
     }
   }
 
@@ -107,15 +107,11 @@ public enum GridCoreGraphicsRenderer {
       }
     }
 
-    if
-      let cursorDrawRun = snapshot.drawRuns.cursorDrawRun,
-      updates.isCursorBlinkingPhaseUpdated || updates.isBusyUpdated
-      || updates.isWindowKeyUpdated
-    {
-      dirtyRects.append(
+    if updates.isCursorBlinkingPhaseUpdated || updates.isBusyUpdated || updates.isWindowKeyUpdated {
+      dirtyRects += snapshot.drawRuns.cursorDrawRuns.map { cursorDrawRun in
         (cursorDrawRun.rectangle * snapshot.font.cellSize)
-          .applying(upsideDownTransform),
-      )
+          .applying(upsideDownTransform)
+      }
     }
 
     return dirtyRects

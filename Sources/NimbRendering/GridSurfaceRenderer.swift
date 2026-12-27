@@ -34,6 +34,8 @@ public final class GridSurfaceRenderer {
       case glyphs
       case cursorQuads
       case cursorGlyphs
+      case extraCursorQuads
+      case extraCursorGlyphs
       case rowOffsets
     }
 
@@ -853,6 +855,25 @@ public final class GridSurfaceRenderer {
       renderer: renderer,
       bufferCache: bufferCache,
       revision: metalFrame.staticRevision,
+      rowOffsetsBuffer: rowOffsetsBuffer,
+      atlasTextures: metalFrame.atlasTextures,
+      encoder: encoder,
+    )
+    encodeQuadInstances(
+      metalFrame.scene.extraCursorQuads,
+      kind: .extraCursorQuads,
+      uniforms: uniforms,
+      renderer: renderer,
+      bufferCache: bufferCache,
+      rowOffsetsBuffer: rowOffsetsBuffer,
+      encoder: encoder,
+    )
+    encodeGlyphInstances(
+      metalFrame.scene.extraCursorGlyphs,
+      kind: .extraCursorGlyphs,
+      uniforms: uniforms,
+      renderer: renderer,
+      bufferCache: bufferCache,
       rowOffsetsBuffer: rowOffsetsBuffer,
       atlasTextures: metalFrame.atlasTextures,
       encoder: encoder,

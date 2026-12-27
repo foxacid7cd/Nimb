@@ -20,6 +20,21 @@ public struct Mode: Sendable, Equatable {
   public var name: String
   public var cursorStyleIndex: Int
 
+  /// The modes of menu_get() this may be. Neovim gives Select mode as Visual.
+  public var menuModes: Set<String> {
+    switch name {
+    case "normal": ["n"]
+    case "visual",
+         "visual_select": ["v", "s"]
+    case "insert",
+         "replace": ["i"]
+    case "operator": ["o"]
+    case "terminal": ["tl"]
+    case let name where name.hasPrefix("cmdline_"): ["c"]
+    default: []
+    }
+  }
+
   public init(
     name: String,
     cursorStyleIndex: Int,

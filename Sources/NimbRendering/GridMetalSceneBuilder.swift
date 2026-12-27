@@ -71,8 +71,8 @@ public final class GridMetalSceneBuilder {
 
   /// Row slots handed out to cached rows, and the ones going spare. A slot is
   /// baked into the row's instances, so it outlives scrolling. Zero and the
-  /// cursor's are reserved.
-  private var nextSlot = GridMetalScene.cursorSlot + 1
+  /// cursors' are reserved.
+  private var nextSlot = GridMetalScene.extraCursorsSlot + 1
   private var freeSlots: [Int] = []
 
   public init(renderer: GridMetalRenderer) {
@@ -214,7 +214,7 @@ public final class GridMetalSceneBuilder {
     {
       renderStats.count(.staticScenesReused)
       frameScroll = (scrollRegion, scrollRegion == nil ? nil : 0, false)
-      appendCursorIfVisible(
+      appendCursorsIfVisible(
         snapshot: snapshot,
         boundingRect: boundingRect,
         glyphAtlas: glyphAtlas,
@@ -336,11 +336,17 @@ public final class GridMetalSceneBuilder {
       forSlot: GridMetalScene.cursorSlot,
       in: &scene,
     )
+    setRowOffset(
+      0,
+      kind: snapshot.scrollRows == nil ? .fixed : .scrolling,
+      forSlot: GridMetalScene.extraCursorsSlot,
+      in: &scene,
+    )
 
     cachedStaticScene = scene
     cachedStaticBounds = bounds
     staticRevision = Self.lastRevision.wrappingAdd(1, ordering: .relaxed).newValue
-    appendCursorIfVisible(
+    appendCursorsIfVisible(
       snapshot: snapshot,
       boundingRect: boundingRect,
       glyphAtlas: glyphAtlas,
@@ -352,29 +358,53 @@ public final class GridMetalSceneBuilder {
     return scene
   }
 
-  private func appendCursorIfVisible(
+  private func appendCursorsIfVisible(
     snapshot: GridDrawSnapshot,
     boundingRect: IntegerRectangle,
     glyphAtlas: GridMetalGlyphAtlas,
     scale: CGFloat,
     to scene: inout GridMetalScene,
   ) {
+    // Hidden while Neovim is busy, as busy_start asks. Not tied to the
+    // mouse: 'mouse' being off says nothing about the cursor.
+    let isShown = snapshot.cursorBlinkingPhase && !snapshot.isBusy
+    if isShown {
+      for cursorDrawRun in snapshot.drawRuns.extraCursorDrawRuns where boundingRect.contains(cursorDrawRun.origin) {
+        appendCursorInstances(
+          cursorDrawRun,
+          snapshot: snapshot,
+          glyphAtlas: glyphAtlas,
+          scale: scale,
+          rowSlot: GridMetalScene.extraCursorsSlot,
+          quads: &scene.extraCursorQuads,
+          glyphs: &scene.extraCursorGlyphs,
+        )
+      }
+    }
+
     guard
       let cursorDrawRun = snapshot.drawRuns.cursorDrawRun,
       boundingRect.contains(cursorDrawRun.origin)
     else {
       return
     }
+    let isHollow = !snapshot.isWindowKey && cursorDrawRun.isHollowWhenInactive
+    // A filled cursor is drawn over the grids, which decide whether a hidden one shows.
+    guard isShown || !isHollow else {
+      return
+    }
     appendCursorInstances(
       cursorDrawRun,
-      // Hidden while Neovim is busy, as busy_start asks. Not tied to the
-      // mouse: 'mouse' being off says nothing about the cursor.
-      isShown: snapshot.cursorBlinkingPhase && !snapshot.isBusy,
       snapshot: snapshot,
       glyphAtlas: glyphAtlas,
       scale: scale,
-      to: &scene,
+      rowSlot: GridMetalScene.cursorSlot,
+      quads: &scene.cursorQuads,
+      glyphs: &scene.cursorGlyphs,
     )
+    if !isHollow {
+      scene.cursor = .init(quad: scene.cursorQuads[scene.cursorQuads.count - 1], isHidden: !isShown)
+    }
   }
 
   /// Turns one row into instances, in the coordinates given by `rowOrigin`.
@@ -628,11 +658,12 @@ public final class GridMetalSceneBuilder {
 
   private func appendCursorInstances(
     _ cursorDrawRun: CursorDrawRun,
-    isShown: Bool,
     snapshot: GridDrawSnapshot,
     glyphAtlas: GridMetalGlyphAtlas,
     scale: CGFloat,
-    to scene: inout GridMetalScene,
+    rowSlot: Int,
+    quads: inout [GridMetalQuadInstance],
+    glyphs: inout GridMetalGlyphs,
   ) {
     let (cursorForegroundColor, cursorBackgroundColor) = cursorDrawRun
       .colors(with: snapshot.appearance)
@@ -643,21 +674,11 @@ public final class GridMetalSceneBuilder {
       .applying(snapshot.upsideDownTransform)
 
     let isHollow = !snapshot.isWindowKey && cursorDrawRun.isHollowWhenInactive
-    // A filled cursor is drawn over the grids, which decide whether a hidden one shows.
-    guard isShown || !isHollow else {
-      return
-    }
-
     let cursorRects = isHollow
       ? cursorDrawRun.outlineRects(of: cursorRect, thickness: 1 / max(scale, 1))
       : [cursorRect]
     for rect in cursorRects {
-      scene.cursorQuads.append(
-        quadInstance(rect: rect, color: cursorBackgroundColor.metal, rowSlot: GridMetalScene.cursorSlot),
-      )
-    }
-    if !isHollow {
-      scene.cursor = .init(quad: scene.cursorQuads[scene.cursorQuads.count - 1], isHidden: !isShown)
+      quads.append(quadInstance(rect: rect, color: cursorBackgroundColor.metal, rowSlot: rowSlot))
     }
 
     // A hollow cursor leaves the row's own text showing through, so there is
@@ -683,9 +704,9 @@ public final class GridMetalSceneBuilder {
         cellWidth: snapshot.font.cellWidth,
         glyphAtlas: glyphAtlas,
         scale: scale,
-        rowSlot: GridMetalScene.cursorSlot,
+        rowSlot: rowSlot,
         clipRect: cursorRect,
-        to: &scene.cursorGlyphs,
+        to: &glyphs,
       )
     }
   }

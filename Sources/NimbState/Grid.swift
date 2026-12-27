@@ -511,6 +511,19 @@ public struct Grid: Sendable, Identifiable {
         appearance: appearance,
       )
     }
+    drawRuns.extraCursorDrawRuns = drawRuns.extraCursorDrawRuns.compactMap { cursorDrawRun in
+      var drawRun = CursorDrawRun(
+        layout: layout,
+        rowDrawRuns: drawRuns.rowDrawRuns,
+        origin: cursorDrawRun.origin,
+        columnsCount: cursorDrawRun.columnsCount,
+        style: cursorDrawRun.style,
+        font: font,
+        appearance: appearance,
+      )
+      drawRun?.ownColors = cursorDrawRun.ownColors
+      return drawRun
+    }
   }
 
   public mutating func refreshDrawRuns(

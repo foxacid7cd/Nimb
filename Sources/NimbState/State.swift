@@ -81,6 +81,7 @@ public struct State: Sendable {
     public var isProgressUpdated: Bool = false
     public var isModifiedUpdated: Bool = false
     public var isImagesUpdated: Bool = false
+    public var isMenuUpdated: Bool = false
     /// What `:messages` or `g<` asked to show, for the app to open.
     public var messageHistory: UIEvent.MsgHistoryShow? = nil
 
@@ -131,6 +132,7 @@ public struct State: Sendable {
       isProgressUpdated: Bool = false,
       isModifiedUpdated: Bool = false,
       isImagesUpdated: Bool = false,
+      isMenuUpdated: Bool = false,
       messageHistory: UIEvent.MsgHistoryShow? = nil,
     ) {
       self.needFlush = needFlush
@@ -168,6 +170,7 @@ public struct State: Sendable {
       self.isProgressUpdated = isProgressUpdated
       self.isModifiedUpdated = isModifiedUpdated
       self.isImagesUpdated = isImagesUpdated
+      self.isMenuUpdated = isMenuUpdated
       self.messageHistory = messageHistory
     }
 
@@ -208,6 +211,7 @@ public struct State: Sendable {
       isProgressUpdated = isProgressUpdated || other.isProgressUpdated
       isModifiedUpdated = isModifiedUpdated || other.isModifiedUpdated
       isImagesUpdated = isImagesUpdated || other.isImagesUpdated
+      isMenuUpdated = isMenuUpdated || other.isMenuUpdated
       messageHistory = other.messageHistory ?? messageHistory
     }
 
@@ -330,6 +334,9 @@ public struct State: Sendable {
 
   /// What vim.ui.img shows, by its own numbers.
   public internal(set) var images: [Int: PlacedImage] = [:]
+  public internal(set) var extraCursors = NimbCursors()
+  /// Whether :lmap mappings apply, which the cursor can show by its colour.
+  public internal(set) var isLanguageMappingOn = false
 
   /// Neovim's working directory, where file panels start.
   public var workingDirectory: String? = nil
@@ -379,7 +386,11 @@ public struct State: Sendable {
       return nil
     }
 
-    return modeInfo.cursorStyles[mode.cursorStyleIndex]
+    var style = modeInfo.cursorStyles[mode.cursorStyleIndex]
+    if isLanguageMappingOn {
+      style.attrID = style.attrIDLm ?? style.attrID
+    }
+    return style
   }
 
   public var isMouseUserInteractionEnabled: Bool {
@@ -462,6 +473,7 @@ public struct State: Sendable {
     check("font", updates.isFontUpdated, font != previous.font)
     check("mode", updates.isModeUpdated, mode != previous.mode)
     check("cursor", updates.isCursorUpdated, cursor != previous.cursor)
+    check("isLanguageMappingOn", updates.isCursorUpdated, isLanguageMappingOn != previous.isLanguageMappingOn)
     check("tabline", updates.tabline.hasUpdates, tabline != previous.tabline)
     check(
       "cursorBlinkingPhase",

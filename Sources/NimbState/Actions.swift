@@ -54,6 +54,7 @@ public enum Actions {
         isProgressUpdated: true,
         isModifiedUpdated: true,
         isImagesUpdated: true,
+        isMenuUpdated: true,
       )
     }
   }

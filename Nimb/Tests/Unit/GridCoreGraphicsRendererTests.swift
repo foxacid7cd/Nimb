@@ -120,6 +120,26 @@ struct GridCoreGraphicsRendererTests {
     #expect(try center(of: cell, in: draw()) == .background)
   }
 
+  @Test mutating func `extra cursors are drawn along with the main one`() throws {
+    let first = IntegerPoint(column: 1, row: 0)
+    let second = IntegerPoint(column: 2, row: 2)
+    try harness.redraw(
+      Redraw.call("win_pos", [1, Redraw.window(5), 0, 0, .integer(Self.columns), .integer(Self.rows)]),
+      Redraw.call("grid_cursor_goto", [1, 1, 1]),
+      Redraw.flush,
+    )
+    harness.apply(Actions.SetExtraCursors(value: .init(
+      positions: [.init(data: .init([5])): [first, second]],
+      background: 0xFF0000,
+    )))
+    let image = try draw()
+    #expect(center(of: first, in: image) == .highlighted)
+    #expect(center(of: second, in: image) == .highlighted)
+    #expect(center(of: .init(column: 1, row: 1), in: image) == .foreground)
+    #expect(try !draw(cursorBlinkingPhase: false).joined().contains(.highlighted))
+    #expect(try dirtyRects(.init(isCursorBlinkingPhaseUpdated: true)).count == 3)
+  }
+
   @Test mutating func `only what changed needs drawing again`() throws {
     try harness.redraw(Redraw.call("grid_cursor_goto", [1, 2, 3]), Redraw.flush)
     #expect(try dirtyRects(.init()).isEmpty)

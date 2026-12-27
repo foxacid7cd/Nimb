@@ -12,6 +12,9 @@ public enum NeovimNotification: Sendable, Equatable {
   case image(NimbImage)
   /// nil for all of them.
   case imageRemoved(Int?)
+  case cursors(NimbCursors)
+  /// Whether :lmap mappings apply to what is typed now.
+  case languageMapping(Bool)
   /// Whether the config draws the tabline itself.
   case customTabline(Bool)
   /// Stands in for tabline_update while it does.

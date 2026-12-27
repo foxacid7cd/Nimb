@@ -17,6 +17,13 @@ Notable changes to Nimb. The format follows
   windows of their own. They were invisible, though they could take the cursor.
   Each opens where you last left one of its filetype, with the size you gave it.
 - Images shown with `vim.ui.img`.
+- The menus of `:menu` show in the menu bar. Items that do nothing in the current
+  mode are dimmed.
+- The cursors of a multicursor session are drawn as cursors: in the shape of the
+  main one, blinking with it, in the colours of `MCursor`. They were highlighted
+  cells, whatever the mode.
+- The cursor takes the second highlight in `guicursor`, such as `lCursor`, while
+  `:lmap` mappings apply.
 
 ### Fixed
 

@@ -91,6 +91,16 @@ public extension API {
     )?.string
   }
 
+  /// The menus :menu made for the menu bar.
+  func menus() async throws -> [NimbMenu] {
+    try await nimb(method: "menus")?.array?.map(NimbMenu.init) ?? []
+  }
+
+  /// `path` is the names of the menus down to the item, and its own.
+  func runMenu(path: [String]) {
+    nimbFast(method: "run_menu", parameters: [.array(path.map(Value.string))])
+  }
+
   func resolvePath(_ path: String, in windowID: References.Window) async throws -> String? {
     try await nimb(
       method: "resolve_path",

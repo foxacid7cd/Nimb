@@ -17,6 +17,10 @@ final class MainMenuController: NSObject, Rendering {
   var store: Store! = nil {
     didSet {
       helpSearch.setAPI(store.api)
+      if store !== oldValue {
+        neovimMenus.show([], in: menu, before: NSApplication.shared.windowsMenu)
+        needsNeovimMenus = true
+      }
     }
   }
 
@@ -88,6 +92,12 @@ final class MainMenuController: NSObject, Rendering {
     self?.store.api.nimbFast(method: "help", parameters: [.string(tag)])
   }
 
+  private lazy var neovimMenus = NeovimMenus { [weak self] path in
+    self?.store.api.runMenu(path: path)
+  }
+
+  private var needsNeovimMenus = false
+  private var neovimMenusTask: Task<Void, Never>? = nil
   private var actionTask: Task<Void, Never>? = nil
   private var guifontAnnouncementTask: Task<Void, Never>? = nil
 
@@ -244,7 +254,16 @@ final class MainMenuController: NSObject, Rendering {
     }
   }
 
-  func render() { }
+  func render() {
+    neovimMenus.modes = state.mode?.menuModes ?? []
+    if updates.isMenuUpdated || updates.isVimEnteredUpdated {
+      needsNeovimMenus = true
+    }
+    if needsNeovimMenus, state.isVimEntered {
+      needsNeovimMenus = false
+      loadNeovimMenus()
+    }
+  }
 
   /// Also what `:set guifont=*` opens, as it does in other GUIs.
   @objc func handleFont() {
@@ -252,6 +271,22 @@ final class MainMenuController: NSObject, Rendering {
     fontManager.target = self
     fontManager.setSelectedFont(state.latestFont.appKit(), isMultiple: false)
     fontManager.fontPanel(true)!.makeKeyAndOrderFront(nil)
+  }
+
+  /// Once the last of them is made: Neovim says so for each item.
+  private func loadNeovimMenus() {
+    let store = store!
+    neovimMenusTask?.cancel()
+    neovimMenusTask = Task {
+      guard
+        await (try? Task.sleep(for: .milliseconds(50))) != nil,
+        let menus = try? await store.api.menus(),
+        !Task.isCancelled, store === self.store
+      else {
+        return
+      }
+      neovimMenus.show(menus, in: menu, before: NSApplication.shared.windowsMenu)
+    }
   }
 
   @objc private func handleSettings() {
