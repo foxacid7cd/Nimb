@@ -3,10 +3,9 @@
 import AppKit
 import NimbState
 
-/// The glass every panel is made of, as the system has it set.
+/// The frosted sheet every panel is made of.
 class PanelMaterialView: NSView {
   private enum Material {
-    case glass
     case blur
     case solid
   }
@@ -19,9 +18,6 @@ class PanelMaterialView: NSView {
       !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
     else {
       return .solid
-    }
-    if #available(macOS 26, *) {
-      return .glass
     }
     return .blur
   }
@@ -58,6 +54,11 @@ class PanelMaterialView: NSView {
     borderView.layer!.cornerCurve = .continuous
     borderView.layer!.borderWidth = 0.5
     addSubview(borderView)
+    let shadow = NSShadow()
+    shadow.shadowColor = .black.withAlphaComponent(0.2)
+    shadow.shadowBlurRadius = 12
+    shadow.shadowOffset = .init(width: 0, height: 3)
+    self.shadow = shadow
   }
 
   @available(*, unavailable)
@@ -97,12 +98,8 @@ class PanelMaterialView: NSView {
       self.material = material
       replaceMaterialView(for: material)
     }
-    let color = appearance.panelBackgroundColor.appKit
-    if #available(macOS 26, *), let glassView = materialView as? NSGlassEffectView {
-      glassView.tintColor = color.withAlphaComponent(0.45)
-    } else {
-      contentView.layer!.backgroundColor = color.withAlphaComponent(material == .solid ? 1 : 0.45).cgColor
-    }
+    contentView.layer!.backgroundColor = appearance.panelBackgroundColor.appKit
+      .withAlphaComponent(material == .solid ? 1 : 0.62).cgColor
   }
 
   func fadeIn() {
@@ -122,38 +119,22 @@ class PanelMaterialView: NSView {
     contentView.removeFromSuperview()
     materialView?.removeFromSuperview()
     contentView.wantsLayer = true
-    contentView.layer!.backgroundColor = nil
 
     let materialView: NSView
-    if #available(macOS 26, *), material == .glass {
-      let glassView = NSGlassEffectView()
-      glassView.cornerRadius = Self.cornerRadius
-      glassView.contentView = contentView
-      materialView = glassView
-    } else if material == .blur {
+    if material == .blur {
       let effectView = NSVisualEffectView()
       effectView.material = .menu
       effectView.blendingMode = .withinWindow
       effectView.state = .active
-      effectView.addSubview(contentView)
       materialView = effectView
     } else {
       materialView = NSView()
-      materialView.addSubview(contentView)
     }
-    if material != .glass {
-      materialView.wantsLayer = true
-      materialView.layer!.cornerRadius = Self.cornerRadius
-      materialView.layer!.cornerCurve = .continuous
-      materialView.layer!.masksToBounds = true
-      let shadow = NSShadow()
-      shadow.shadowColor = .black.withAlphaComponent(0.2)
-      shadow.shadowBlurRadius = 12
-      shadow.shadowOffset = .init(width: 0, height: 3)
-      self.shadow = shadow
-    } else {
-      shadow = nil
-    }
+    materialView.addSubview(contentView)
+    materialView.wantsLayer = true
+    materialView.layer!.cornerRadius = Self.cornerRadius
+    materialView.layer!.cornerCurve = .continuous
+    materialView.layer!.masksToBounds = true
     materialView.frame = bounds
     contentView.frame = bounds
     addSubview(materialView, positioned: .below, relativeTo: borderView)

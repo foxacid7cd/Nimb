@@ -20,9 +20,9 @@ Notable changes to Nimb. The format follows
   goes on to them.
 - **Floating command line** is on unless you turned it off: the command line shows
   near the top of the window and messages in a corner, instead of in the last row.
-- The floating command line, its completions and messages show on panels of Liquid
-  Glass, tinted by the colorscheme; before macOS 26 on blurred ones. They are
-  solid with Reduce transparency on or "Frosted floating windows" off.
+- The floating command line, its completions and messages show on frosted panels in
+  the colorscheme's colors. They are solid with Reduce transparency on or
+  "Frosted floating windows" off.
 - Completions list inside the command line's panel, with their number.
 - Each message has a card of its own, with an icon for warnings and errors. Output
   too long for one says how many lines are left and has a button for `g<`.
