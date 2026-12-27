@@ -540,49 +540,6 @@ public final class GridMetalRenderer: @unchecked Sendable {
     return float4(mix(behind, in.color.rgb, in.color.a * glass.tint), 1.0);
   }
 
-  struct Card {
-    float4 rect;
-    float4 borderColor;
-    float cornerRadius;
-    float borderWidth;
-    float shadowDeviation;
-    float shadowOffset;
-    float shadowOpacity;
-    float blurDeviation;
-    float opacity;
-  };
-
-  static float4 gaussianIntegral(float4 x) {
-    float4 a = abs(x);
-    float4 b = 1.0 + (0.278393 + (0.230389 + 0.078108 * a * a) * a) * a;
-    b *= b;
-    return 0.5 + 0.5 * (sign(x) - sign(x) / (b * b));
-  }
-
-  // A window cut to a rounded shape, with a border inside its edge and a shadow
-  // outside. `source` is blurred across already, and gets blurred down here.
-  fragment float4 cardFragment(
-    float4 position [[position]],
-    texture2d<float> source [[texture(0)]],
-    constant Card &card [[buffer(0)]]
-  ) {
-    float2 p = position.xy;
-    float2 halfSize = 0.5 * (card.rect.zw - card.rect.xy);
-    float2 q = abs(p - card.rect.xy - halfSize) - halfSize + card.cornerRadius;
-    float distance = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - card.cornerRadius;
-    float coverage = saturate(0.5 - distance);
-    float3 color = float3(0.0);
-    if (coverage > 0.0) {
-      color = blurred(p, source, float2(0.0, card.blurDeviation)).rgb;
-      color = mix(color, card.borderColor.rgb, card.borderColor.a * saturate(distance + card.borderWidth + 0.5));
-    }
-    p.y -= card.shadowOffset;
-    float4 edges = float4(p - card.rect.xy, p - card.rect.zw) * (M_SQRT1_2_F / card.shadowDeviation);
-    float4 integral = gaussianIntegral(edges);
-    float shadow = (integral.x - integral.z) * (integral.y - integral.w) * card.shadowOpacity;
-    return float4(color * coverage, mix(shadow, 1.0, coverage)) * card.opacity;
-  }
-
   // A copy that lets through what is there.
   fragment float4 fadeFragment(
     float4 position [[position]],
@@ -612,8 +569,6 @@ public final class GridMetalRenderer: @unchecked Sendable {
   public let glassPipelineState: MTLRenderPipelineState
   /// A floating window that is opening or closing.
   public let fadePipelineState: MTLRenderPipelineState
-  /// The command line, with its rounded shape, border and shadow.
-  public let cardPipelineState: MTLRenderPipelineState
   public let glyphSamplerState: MTLSamplerState
 
   private let glyphAtlases = Mutex<[Int: GridMetalGlyphAtlas]>([:])
@@ -648,8 +603,7 @@ public final class GridMetalRenderer: @unchecked Sendable {
       let backdropShrinkFragment = library.makeFunction(name: "backdropShrinkFragment"),
       let backdropBlurFragment = library.makeFunction(name: "backdropBlurFragment"),
       let glassFragment = library.makeFunction(name: "glassFragment"),
-      let fadeFragment = library.makeFunction(name: "fadeFragment"),
-      let cardFragment = library.makeFunction(name: "cardFragment")
+      let fadeFragment = library.makeFunction(name: "fadeFragment")
     else {
       logger.error("Metal shader entry points missing")
       return nil
@@ -757,12 +711,6 @@ public final class GridMetalRenderer: @unchecked Sendable {
         fragmentFunction: fadeFragment,
         premultiplied: true,
       )
-      cardPipelineState = try Self.makePipelineState(
-        device: device,
-        vertexFunction: screenVertex,
-        fragmentFunction: cardFragment,
-        premultiplied: true,
-      )
     } catch {
       logger.error("Metal floating window pipeline creation failed: \(error.localizedDescription)")
       return nil
@@ -808,7 +756,7 @@ public final class GridMetalRenderer: @unchecked Sendable {
     descriptor.colorAttachments[0].rgbBlendOperation = .add
     descriptor.colorAttachments[0].alphaBlendOperation = .add
     descriptor.colorAttachments[0].sourceRGBBlendFactor = premultiplied ? .one : .sourceAlpha
-    descriptor.colorAttachments[0].sourceAlphaBlendFactor = premultiplied ? .one : .sourceAlpha
+    descriptor.colorAttachments[0].sourceAlphaBlendFactor = .one
     descriptor.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
     descriptor.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
     return try device.makeRenderPipelineState(descriptor: descriptor)

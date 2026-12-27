@@ -162,13 +162,11 @@ struct GridSurfaceRendererTests {
     #expect(picture[7.5, 8] == Self.blue)
   }
 
-  @Test func `the command line is a card with round corners and a shadow`() throws {
-    let below = grid(1, at: Self.bounds, Self.green)
-    let commandLine = grid(Grid.CommandLineID, at: .init(x: 4, y: 4, width: 24, height: 24), Self.white)
-    let picture = try draw([below], layers: [[float(commandLine)]])
-    #expect(picture[16, 16] == Self.white)
-    #expect(picture[4, 4].x == 0 && picture[27.5, 27.5].x == 0)
-    #expect(picture[16, 3].x == 0 && picture[16, 3].y < 1)
+  @Test func `a grid without a background leaves the surface clear, but not what it draws`() throws {
+    let picture = try draw([grid(1, at: Self.bounds, .zero, rows: [row(8 ..< 16, .init(1, 0, 0, 0.5)), row(16 ..< 32, Self.white)])])
+    #expect(picture[16, 4] == .zero)
+    #expect(abs(picture[16, 12].x - 0.5) < 0.01 && abs(picture[16, 12].w - 0.5) < 0.01)
+    #expect(picture[16, 24] == Self.white)
   }
 
   private func draw(
@@ -261,7 +259,7 @@ struct GridSurfaceRendererTests {
         scene: scene,
         staticRevision: revision,
         atlasTextures: atlasTextures,
-        clearColor: .init(red: Double(background.x), green: Double(background.y), blue: Double(background.z), alpha: 1),
+        clearColor: .init(red: Double(background.x), green: Double(background.y), blue: Double(background.z), alpha: Double(background.w)),
         scrollRegion: 8 ..< 24,
       ),
       frame: frame,

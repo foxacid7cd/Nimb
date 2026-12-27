@@ -48,44 +48,6 @@ public struct GridMetalGlass {
   }
 }
 
-/// The shader's Card: a window with a rounded shape, a border and a shadow.
-public struct GridMetalCard {
-  /// Left, top, right and bottom, in drawable pixels, as all lengths here.
-  public var rect: SIMD4<Float>
-  public var borderColor: SIMD4<Float>
-  public var cornerRadius: Float
-  public var borderWidth: Float
-  public var shadowDeviation: Float
-  /// Down.
-  public var shadowOffset: Float
-  public var shadowOpacity: Float
-  /// Of the blur it opens out of.
-  public var blurDeviation: Float
-  public var opacity: Float
-
-  public init(
-    rect: SIMD4<Float>,
-    borderColor: SIMD4<Float>,
-    cornerRadius: Float,
-    borderWidth: Float,
-    shadowDeviation: Float,
-    shadowOffset: Float,
-    shadowOpacity: Float,
-    blurDeviation: Float = 0,
-    opacity: Float = 1,
-  ) {
-    self.rect = rect
-    self.borderColor = borderColor
-    self.cornerRadius = cornerRadius
-    self.borderWidth = borderWidth
-    self.shadowDeviation = shadowDeviation
-    self.shadowOffset = shadowOffset
-    self.shadowOpacity = shadowOpacity
-    self.blurDeviation = blurDeviation
-    self.opacity = opacity
-  }
-}
-
 /// How a row slot reacts to an animated scroll.
 public enum GridMetalRowKind: Float {
   /// Margins such as a winbar, which stay put.

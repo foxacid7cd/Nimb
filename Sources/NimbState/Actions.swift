@@ -55,6 +55,8 @@ public enum Actions {
         isModifiedUpdated: true,
         isImagesUpdated: true,
         isMenuUpdated: true,
+        isCommandLinePanelUpdated: true,
+        isMessageCardsUpdated: true,
       )
     }
   }
@@ -265,7 +267,9 @@ public enum Actions {
       state.font = value
       state.pendingFonts = []
       state.flushDrawRuns()
-      return .init(needFlush: true, isFontUpdated: true)
+      var updates = State.Updates(needFlush: true, isFontUpdated: true)
+      state.layoutPanels(updates: &updates)
+      return updates
     }
   }
 
@@ -303,7 +307,9 @@ public enum Actions {
       guard state.applyPendingFont(where: { $0.font == value }) else {
         return .init()
       }
-      return .init(needFlush: true, isFontUpdated: true)
+      var updates = State.Updates(needFlush: true, isFontUpdated: true)
+      state.layoutPanels(updates: &updates)
+      return updates
     }
   }
 
@@ -416,10 +422,10 @@ public enum Actions {
     }
 
     public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
-      guard state.isQuestionScrollable, let grid = state.grids[Grid.CommandLineID] else {
+      guard state.isQuestionScrollable else {
         return .init()
       }
-      let pageRowsCount = max(1, grid.rowsCount - 4)
+      let pageRowsCount = max(1, state.commandLine.shownRowsCount - 2)
       state.commandLine.scrollQuestion(by: isBackwards ? pageRowsCount : -pageRowsCount)
       var updates = State.Updates(needFlush: true)
       state.layoutCommandLine(updates: &updates)

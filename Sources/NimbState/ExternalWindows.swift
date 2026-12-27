@@ -61,9 +61,12 @@ public extension State {
       .map(\.id)
   }
 
-  /// Whether a float reaches past the edge of the external window it is in,
-  /// which can only show the part inside.
+  /// Whether a grid is shown by a view of its own: a float that reaches past the
+  /// edge of the external window it is in, or the command line on its panel.
   func isDetached(_ gridID: Grid.ID) -> Bool {
+    if gridID == Grid.CommandLineID {
+      return true
+    }
     let windowGridID = windowGridID(of: gridID)
     guard
       windowGridID != Grid.OuterID,

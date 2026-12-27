@@ -39,6 +39,7 @@ final class NeovimSession {
 
   let neovim: Neovim
   private(set) var harness = ReducerHarness()
+  private(set) var lastMessageHistory: UIEvent.MsgHistoryShow? = nil
 
   private var notifications: AsyncThrowingStream<[NeovimNotification], any Error>.Iterator
   private var run: Task<Neovim.Termination, any Error>? = nil
@@ -125,17 +126,25 @@ final class NeovimSession {
       for notification in batch {
         switch notification {
         case let .redraw(uiEvents):
-          completedFrame = harness.apply(Actions.ApplyUIEvents(uiEvents: uiEvents)) != nil || completedFrame
+          let updates = harness.apply(Actions.ApplyUIEvents(uiEvents: uiEvents))
+          lastMessageHistory = updates?.messageHistory ?? lastMessageHistory
+          completedFrame = updates != nil || completedFrame
+
         case let .customTabline(isCustom):
           neovim.api.setTablineExternal(!isCustom)
+
         case let .tabline(event):
           completedFrame = harness.apply(Actions.SetTabline(event: event)) != nil || completedFrame
+
         case let .cursors(cursors):
           completedFrame = harness.apply(Actions.SetExtraCursors(value: cursors)) != nil || completedFrame
+
         case let .languageMapping(isOn):
           completedFrame = harness.apply(Actions.SetLanguageMapping(isOn: isOn)) != nil || completedFrame
+
         case .channelClosed(channelNumber):
           throw Ended()
+
         default:
           break
         }
@@ -692,7 +701,7 @@ struct NeovimIntegrationTests {
     #expect(session.state.cursor?.gridID == Grid.CommandLineID)
 
     _ = try await api.nvimInput(keys: "<End><C-u>set nu<Tab>")
-    try await session.waitUntil { $0.state.grids[Grid.CompletionsID]?.isHidden == false }
+    try await session.waitUntil { $0.state.commandLinePanel?.completions != nil }
 
     _ = try await api.nvimInput(keys: "<C-e><Esc>")
     try await session.waitUntil { $0.state.grids[Grid.CommandLineID]?.isHidden == true }
@@ -705,25 +714,27 @@ struct NeovimIntegrationTests {
     let session = NeovimSession(size: .init(columnsCount: 80, rowsCount: 24))
     try await session.waitUntil { $0.windowGrid != nil }
     let api = session.neovim.api
-    func shown(_ gridID: Grid.ID) -> [String] {
-      guard let grid = session.state.grids[gridID], !grid.isHidden else {
-        return []
-      }
-      return grid.trimmedText.map { String($0.drop { $0 == " " }) }.filter { !$0.isEmpty }
+    func messages() -> [String] {
+      session.state.messageCards?.cards.flatMap { $0.rows.map { $0.map(\.text).joined() } } ?? []
     }
 
     api.setCommandLineExternal(true)
     try await session.waitUntil { $0.windowGrid?.rowsCount == 23 }
     _ = try await api.nvimInput(keys: ":echo 'one' | echo 'two'<CR>")
-    try await session.waitUntil { _ in shown(Grid.MessagesID) == ["one", "two"] }
+    try await session.waitUntil { _ in messages() == ["one", "two"] }
+
+    _ = try await api.nvimInput(keys: ":echo join(range(1, 100), \"\\n\")<CR>")
+    try await session.waitUntil { ($0.state.messageCards?.cards.last?.hiddenLinesCount ?? 0) > 0 }
+    try await api.nvimCommand(cmd: "normal! g<")
+    try await session.waitUntil { $0.lastMessageHistory?.prevCmd == true }
 
     _ = try await api.nvimInput(keys: "itext<Esc>:confirm q<CR>")
     try await session.waitUntil { _ in
-      let lines = shown(Grid.CommandLineID)
-      return lines.count == 2 && lines[0].hasPrefix("Save changes") && lines[1].hasPrefix("[Y]es")
+      let question = session.state.commandLinePanel?.question
+      return question?.title?.hasPrefix("Save changes") == true && question?.options.map(\.key) == ["y", "n", "c"]
     }
     _ = try await api.nvimInput(keys: "c:foo<CR>")
-    try await session.waitUntil { _ in shown(Grid.MessagesID).last == "E492: Not an editor command: foo" }
+    try await session.waitUntil { _ in messages().last == "E492: Not an editor command: foo" }
 
     _ = try await api.nvimInput(keys: "qq")
     try await session.waitUntil { $0.state.status == "recording @q" }
@@ -735,7 +746,7 @@ struct NeovimIntegrationTests {
     #expect(try await session.visibleLines() == ["E492"])
 
     api.setCommandLineExternal(false)
-    try await session.waitUntil { _ in shown(Grid.MessagesID).isEmpty }
+    try await session.waitUntil { _ in messages().isEmpty }
     _ = try await session.quit()
     session.harness.expectClean()
   }

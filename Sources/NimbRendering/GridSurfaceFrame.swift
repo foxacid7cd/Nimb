@@ -38,11 +38,6 @@ public struct GridSurfaceFrame: Sendable {
     public let progress: Double
     public let isClosing: Bool
     public let isTranslucent: Bool
-
-    /// The command line and messages, set apart by their shape.
-    public var isCard: Bool {
-      [Grid.CommandLineID, Grid.MessagesID].contains(grid.id) && style == .panel
-    }
   }
 
   public struct DrawnCursor: Sendable {

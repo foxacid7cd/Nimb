@@ -11,17 +11,16 @@ struct MessagesTests {
     var harness = try harness()
     try harness.redraw(message("written", id: 1), Redraw.flush)
 
-    let grid = try #require(harness.state.grids[Grid.MessagesID])
-    #expect(!grid.isHidden)
-    #expect(grid.text == ["           ", "  written  ", "           "])
-    #expect(grid.floatingWindow?.screenRow == 15)
-    #expect(grid.floatingWindow?.screenColumn == 27)
-    #expect(grid.floatingWindow?.isFocusable == false)
+    let messageCards = try #require(harness.state.messageCards)
+    #expect(messageCards.cards.map(\.kind) == [.info])
+    #expect(try text(harness) == ["written"])
+    #expect(messageCards.bottomRow == 19)
+    #expect(messageCards.corner == .right)
     #expect(harness.state.cursor?.gridID == 1)
     #expect(!harness.state.hasMessagesAwaitingKey)
 
     harness.apply(Actions.ExpireMessages(through: harness.state.lastMessageNumber))
-    #expect(harness.state.grids[Grid.MessagesID]?.isHidden == true)
+    #expect(harness.state.messageCards == nil)
     harness.expectClean()
   }
 
@@ -30,9 +29,8 @@ struct MessagesTests {
     try harness.redraw(message("written", id: 1), Redraw.flush)
 
     let updates = try harness.frame(Actions.SetMessagesCorner(value: .left))
-    #expect(updates.updatedLayoutGridIDs == [Grid.MessagesID])
-    #expect(harness.state.grids[Grid.MessagesID]?.floatingWindow?.screenRow == 15)
-    #expect(harness.state.grids[Grid.MessagesID]?.floatingWindow?.screenColumn == 2)
+    #expect(updates.isMessageCardsUpdated)
+    #expect(harness.state.messageCards?.corner == .left)
     #expect(harness.apply(Actions.SetMessagesCorner(value: .left)) == nil)
     harness.expectClean()
   }
@@ -94,7 +92,7 @@ struct MessagesTests {
     for id in 10 ..< 13 {
       try harness.redraw(message("E486", kind: "emsg", id: .integer(id)), Redraw.flush)
     }
-    #expect(try text(harness) == ["/a [2/3]", "E486 (3)"])
+    #expect(try text(harness) == ["/a [2/3]", "E486", "×3"])
     harness.expectClean()
   }
 
@@ -105,11 +103,11 @@ struct MessagesTests {
     try harness.redraw(message("a", id: 1), empty, Redraw.flush)
     #expect(try text(harness) == ["a"])
     try harness.redraw(empty, Redraw.flush)
-    #expect(harness.state.grids[Grid.MessagesID]?.isHidden == true)
+    #expect(harness.state.messageCards == nil)
 
     try harness.redraw(message("b", id: 2), Redraw.flush)
     try harness.redraw(Redraw.call("msg_clear", []), Redraw.flush)
-    #expect(harness.state.grids[Grid.MessagesID]?.isHidden == true)
+    #expect(harness.state.messageCards == nil)
     harness.expectClean()
   }
 
@@ -124,7 +122,7 @@ struct MessagesTests {
     harness.apply(Actions.DismissMessages(through: number - 1))
     #expect(try text(harness) == ["b"])
     harness.apply(Actions.DismissMessages(through: number))
-    #expect(harness.state.grids[Grid.MessagesID]?.isHidden == true)
+    #expect(harness.state.messageCards == nil)
     harness.expectClean()
   }
 
@@ -152,7 +150,7 @@ struct MessagesTests {
     _ = try harness.frame(Actions.ExpireMessages(through: number))
     #expect(harness.state.hasMessagesAwaitingKey)
     harness.apply(Actions.DismissMessages(through: number))
-    #expect(harness.state.grids[Grid.MessagesID]?.isHidden == true)
+    #expect(harness.state.messageCards == nil)
     harness.expectClean()
   }
 
@@ -160,7 +158,11 @@ struct MessagesTests {
     var harness = try harness()
     let lines = (1 ... 40).map(String.init).joined(separator: "\n") + "\n"
     try harness.redraw(message(lines, kind: "list_cmd", id: 1), Redraw.flush)
-    #expect(try text(harness) == (1 ... 9).map(String.init) + ["[+31] g< to see all"])
+    let start = try #require(harness.state.messageCards?.cards.first)
+    #expect(start.kind == .output)
+    let rowsCount = start.rows.count
+    #expect((2 ..< 40).contains(rowsCount))
+    #expect(try text(harness) == (1 ... rowsCount).map(String.init) + ["+\(40 - rowsCount)"])
 
     try harness.redraw(
       Redraw.call("msg_clear", []),
@@ -168,7 +170,8 @@ struct MessagesTests {
       message(lines, kind: "shell_out", id: 3, appends: true),
       Redraw.flush,
     )
-    #expect(try text(harness) == ["[+32] g< to see all"] + (32 ... 40).map(String.init))
+    // The command itself is a line too.
+    #expect(try text(harness) == ["+\(41 - rowsCount)"] + (41 - rowsCount ... 40).map(String.init))
     harness.expectClean()
   }
 
@@ -177,7 +180,29 @@ struct MessagesTests {
     for id in 0 ..< 12 {
       try harness.redraw(message("m\(id)", id: .integer(id)), Redraw.flush)
     }
-    #expect(try text(harness) == (2 ..< 12).map { "m\($0)" })
+    let shown = try text(harness)
+    #expect((2 ... 4).contains(shown.count))
+    #expect(shown == (12 - shown.count ..< 12).map { "m\($0)" })
+    harness.expectClean()
+  }
+
+  @Test func `a card tells errors, warnings and output apart`() throws {
+    var harness = try harness()
+    try harness.redraw(
+      Redraw.call("hl_attr_define", [3, ["foreground": 0xFFFF00], [:], []]),
+      Redraw.call("hl_group_set", ["WarningMsg", 3]),
+      Redraw.flush,
+    )
+    func kind(of message: Value) throws -> MessageCard.Kind? {
+      try harness.redraw(message, Redraw.flush)
+      defer { _ = try? harness.redraw(Redraw.call("msg_clear", []), Redraw.flush) }
+      return harness.state.messageCards?.cards.last?.kind
+    }
+    #expect(try kind(of: message("E486", kind: "emsg", id: 1)) == .error)
+    #expect(try kind(of: message("W10", kind: "wmsg", id: 2)) == .warning)
+    #expect(try kind(of: Redraw.call("msg_show", ["echomsg", [[3, "notified", 0]], false, false, false, 3, ""])) == .warning)
+    #expect(try kind(of: message("written", id: 4)) == .info)
+    #expect(try kind(of: message("1\n2", kind: "list_cmd", id: 5)) == .output)
     harness.expectClean()
   }
 
@@ -217,7 +242,7 @@ struct MessagesTests {
       Redraw.flush,
     )
     #expect(updates.messageHistory == .init(entries: [["echo", [[0, "a", 0]], false]], prevCmd: true))
-    #expect(harness.state.grids[Grid.MessagesID] == nil)
+    #expect(harness.state.messageCards == nil)
     harness.expectClean()
   }
 
@@ -225,7 +250,7 @@ struct MessagesTests {
     var harness = try harness()
     try harness.redraw(message("a", id: 1), Redraw.call("msg_showcmd", [[[0, "2d", 0]]]), Redraw.flush)
     try harness.redraw(Redraw.call("option_set", ["ext_messages", false]), Redraw.flush)
-    #expect(harness.state.grids[Grid.MessagesID]?.isHidden == true)
+    #expect(harness.state.messageCards == nil)
     #expect(harness.state.status.isEmpty)
     harness.expectClean()
   }
@@ -274,8 +299,11 @@ struct MessagesTests {
   }
 
   private func text(_ harness: ReducerHarness) throws -> [String] {
-    let grid = try #require(harness.state.grids[Grid.MessagesID])
-    try #require(!grid.isHidden)
-    return grid.trimmedText.dropFirst().dropLast().map { String($0.dropFirst(2)) }
+    try #require(harness.state.messageCards).cards.flatMap { card in
+      let rows = card.rows.map { $0.map(\.text).joined() }
+      let more = card.hiddenLinesCount > 0 ? ["+\(card.hiddenLinesCount)"] : []
+      let repeats = card.repeatsCount > 1 ? ["×\(card.repeatsCount)"] : []
+      return (card.showsEnd ? more + rows : rows + more) + repeats
+    }
   }
 }

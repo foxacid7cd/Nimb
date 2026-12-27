@@ -18,6 +18,14 @@ Notable changes to Nimb. The format follows
   changing colour once Neovim has read its config.
 - Text keeps a small distance from the edges of the window, and the status line
   goes on to them.
+- The floating command line, its completions and messages show on panels of Liquid
+  Glass, tinted by the colorscheme; before macOS 26 on blurred ones. They are
+  solid with Reduce transparency on or "Frosted floating windows" off.
+- Completions list inside the command line's panel, with their number.
+- Each message has a card of its own, with an icon for warnings and errors. Output
+  too long for one says how many lines are left and has a button for `g<`.
+- Questions such as those of `:confirm` have a button for every answer. The keys
+  work as before.
 
 ## [0.10.0] - 2026-12-27
 

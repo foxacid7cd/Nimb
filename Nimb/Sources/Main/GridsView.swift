@@ -73,6 +73,8 @@ public class GridsView: NSView, Rendering {
   let store: Store
   /// The outer grid, or the external window's this view shows.
   let rootGridID: Grid.ID
+  /// Shows the cursor and what is being composed while the command line has them.
+  weak var commandLineGridsView: GridsView? = nil
   let markedTextView = MarkedTextView()
   var markedText = NSAttributedString()
   var markedSelectionRange = NSRange(location: NSNotFound, length: 0)
@@ -117,6 +119,10 @@ public class GridsView: NSView, Rendering {
   private let linkUnderlineView = NSView()
   private let dropHintView = DropHintView()
   private var draggedFilesCount = 0
+
+  private var isCommandLine: Bool {
+    rootGridID == Grid.CommandLineID
+  }
 
   private var backingScale: CGFloat {
     window?.backingScaleFactor ?? 1
@@ -536,16 +542,16 @@ public class GridsView: NSView, Rendering {
 
     renderImages()
 
-    if !markedTextView.isHidden {
+    if hasMarkedText() {
       updateMarkedTextView()
     }
 
     if updates.isAppearanceUpdated {
-      surfaceView.surfaceLayer.setBackground(state.appearance.defaultBackgroundColor)
+      surfaceView.surfaceLayer.setBackground(isCommandLine ? .clear : state.appearance.defaultBackgroundColor)
     }
     let reducesMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     surfaceView.surfaceLayer.setCursorAnimated(
-      UserDefaults.standard.isCursorAnimationEnabled && !reducesMotion && hasReceivedInput,
+      UserDefaults.standard.isCursorAnimationEnabled && !reducesMotion && (hasReceivedInput || isCommandLine),
     )
     surfaceView.surfaceLayer.setMotionBlurred(!reducesMotion)
     surfaceView.surfaceLayer.setFloatEffects(.init(
@@ -624,22 +630,25 @@ public class GridsView: NSView, Rendering {
     return .init(gridView: gridView, grid: grid, windowID: windowID, cell: cell)
   }
 
+  /// Waits a moment, since the key may open a command line, which keeps them.
+  func dismissMessages() {
+    guard isRendered, state.hasMessagesAwaitingKey else {
+      return
+    }
+    let number = state.lastMessageNumber
+    Task { [store] in
+      try? await Task.sleep(for: .milliseconds(100))
+      store.dispatch(Actions.DismissMessages(through: number))
+    }
+  }
+
   private func renderImages() {
     // They are placed on the screen, not in a window.
     guard rootGridID == Grid.OuterID, updates.isImagesUpdated || !state.images.isEmpty else {
       return
     }
-    let hasCards = UserDefaults.standard.isFloatingWindowEffectsEnabled
     imagesView.show(state.images, cellSize: state.font.cellSize, backingScale: backingScale) { placement in
-      (arrangement?.grids(over: placement, in: state) ?? []).map { grid in
-        let radius = hasCards && grid.floatKind == .window ? GridSurfaceRenderer.cardCornerRadius : 0
-        return CGPath(
-          roundedRect: grid.frame,
-          cornerWidth: min(radius, grid.frame.width / 2),
-          cornerHeight: min(radius, grid.frame.height / 2),
-          transform: nil,
-        )
-      }
+      (arrangement?.grids(over: placement, in: state) ?? []).map { CGPath(rect: $0.frame, transform: nil) }
     }
   }
 
@@ -798,18 +807,6 @@ public class GridsView: NSView, Rendering {
       .snappedToDevicePixels(scale: backingScale)
     linkUnderlineView.layer?.backgroundColor = NSColor.linkColor.cgColor
     linkUnderlineView.isHidden = false
-  }
-
-  /// Waits a moment, since the key may open a command line, which keeps them.
-  private func dismissMessages() {
-    guard isRendered, state.hasMessagesAwaitingKey else {
-      return
-    }
-    let number = state.lastMessageNumber
-    Task { [store] in
-      try? await Task.sleep(for: .milliseconds(100))
-      store.dispatch(Actions.DismissMessages(through: number))
-    }
   }
 }
 

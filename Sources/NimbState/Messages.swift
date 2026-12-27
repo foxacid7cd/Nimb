@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 
+import CoreGraphics
 import NimbCore
 import NimbNeovim
 
@@ -8,10 +9,12 @@ public enum MessagesCorner: String, CaseIterable, Sendable {
   case right
 }
 
-/// Messages as ext_messages reports them, laid out for the grid Nimb shows them
-/// in, along with what Neovim would put beside them in the last row.
+/// Messages as ext_messages reports them, laid out for the cards Nimb shows them
+/// on, along with what Neovim would put beside them in the last row.
 struct Messages: Sendable {
   struct Message: Sendable {
+    /// Kept as it changes, unlike `number`.
+    let cardID: Int
     var id: Value
     var kind: String
     var chunks: [TextChunk]
@@ -34,6 +37,7 @@ struct Messages: Sendable {
     }
 
     init(_ event: UIEvent.MsgShow, number: Int) throws {
+      cardID = number
       id = event.id
       kind = event.kind
       chunks = try event.content.map(TextChunk.init(raw:))
@@ -59,31 +63,43 @@ struct Messages: Sendable {
       }
     }
 
-    func rows(columnsCount: Int, maxRowsCount: Int, appearance: Appearance) -> [[Cell]] {
-      var text = PanelText(columnsCount: columnsCount)
+    func card(metrics: PanelMetrics, maxRowsCount: Int, appearance: Appearance) -> MessageCard {
+      let kind = cardKind(appearance: appearance)
+      var text = PanelText(columnsCount: kind == .output ? metrics.outputColumnsCount : metrics.messageColumnsCount)
       if showsEnd {
         text.appendLines(lastLines(maxRowsCount), appearance: appearance)
       } else {
         text.appendLines(chunks.trimmingNewlines(), appearance: appearance, maxRowsCount: maxRowsCount)
       }
-      if repeatsCount > 1 {
-        text.append(" (\(repeatsCount))", highlightID: appearance.panelHighlightID(for: .moreMsg))
-      }
-      let isCutOff = text.rows.count > maxRowsCount || showsEnd && linesCount > maxRowsCount
-      guard isCutOff, maxRowsCount > 1 else {
-        return Array(text.rows.prefix(maxRowsCount))
-      }
-
       let rowsCount = text.rows.count
-      let shownRows = showsEnd ? max(0, rowsCount - maxRowsCount + 1) ..< rowsCount : 0 ..< maxRowsCount - 1
+      let isCutOff = rowsCount > maxRowsCount || showsEnd && linesCount > maxRowsCount
+      let shownRows = showsEnd ? max(0, rowsCount - maxRowsCount) ..< rowsCount : 0 ..< min(rowsCount, maxRowsCount)
       let shownLinesCount = text.lineRows.count { shownRows.contains($0) }
-      var more = PanelText(columnsCount: columnsCount)
-      more.append(
-        "[+\(max(1, linesCount - shownLinesCount))] g< to see all",
-        highlightID: appearance.panelHighlightID(for: .moreMsg),
+      return .init(
+        id: cardID,
+        kind: kind,
+        rows: text.rows[shownRows].map(PanelRun.runs(of:)),
+        repeatsCount: repeatsCount,
+        hiddenLinesCount: isCutOff ? max(1, linesCount - shownLinesCount) : 0,
+        showsEnd: showsEnd,
       )
-      let shown = Array(text.rows[shownRows])
-      return showsEnd ? more.rows + shown : shown + more.rows
+    }
+
+    private func cardKind(appearance: Appearance) -> MessageCard.Kind {
+      if showsEnd {
+        return .output
+      }
+      let highlightID = chunks.first { !$0.text.allSatisfy(\.isWhitespace) }?.highlightID
+      func isIn(_ name: Appearance.ObservedHighlightName) -> Bool {
+        highlightID != nil && highlightID != Highlight.defaultID && highlightID == appearance.observedHighlights[name]
+      }
+      if ["emsg", "echoerr", "lua_error", "rpc_error"].contains(kind) || isIn(.errorMsg) {
+        return .error
+      }
+      if kind == "wmsg" || isIn(.warningMsg) {
+        return .warning
+      }
+      return linesCount > 1 ? .output : .info
     }
 
     private func lastLines(_ count: Int) -> [TextChunk] {
@@ -99,6 +115,8 @@ struct Messages: Sendable {
 
   /// Each of these says how things are now, so the next one replaces it.
   private static let statusKinds: Set = ["", "completion", "search_count", "undo", "wildlist"]
+
+  private static let maxCardsCount = 4
 
   private static let modesInTitleBar = ["INSERT", "REPLACE", "SELECT", "TERMINAL", "VISUAL"]
 
@@ -223,51 +241,24 @@ struct Messages: Sendable {
     ruler = try Self.text(of: content)
   }
 
-  /// In a lower corner, over the windows that end at `bottomRow`.
-  func panel(outerSize: IntegerSize, bottomRow: Int, corner: MessagesCorner, appearance: Appearance) -> Panel? {
-    let margin = Panel.margin(in: outerSize)
-    let maxColumnsCount = outerSize.columnsCount - margin * 8
-    let maxRowsCount = max(1, min(outerSize.rowsCount / 2, bottomRow - margin * 3))
+  /// The newest that fit in a lower corner, over the windows that end at `bottomRow`.
+  func cards(metrics: PanelMetrics, bottomRow: Int, appearance: Appearance) -> [MessageCard] {
+    let bottom = CGFloat(bottomRow) * metrics.cellSize.height - 2 * PanelMetrics.spacing
+    let maxHeight = min(metrics.height / 2, bottom)
+    let maxRowsCount = metrics.rowsCount(in: maxHeight - PanelMetrics.cardInsets - PanelMetrics.cardHeaderHeight)
 
-    var rows = [[Cell]]()
-    for message in shown.reversed() {
-      let messageRows = message.rows(
-        columnsCount: maxColumnsCount,
-        maxRowsCount: maxRowsCount,
-        appearance: appearance,
-      )
-      guard rows.count + messageRows.count <= maxRowsCount else {
+    var cards = [MessageCard]()
+    var height: CGFloat = 0
+    for message in shown.reversed().prefix(Self.maxCardsCount) {
+      let card = message.card(metrics: metrics, maxRowsCount: maxRowsCount, appearance: appearance)
+      height += metrics.height(of: card)
+      guard cards.isEmpty || height <= maxHeight else {
         break
       }
-      rows = messageRows + rows
+      height += PanelMetrics.spacing
+      cards.append(card)
     }
-    guard let widest = rows.lazy.map(\.count).max(), widest > 0 else {
-      return nil
-    }
-
-    let size = IntegerSize(columnsCount: widest + margin * 4, rowsCount: rows.count + margin * 2)
-    let column =
-      switch corner {
-      case .left:
-        margin * 2
-      case .right:
-        max(0, outerSize.columnsCount - size.columnsCount - margin * 2)
-      }
-    return .init(
-      rectangle: .init(
-        origin: .init(
-          column: column,
-          row: max(0, bottomRow - size.rowsCount - margin),
-        ),
-        size: size,
-      ),
-      rows: Panel.padded(
-        rows,
-        columnsCount: size.columnsCount,
-        margin: margin,
-        highlightID: appearance.panelHighlightID(for: Highlight.defaultID),
-      ),
-    )
+    return cards.reversed()
   }
 
   private mutating func removeAll(where shouldRemove: (Message) -> Bool) -> Bool {

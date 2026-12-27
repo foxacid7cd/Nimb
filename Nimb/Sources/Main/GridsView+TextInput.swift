@@ -32,20 +32,21 @@ extension GridsView {
   }
 
   func updateMarkedTextView() {
-    guard
-      markedText.length > 0,
-      let cursor = state.cursor,
-      let gridView = arrangedGridViews[cursor.gridID]
-    else {
-      markedTextView.isHidden = true
+    let shown = markedText.length > 0 ? gridViewWithCursor : nil
+    for view in [self, commandLineGridsView] where view !== shown?.host {
+      view?.markedTextView.isHidden = true
+    }
+    guard let shown, let cursor = state.cursor else {
       return
     }
+    let (host, gridView) = shown
+    let markedTextView = host.markedTextView
 
     let cursorFrame = gridView.windowFrame(forGridFrame: .init(
       origin: cursor.position,
       size: .init(columnsCount: 1, rowsCount: 1),
     ))
-    let localFrame = convert(cursorFrame, from: nil)
+    let localFrame = host.convert(cursorFrame, from: nil)
     let textWidth = max(markedText.size().width, state.font.cellWidth)
     markedTextView.frame = .init(
       x: localFrame.minX,
@@ -53,15 +54,29 @@ extension GridsView {
       width: textWidth,
       height: max(markedText.size().height, state.font.cellHeight),
     )
-    markedTextView.backgroundColor = state.appearance.defaultBackgroundColor.appKit
+    markedTextView.text = markedText
+    markedTextView.backgroundColor = host === self
+      ? state.appearance.defaultBackgroundColor.appKit
+      : state.appearance.panelBackgroundColor.appKit
     markedTextView.isHidden = false
   }
 
   func clearMarkedText() {
     markedText = .init()
     markedSelectionRange = .init(location: NSNotFound, length: 0)
-    markedTextView.text = .init()
-    markedTextView.isHidden = true
+    for view in [self, commandLineGridsView] {
+      view?.markedTextView.text = .init()
+      view?.markedTextView.isHidden = true
+    }
+  }
+
+  private var gridViewWithCursor: (host: GridsView, gridView: GridView)? {
+    guard let cursor = state.cursor else {
+      return nil
+    }
+    return [self, commandLineGridsView].lazy
+      .compactMap { host in host?.arrangedGridViews[cursor.gridID].map { (host!, $0) } }
+      .first
   }
 }
 
@@ -107,7 +122,6 @@ extension GridsView: NSTextInputClient {
     }
     markedText = value
     markedSelectionRange = selectedRange
-    markedTextView.text = value
     updateMarkedTextView()
   }
 
@@ -163,7 +177,7 @@ extension GridsView: NSTextInputClient {
     actualRange?.pointee = markedRange()
     guard
       let cursor = state.cursor,
-      let gridView = arrangedGridViews[cursor.gridID],
+      let gridView = gridViewWithCursor?.gridView,
       let window
     else {
       return .zero

@@ -338,6 +338,7 @@ extension MainWindowController: NSWindowDelegate {
 
   public func windowDidChangeOcclusionState(_: Notification) {
     viewController.gridsView.pauseWhileHidden(in: customWindow)
+    viewController.panelsView.commandLineView.gridsView.pauseWhileHidden(in: customWindow)
   }
 
   public func windowWillEnterFullScreen(_: Notification) {

@@ -82,6 +82,8 @@ public struct State: Sendable {
     public var isModifiedUpdated: Bool = false
     public var isImagesUpdated: Bool = false
     public var isMenuUpdated: Bool = false
+    public var isCommandLinePanelUpdated: Bool = false
+    public var isMessageCardsUpdated: Bool = false
     /// What `:messages` or `g<` asked to show, for the app to open.
     public var messageHistory: UIEvent.MsgHistoryShow? = nil
 
@@ -133,6 +135,8 @@ public struct State: Sendable {
       isModifiedUpdated: Bool = false,
       isImagesUpdated: Bool = false,
       isMenuUpdated: Bool = false,
+      isCommandLinePanelUpdated: Bool = false,
+      isMessageCardsUpdated: Bool = false,
       messageHistory: UIEvent.MsgHistoryShow? = nil,
     ) {
       self.needFlush = needFlush
@@ -171,6 +175,8 @@ public struct State: Sendable {
       self.isModifiedUpdated = isModifiedUpdated
       self.isImagesUpdated = isImagesUpdated
       self.isMenuUpdated = isMenuUpdated
+      self.isCommandLinePanelUpdated = isCommandLinePanelUpdated
+      self.isMessageCardsUpdated = isMessageCardsUpdated
       self.messageHistory = messageHistory
     }
 
@@ -212,6 +218,8 @@ public struct State: Sendable {
       isModifiedUpdated = isModifiedUpdated || other.isModifiedUpdated
       isImagesUpdated = isImagesUpdated || other.isImagesUpdated
       isMenuUpdated = isMenuUpdated || other.isMenuUpdated
+      isCommandLinePanelUpdated = isCommandLinePanelUpdated || other.isCommandLinePanelUpdated
+      isMessageCardsUpdated = isMessageCardsUpdated || other.isMessageCardsUpdated
       messageHistory = other.messageHistory ?? messageHistory
     }
 
@@ -345,6 +353,10 @@ public struct State: Sendable {
   public var isVimEntered = false
 
   public internal(set) var messagesCorner: MessagesCorner
+
+  /// nil while Neovim draws the command line itself or there is none.
+  public internal(set) var commandLinePanel: CommandLinePanel? = nil
+  public internal(set) var messageCards: MessageCards? = nil
 
   /// Where Neovim last put the cursor, which `cursor` leaves for the command
   /// line while that shows.
@@ -509,6 +521,8 @@ public struct State: Sendable {
     check("progress", updates.isProgressUpdated, progress != previous.progress)
     check("isModified", updates.isModifiedUpdated, isModified != previous.isModified)
     check("images", updates.isImagesUpdated, images != previous.images)
+    check("commandLinePanel", updates.isCommandLinePanelUpdated, commandLinePanel != previous.commandLinePanel)
+    check("messageCards", updates.isMessageCardsUpdated, messageCards != previous.messageCards)
 
     return undeclared
   }

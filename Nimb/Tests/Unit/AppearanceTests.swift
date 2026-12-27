@@ -139,6 +139,20 @@ struct AppearanceTests {
     #expect(table[-1] == nil)
   }
 
+  @Test func `text over a panel has only the backgrounds of its own`() {
+    var appearance = appearance(
+      Highlight(id: 1, foregroundColor: .init(rgb: 0x123456), backgroundColor: .init(rgb: 0x222222)),
+      Highlight(id: 2, backgroundColor: .init(rgb: 0x333333)),
+    )
+    appearance.observedHighlights[.normalFloat] = 1
+    #expect(appearance.panelBackgroundColor == Color(rgb: 0x222222))
+    let overPanel = appearance.overPanel
+    #expect(overPanel.backgroundColor(for: 0).alpha == 0)
+    #expect(overPanel.backgroundColor(for: 1).alpha == 0)
+    #expect(overPanel.backgroundColor(for: -2) == Color(rgb: 0x333333))
+    #expect(overPanel.foregroundColor(for: -2) == Color(rgb: 0x123456))
+  }
+
   @Test func `colour components come from the rgb value`() {
     let color = Color(rgb: 0x336699)
     #expect(color.red == 0x33 / 255.0)

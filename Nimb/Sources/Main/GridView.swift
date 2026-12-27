@@ -461,7 +461,7 @@ public class GridView: NSView, CALayerDelegate, Rendering {
         drawRuns: grid.drawRuns,
         upsideDownTransform: upsideDownTransform,
         font: renderContext.state.font,
-        appearance: renderContext.state.appearance,
+        appearance: gridID == Grid.CommandLineID ? renderContext.state.appearance.overPanel : renderContext.state.appearance,
         cursorBlinkingPhase: renderContext.state.cursorBlinkingPhase,
         isBusy: renderContext.state.isBusy,
         isWindowKey: renderContext.state.isWindowKey,

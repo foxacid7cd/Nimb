@@ -14,11 +14,13 @@ struct CommandLineTests {
 
     let grid = try #require(harness.state.grids[Grid.CommandLineID])
     #expect(!grid.isHidden)
-    #expect(grid.text.map(trimmed) == ["", "  :echo 1", ""])
-    #expect(grid.floatingWindow?.screenRow == 4)
+    #expect(grid.text.map(trimmed) == [":echo 1"])
     #expect(grid.floatingWindow?.isFocusable == false)
-    #expect(harness.state.cursor == .init(gridID: Grid.CommandLineID, position: .init(column: 7, row: 1)))
-    #expect(harness.state.commandLinePosition == .init(column: 2, row: 7))
+    #expect(harness.state.cursor == .init(gridID: Grid.CommandLineID, position: .init(column: 5, row: 0)))
+    #expect(harness.state.commandLinePanel == .init())
+    // Four rows of the grid, then the panel's own height.
+    let height = harness.state.font.cellHeight + 27
+    #expect(harness.state.commandLinePosition?.row == 4 + Int((height / harness.state.font.cellHeight).rounded(.up)))
     harness.expectClean()
   }
 
@@ -41,21 +43,25 @@ struct CommandLineTests {
     try harness.redraw(show("あいb", at: 6), Redraw.flush)
 
     let grid = try #require(harness.state.grids[Grid.CommandLineID])
-    #expect(trimmed(grid.text[1]) == "  :あいb")
-    #expect(grid.cell(column: 3, row: 1).isDoubleWidth)
-    #expect(harness.state.cursor?.position == .init(column: 7, row: 1))
+    #expect(trimmed(grid.text[0]) == ":あいb")
+    #expect(grid.cell(column: 1, row: 0).isDoubleWidth)
+    #expect(harness.state.cursor?.position == .init(column: 5, row: 0))
     harness.expectClean()
   }
 
   @Test func `long lines wrap, and the cursor past the end gets a row`() throws {
     var harness = try harness()
 
-    try harness.redraw(show(String(repeating: "x", count: 35), at: 35), Redraw.flush)
+    try harness.redraw(show("q", at: 1), Redraw.flush)
+    let columnsCount = try #require(harness.state.grids[Grid.CommandLineID]).columnsCount
+    let row = try #require(harness.state.commandLinePosition).row
 
-    let grid = try #require(harness.state.grids[Grid.CommandLineID])
-    #expect(grid.text.map(trimmed) == ["", "  :" + String(repeating: "x", count: 35), "", ""])
-    #expect(harness.state.cursor?.position == .init(column: 2, row: 2))
-    #expect(harness.state.commandLinePosition?.row == 8)
+    let line = String(repeating: "x", count: columnsCount - 1)
+    try harness.redraw(show(line, at: columnsCount - 1), Redraw.flush)
+
+    #expect(try text(harness) == [":" + line, ""])
+    #expect(harness.state.cursor?.position == .init(column: 0, row: 1))
+    #expect(harness.state.commandLinePosition?.row == row + 1)
     harness.expectClean()
   }
 
@@ -63,11 +69,11 @@ struct CommandLineTests {
     var harness = try harness()
 
     try harness.redraw(show("ab", at: 1), Redraw.call("cmdline_special_char", ["^", true, 1]), Redraw.flush)
-    #expect(try text(harness) == ["  :a^b"])
+    #expect(try text(harness) == [":a^b"])
 
     try harness.redraw(show("1", at: 1, firstCharacter: "=", level: 2), Redraw.flush)
-    #expect(try text(harness) == ["  :a^b", "  =1"])
-    #expect(harness.state.cursor?.position == .init(column: 4, row: 2))
+    #expect(try text(harness) == [":a^b", "=1"])
+    #expect(harness.state.cursor?.position == .init(column: 2, row: 1))
 
     try harness.redraw(
       Redraw.call("cmdline_hide", [2, false], [1, false]),
@@ -76,7 +82,7 @@ struct CommandLineTests {
       show("\u{1B}", at: 1, indent: 2),
       Redraw.flush,
     )
-    #expect(try text(harness) == ["  :if 1", "  :  echo", "  :  ^["])
+    #expect(try text(harness) == [":if 1", ":  echo", ":  ^["])
 
     try harness.redraw(
       Redraw.call("cmdline_hide", [1, false]),
@@ -84,26 +90,58 @@ struct CommandLineTests {
       show("", at: 0, firstCharacter: "", prompt: "Name: "),
       Redraw.flush,
     )
-    #expect(try text(harness) == ["  Name:"])
-    #expect(harness.state.cursor?.position == .init(column: 8, row: 1))
+    #expect(try text(harness) == ["Name:"])
+    #expect(harness.state.cursor?.position == .init(column: 6, row: 0))
     harness.expectClean()
   }
 
   @Test func `a prompt shows below its question, also when Neovim asks again`() throws {
     var harness = try harness()
-    let prompt = "[Y]es, (N)o: "
+    let prompt = "Pick: "
     try harness.redraw(ask("One\nTwo"), Redraw.flush)
-    #expect(harness.state.grids[Grid.CommandLineID] == nil)
-    #expect(harness.state.grids[Grid.MessagesID] == nil)
+    #expect(harness.state.commandLinePanel == nil)
+    #expect(harness.state.messageCards == nil)
 
     try harness.redraw(show("", at: 0, firstCharacter: "", prompt: prompt), Redraw.flush)
-    #expect(try text(harness) == ["  One", "  Two", "  [Y]es, (N)o:"])
-    #expect(harness.state.cursor?.position == .init(column: 15, row: 3))
+    #expect(try text(harness) == ["One", "Two", "Pick:"])
+    #expect(harness.state.cursor?.position == .init(column: 6, row: 2))
 
     try harness.redraw(Redraw.call("cmdline_hide", [1, false]), Redraw.flush)
     #expect(harness.state.grids[Grid.CommandLineID]?.isHidden == true)
     try harness.redraw(show("", at: 0, firstCharacter: "", prompt: prompt), Redraw.flush)
-    #expect(try text(harness) == ["  One", "  Two", "  [Y]es, (N)o:"])
+    #expect(try text(harness) == ["One", "Two", "Pick:"])
+    harness.expectClean()
+  }
+
+  @Test func `a prompt that lists its answers is a question with buttons`() throws {
+    var harness = try harness()
+    try harness.redraw(
+      ask("Save changes?"),
+      show("", at: 0, firstCharacter: "", prompt: "[Y]es, (N)o, Save (A)ll: "),
+      Redraw.flush,
+    )
+
+    let question = try #require(harness.state.commandLinePanel?.question)
+    #expect(question.title == "Save changes?")
+    #expect(question.options == [
+      .init(label: "Yes", key: "y", isDefault: true),
+      .init(label: "No", key: "n", isDefault: false),
+      .init(label: "Save All", key: "a", isDefault: false),
+    ])
+    #expect(harness.state.grids[Grid.CommandLineID] == nil)
+    #expect(harness.state.cursor?.gridID == 1)
+
+    try harness.redraw(
+      ask("One\nTwo"),
+      Redraw.call("cmdline_hide", [1, false]),
+      show("", at: 0, firstCharacter: "", prompt: "[O]K: "),
+      Redraw.flush,
+    )
+    #expect(harness.state.commandLinePanel?.question?.title == nil)
+    #expect(harness.state.commandLinePanel?.question?.rows.map { $0.map(\.text) } == [["One"], ["Two"]])
+
+    try harness.redraw(Redraw.call("cmdline_hide", [1, false]), Redraw.flush)
+    #expect(harness.state.commandLinePanel == nil)
     harness.expectClean()
   }
 
@@ -116,7 +154,8 @@ struct CommandLineTests {
       show("", at: 0, firstCharacter: "", prompt: "Name: "),
       Redraw.flush,
     )
-    #expect(try text(harness) == ["  Name:"])
+    #expect(harness.state.commandLinePanel?.question == nil)
+    #expect(try text(harness) == ["Name:"])
 
     try harness.redraw(
       ask("Two"),
@@ -124,9 +163,9 @@ struct CommandLineTests {
       show("q", at: 1),
       Redraw.flush,
     )
-    #expect(try text(harness) == ["  :q"])
+    #expect(try text(harness) == [":q"])
     try harness.redraw(show("", at: 0, firstCharacter: "", prompt: "[Y]es: "), Redraw.flush)
-    #expect(try text(harness) == ["  [Y]es:"])
+    #expect(try text(harness) == ["[Y]es:"])
     harness.expectClean()
   }
 
@@ -138,22 +177,22 @@ struct CommandLineTests {
     var shown = try text(harness)
     #expect(harness.state.isQuestionScrollable)
     #expect(shown.count == 18)
-    #expect(shown[0] == "  [+24] Page Up")
-    #expect(shown.suffix(2) == ["  choice 40", "  Pick:"])
+    #expect(shown[0] == "[+24] Page Up")
+    #expect(shown.suffix(2) == ["choice 40", "Pick:"])
 
     harness.apply(Actions.ScrollQuestion(isBackwards: true))
     shown = try text(harness)
-    #expect(shown[0] == "  [+8] Page Up")
-    #expect(shown.last == "  choice 25")
+    #expect(shown[0] == "[+8] Page Up")
+    #expect(shown.last == "choice 25")
     #expect(harness.state.cursor?.gridID == 1)
 
     harness.apply(Actions.ScrollQuestion(isBackwards: true))
-    #expect(try text(harness).first == "  choice 1")
+    #expect(try text(harness).first == "choice 1")
 
     for _ in 0 ..< 3 {
       harness.apply(Actions.ScrollQuestion(isBackwards: false))
     }
-    #expect(try text(harness).last == "  Pick:")
+    #expect(try text(harness).last == "Pick:")
     #expect(harness.state.cursor?.gridID == Grid.CommandLineID)
     harness.expectClean()
   }
@@ -164,14 +203,29 @@ struct CommandLineTests {
 
     try harness.redraw(Redraw.call("cmdline_pos", [1, 1]), Redraw.flush)
 
-    #expect(harness.state.cursor?.position == .init(column: 4, row: 1))
+    #expect(harness.state.cursor?.position == .init(column: 2, row: 0))
+    harness.expectClean()
+  }
+
+  @Test func `typing leaves the panel in place, and a font moves it`() throws {
+    var harness = try harness()
+    try harness.redraw(show("e", at: 1), Redraw.flush)
+    let typed = try harness.frame(show("ec", at: 2), Redraw.flush)
+    #expect(!typed.updatedLayoutGridIDs.contains(Grid.CommandLineID))
+
+    let position = harness.state.commandLinePosition
+    let size = harness.state.grids[Grid.CommandLineID]?.size
+    let larger = try harness.frame(Actions.SetFont(value: .init(.monospacedSystemFont(ofSize: 40, weight: .regular))))
+    #expect(larger.updatedLayoutGridIDs.contains(Grid.CommandLineID))
+    #expect(harness.state.grids[Grid.CommandLineID]?.size != size)
+    #expect(harness.state.commandLinePosition != position)
     harness.expectClean()
   }
 
   @Test func `control characters show the way Neovim shows them`() throws {
     var harness = try harness()
     try harness.redraw(show("a\nb\tc\u{7F}\u{85}", at: 0), Redraw.flush)
-    #expect(try text(harness) == ["  :a^@b^Ic^?<85>"])
+    #expect(try text(harness) == [":a^@b^Ic^?<85>"])
     harness.expectClean()
   }
 
@@ -185,7 +239,7 @@ struct CommandLineTests {
     #expect(harness.errors.messages.count == 2)
 
     try harness.redraw(show("q", at: 1), Redraw.flush)
-    #expect(try text(harness) == ["  :q"])
+    #expect(try text(harness) == [":q"])
   }
 
   @Test func `completions list below the command line, keeping the selected one in view`() throws {
@@ -199,14 +253,16 @@ struct CommandLineTests {
       Redraw.flush,
     )
 
-    let grid = try #require(harness.state.grids[Grid.CompletionsID])
-    #expect(grid.floatingWindow?.screenRow == 7)
-    #expect(grid.floatingWindow?.screenColumn == 2)
-    #expect(grid.rowsCount == 10)
-    #expect(grid.text.contains(" item20 "))
+    let completions = try #require(harness.state.commandLinePanel?.completions)
+    #expect(completions.count == 30)
+    #expect(completions.selectedIndex == 20)
+    #expect(completions.items.contains("item20"))
+    #expect(completions.items.first == "item\(completions.firstIndex)")
+    #expect((1 ... 10).contains(completions.items.count))
 
-    try harness.redraw(Redraw.call("wildmenu_hide", []), Redraw.flush)
-    #expect(harness.state.grids[Grid.CompletionsID]?.isHidden == true)
+    let updates = try harness.frame(Redraw.call("wildmenu_hide", []), Redraw.flush)
+    #expect(updates.isCommandLinePanelUpdated)
+    #expect(harness.state.commandLinePanel == .init())
     #expect(harness.state.grids[Grid.CommandLineID]?.isHidden == false)
     harness.expectClean()
   }
@@ -254,7 +310,7 @@ struct CommandLineTests {
   }
 
   private func text(_ harness: ReducerHarness) throws -> [String] {
-    try #require(harness.state.grids[Grid.CommandLineID]).text.dropFirst().dropLast().map(trimmed)
+    try #require(harness.state.grids[Grid.CommandLineID]).text.map(trimmed)
   }
 
   private func trimmed(_ text: String) -> String {

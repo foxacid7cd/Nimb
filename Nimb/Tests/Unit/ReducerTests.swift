@@ -54,6 +54,8 @@ struct ReducerTests {
       isModifiedUpdated: true,
       isImagesUpdated: true,
       isMenuUpdated: true,
+      isCommandLinePanelUpdated: true,
+      isMessageCardsUpdated: true,
       messageHistory: .init(entries: [], prevCmd: true),
     )
     #expect(unsetFlags(of: all).isEmpty && unsetFlags(of: all.tabline).isEmpty)

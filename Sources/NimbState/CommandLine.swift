@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 
+import CoreGraphics
 import NimbCore
 import NimbNeovim
 
@@ -30,16 +31,15 @@ public struct CommandLine: Sendable {
     }
   }
 
-  private static let maxCompletionRowsCount = 10
-
   var levels = [Int: Level]()
   /// Lines already entered of a command that takes several, such as `:if`.
   var blockLines = [[TextChunk]]()
   /// What a prompt such as `:confirm`'s is about. Kept once that closes, since
   /// Neovim asks again after a wrong key without repeating the question.
   private(set) var question = [TextChunk]()
-  /// Rows of the question that no longer fit the screen.
+  /// Rows of the question that no longer fit the screen, and those that do.
   var hiddenRowsCount = 0
+  var shownRowsCount = 0
   var completions = [String]()
   var selectedCompletion = -1
 
@@ -81,19 +81,17 @@ public struct CommandLine: Sendable {
     questionScroll = max(0, min(questionScroll + rowsCount, hiddenRowsCount))
   }
 
-  func panel(outerSize: IntegerSize, appearance: Appearance) -> Panel {
-    let margin = Panel.margin(in: outerSize)
-    let columnsCount = min(outerSize.columnsCount, max(60, min(100, outerSize.columnsCount / 2)))
+  func text(metrics: PanelMetrics, appearance: Appearance) -> PanelRows {
     let highlightID = appearance.panelHighlightID(for: Highlight.defaultID)
     let showsQuestion = isPrompt && !question.isEmpty
 
-    var text = PanelText(columnsCount: columnsCount - margin * 4)
+    var text = PanelText(columnsCount: metrics.commandLineColumnsCount)
     if showsQuestion {
       text.appendLines(question, appearance: appearance)
     }
     for line in blockLines {
       text.startLine()
-      text.append(":", highlightID: highlightID)
+      text.append(":", highlightID: appearance.panelHighlightID(for: .special))
       for chunk in line {
         text.append(chunk.text, highlightID: appearance.panelHighlightID(for: chunk.highlightID))
       }
@@ -105,63 +103,74 @@ public struct CommandLine: Sendable {
 
     // Past half the screen, or all of it for a question, only the rows around
     // the cursor show.
-    let maxShownCount = showsQuestion ? outerSize.rowsCount - margin * 2 : outerSize.rowsCount / 2
+    let maxShownCount = showsQuestion
+      ? metrics.rowsCount(in: metrics.height - PanelMetrics.commandLineInsets)
+      : max(1, metrics.gridSize.rowsCount / 2)
+    return shownRows(of: text, maxShownCount: maxShownCount, isScrollable: showsQuestion, appearance: appearance)
+  }
+
+  /// A question with its answers as buttons, for a prompt that lists them.
+  func question(metrics: PanelMetrics, appearance: Appearance) -> (content: CommandLinePanel.Question, rows: PanelRows)? {
+    guard
+      isPrompt, !question.isEmpty, blockLines.isEmpty, levels.count == 1,
+      let level = levels.values.first, level.chunks.allSatisfy(\.text.isEmpty),
+      let options = CommandLinePanel.Question.Option.options(inPrompt: level.prompt)
+    else {
+      return nil
+    }
+    var text = PanelText(columnsCount: metrics.questionColumnsCount)
+    text.appendLines(question, appearance: appearance)
+    let isSingleLine = text.lineRows.count == 1
+    // As if the options were stacked, which only the app can tell.
+    let optionsHeight = CGFloat(options.count) * (PanelMetrics.optionHeight + PanelMetrics.spacing)
+    let rows = shownRows(
+      of: text,
+      maxShownCount: metrics.rowsCount(in: metrics.height - PanelMetrics.questionInsets - optionsHeight),
+      isScrollable: true,
+      appearance: appearance,
+    )
+    let content = CommandLinePanel.Question(
+      rows: rows.rows.map(PanelRun.runs(of:)),
+      title: isSingleLine && rows.hiddenRowsCount == 0 ? question.map(\.text).joined() : nil,
+      options: options,
+    )
+    return (content, rows)
+  }
+
+  func shownCompletions(belowRowsCount rowsCount: Int, metrics: PanelMetrics) -> CommandLinePanel.Completions? {
+    let count = min(completions.count, metrics.completionsCount(belowRowsCount: rowsCount))
+    guard count > 0 else {
+      return nil
+    }
+    let firstIndex = max(0, min(selectedCompletion - count / 2, completions.count - count))
+    return .init(
+      items: Array(completions[firstIndex ..< firstIndex + count]),
+      firstIndex: firstIndex,
+      selectedIndex: completions.indices.contains(selectedCompletion) ? selectedCompletion : nil,
+      count: completions.count,
+    )
+  }
+
+  private func shownRows(of text: PanelText, maxShownCount: Int, isScrollable: Bool, appearance: Appearance) -> PanelRows {
     let shownCount = max(1, min(text.rows.count, maxShownCount))
     let lastRow = text.cursor?.row ?? text.rows.count - 1
     let hiddenRowsCount = max(0, min(lastRow - shownCount + 1, text.rows.count - shownCount))
-    let firstRow = max(0, hiddenRowsCount - (showsQuestion ? questionScroll : 0))
+    let firstRow = max(0, hiddenRowsCount - (isScrollable ? questionScroll : 0))
 
     var rows = Array(text.rows[firstRow ..< firstRow + shownCount])
-    if showsQuestion, firstRow > 0, shownCount > 1 {
+    if isScrollable, firstRow > 0, shownCount > 1 {
       var more = PanelText(columnsCount: text.columnsCount)
       more.append("[+\(firstRow + 1)] Page Up", highlightID: appearance.panelHighlightID(for: .moreMsg))
       rows[0] = more.rows[0]
     }
     return .init(
-      rectangle: .init(
-        origin: .init(
-          column: (outerSize.columnsCount - columnsCount) / 2,
-          row: max(0, min(outerSize.rowsCount / 5, outerSize.rowsCount - margin * 2 - shownCount)),
-        ),
-        size: .init(columnsCount: columnsCount, rowsCount: shownCount + margin * 2),
-      ),
-      rows: Panel.padded(rows, columnsCount: columnsCount, margin: margin, highlightID: highlightID),
+      rows: rows,
       cursor: text.cursor.flatMap { cursor in
         (firstRow ..< firstRow + shownCount).contains(cursor.row)
-          ? .init(column: cursor.column + margin * 2, row: cursor.row - firstRow + margin)
+          ? .init(column: cursor.column, row: cursor.row - firstRow)
           : nil
       },
       hiddenRowsCount: hiddenRowsCount,
-    )
-  }
-
-  func completionsPanel(below panel: Panel, outerSize: IntegerSize, appearance: Appearance) -> Panel? {
-    let origin = IntegerPoint(
-      column: panel.rectangle.minColumn + Panel.margin(in: outerSize) * 2,
-      row: panel.rectangle.maxRow,
-    )
-    let rowsCount = min(completions.count, Self.maxCompletionRowsCount, outerSize.rowsCount - origin.row)
-    guard rowsCount > 0 else {
-      return nil
-    }
-    let firstIndex = max(0, min(selectedCompletion - rowsCount / 2, completions.count - rowsCount))
-    let maxColumnsCount = panel.rectangle.maxColumn - origin.column
-
-    var rows = (firstIndex ..< firstIndex + rowsCount).map { index in
-      let name: Appearance.ObservedHighlightName = index == selectedCompletion ? .pmenuSel : .pmenu
-      var text = PanelText(columnsCount: maxColumnsCount)
-      text.append(" " + completions[index] + " ", highlightID: appearance.observedHighlights[name] ?? Highlight.defaultID)
-      return text.rows[0]
-    }
-    let columnsCount = rows.lazy.map(\.count).max() ?? 0
-    for index in rows.indices {
-      var blank = rows[index][0]
-      blank.isDoubleWidth = false
-      rows[index] += [Cell](repeating: blank, count: columnsCount - rows[index].count)
-    }
-    return .init(
-      rectangle: .init(origin: origin, size: .init(columnsCount: columnsCount, rowsCount: rowsCount)),
-      rows: rows,
     )
   }
 
@@ -173,16 +182,23 @@ public struct CommandLine: Sendable {
 }
 
 public extension State {
+  /// nil without a grid to show panels over.
+  var panelMetrics: PanelMetrics? {
+    outerGrid.map { .init(gridSize: $0.size, cellSize: font.cellSize) }
+  }
+
   /// Where plugins should take the command line to be, as `vim.g.ui_cmdline_pos`
   /// has it: the panel's last row, counted from 1, and the column of its `:`.
   var commandLinePosition: IntegerPoint? {
-    guard let outerGrid else {
+    guard let metrics = panelMetrics else {
       return nil
     }
-    let panel = commandLine.panel(outerSize: outerGrid.size, appearance: appearance)
+    let rowsCount = commandLine.text(metrics: metrics, appearance: appearance).rows.count
+    let height = metrics.commandLineHeight(rowsCount: rowsCount)
+    let textX = (metrics.width - metrics.commandLineWidth) / 2 + PanelMetrics.padding
     return .init(
-      column: panel.rectangle.minColumn + Panel.margin(in: outerGrid.size) * 2,
-      row: panel.rectangle.maxRow,
+      column: Int((textX / metrics.cellSize.width).rounded()),
+      row: Int(((metrics.commandLineTop(height: height) + height) / metrics.cellSize.height).rounded(.up)),
     )
   }
 }

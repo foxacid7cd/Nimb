@@ -47,7 +47,7 @@ public struct GridArrangement: Sendable {
       var floatKind: GridSurfaceState.FloatKind? = nil
       var messageSeparator: MessageSeparator? = nil
       if id != rootGridID, case let .floating(window) = state.grids[id]?.associatedWindow {
-        floatKind = window.id == .current && id > 0 ? .messages : .window
+        floatKind = window.id == .current ? .messages : .window
         messageSeparator = window.messageSeparator.map { character in
           .init(
             character: character,

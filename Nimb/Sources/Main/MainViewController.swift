@@ -12,6 +12,7 @@ public class MainViewController: NSViewController, Rendering {
   public var renderContext: RenderContext! = nil
 
   let gridsView: GridsView
+  let panelsView: PanelsView
 
   private let store: Store
   private let minOuterGridSize: IntegerSize
@@ -32,6 +33,8 @@ public class MainViewController: NSViewController, Rendering {
     self.store = store
     self.minOuterGridSize = minOuterGridSize
     gridsView = .init(store: store)
+    panelsView = .init(store: store)
+    gridsView.commandLineGridsView = panelsView.commandLineView.gridsView
     let reportOuterGridSizeChanged: AsyncStream<IntegerSize>
     (
       reportOuterGridSizeChanged,
@@ -39,6 +42,9 @@ public class MainViewController: NSViewController, Rendering {
     ) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
     super.init(nibName: nil, bundle: nil)
 
+    panelsView.onDismissMessages = { [weak self] in
+      self?.gridsView.dismissMessages()
+    }
     gridsView.onOuterGridFirstFramePresented = { [weak self] in
       self?.isWaitingForFirstGridFrame = false
       self?.renderLoadingIndicator()
@@ -125,6 +131,12 @@ public class MainViewController: NSViewController, Rendering {
     gridsContainerView.addSubview(gridMarginsView)
     gridMarginsView.edgesToSuperview()
 
+    gridsContainerView.addSubview(panelsView)
+    panelsView.leading(to: gridsView)
+    panelsView.trailing(to: gridsView)
+    panelsView.top(to: gridsView)
+    panelsView.bottom(to: gridsView)
+
     loadingIndicator.style = .spinning
     loadingIndicator.controlSize = .regular
     loadingIndicator.setAccessibilityLabel("Loading Neovim")
@@ -191,7 +203,8 @@ public class MainViewController: NSViewController, Rendering {
       flashVisualBell()
     }
 
-    renderChildren(gridsView)
+    // First, so that marked text finds the command line in place.
+    renderChildren(panelsView, gridsView)
 
     if updates.gridUpdates[Grid.OuterID] != nil || !updates.updatedLayoutGridIDs.isEmpty || updates.isAppearanceUpdated || updates.isHighlightsUpdated || updates.isFontUpdated {
       gridMarginsView.margins = .init(state: state)

@@ -25,19 +25,37 @@ public extension State {
 }
 
 extension State {
+  mutating func layoutPanels(updates: inout Updates) {
+    if commandLine.isVisible {
+      layoutCommandLine(updates: &updates)
+    }
+    layoutMessages(updates: &updates)
+  }
+
   mutating func layoutCommandLine(updates: inout Updates) {
-    guard let outerSize = outerGrid?.size else {
+    guard let metrics = panelMetrics else {
       return
     }
-    let panel = commandLine.isVisible ? commandLine.panel(outerSize: outerSize, appearance: appearance) : nil
-    let completionsPanel = panel.flatMap {
-      commandLine.completionsPanel(below: $0, outerSize: outerSize, appearance: appearance)
+    var panel = commandLine.isVisible ? CommandLinePanel() : nil
+    var rows: PanelRows? = nil
+    if panel != nil, let question = commandLine.question(metrics: metrics, appearance: appearance) {
+      panel!.question = question.content
+      commandLine.hiddenRowsCount = question.rows.hiddenRowsCount
+      commandLine.shownRowsCount = question.rows.rows.count
+    } else if panel != nil {
+      let text = commandLine.text(metrics: metrics, appearance: appearance)
+      panel!.completions = commandLine.shownCompletions(belowRowsCount: text.rows.count, metrics: metrics)
+      commandLine.hiddenRowsCount = text.hiddenRowsCount
+      commandLine.shownRowsCount = text.rows.count
+      rows = text
     }
-    commandLine.hiddenRowsCount = panel?.hiddenRowsCount ?? 0
-    show(panel, inGridWithID: Grid.CommandLineID, compositingIndex: .max - 1, updates: &updates)
-    show(completionsPanel, inGridWithID: Grid.CompletionsID, compositingIndex: .max, updates: &updates)
+    if panel != commandLinePanel {
+      commandLinePanel = panel
+      updates.isCommandLinePanelUpdated = true
+    }
+    showCommandLine(rows, columnsCount: metrics.commandLineColumnsCount, updates: &updates)
 
-    let panelCursor = panel?.cursor.map { Cursor(gridID: Grid.CommandLineID, position: $0) }
+    let panelCursor = rows?.cursor.map { Cursor(gridID: Grid.CommandLineID, position: $0) }
     let cursor = panelCursor ?? neovimCursor.flatMap { grids[$0.gridID] == nil ? nil : $0 }
     if cursor != self.cursor {
       let oldCursor = self.cursor
@@ -47,22 +65,22 @@ extension State {
   }
 
   mutating func layoutMessages(updates: inout Updates) {
-    guard let outerSize = outerGrid?.size else {
+    guard let metrics = panelMetrics else {
       return
     }
-    let bottomRow = grids.values.lazy.compactMap { grid -> Int? in
+    let lastRow = grids.values.lazy.compactMap { grid -> Int? in
       guard !grid.isHidden, case let .plain(window) = grid.associatedWindow else {
         return nil
       }
       return window.origin.row + window.size.rowsCount
     }.max()
-    let panel = messages.panel(
-      outerSize: outerSize,
-      bottomRow: min(bottomRow ?? .max, outerSize.rowsCount),
-      corner: messagesCorner,
-      appearance: appearance,
-    )
-    show(panel, inGridWithID: Grid.MessagesID, compositingIndex: .max - 2, updates: &updates)
+    let bottomRow = min(lastRow ?? .max, metrics.gridSize.rowsCount)
+    let cards = messages.cards(metrics: metrics, bottomRow: bottomRow, appearance: appearance)
+    let messageCards = cards.isEmpty ? nil : MessageCards(cards: cards, bottomRow: bottomRow, corner: messagesCorner)
+    if messageCards != self.messageCards {
+      self.messageCards = messageCards
+      updates.isMessageCardsUpdated = true
+    }
   }
 
   mutating func cursorUpdated(from oldCursor: Cursor? = nil, updates: inout Updates) {
@@ -109,13 +127,9 @@ extension State {
     }
   }
 
-  private mutating func show(
-    _ panel: Panel?,
-    inGridWithID gridID: Grid.ID,
-    compositingIndex: Int,
-    updates: inout Updates,
-  ) {
-    guard let panel else {
+  private mutating func showCommandLine(_ rows: PanelRows?, columnsCount: Int, updates: inout Updates) {
+    let gridID = Grid.CommandLineID
+    guard let rows else {
       if grids[gridID]?.isHidden == false {
         grids[gridID]!.isHidden = true
         gridsHierarchy.removeNode(id: gridID)
@@ -127,15 +141,19 @@ extension State {
 
     let font = font
     let appearance = appearance
-    let size = panel.rectangle.size
+    let size = IntegerSize(columnsCount: columnsCount, rowsCount: rows.rows.count)
+    let isPlaced = grids[gridID].map { !$0.isHidden && $0.size == size } ?? false
     if grids[gridID] == nil {
       grids[gridID] = .init(id: gridID, size: size, font: font, appearance: appearance)
       updates.merge(.needsDisplay, forGridWithID: gridID)
     } else if grids[gridID]!.size != size {
       apply(.resize(size), toGridWithID: gridID, updates: &updates)
     }
+    let blank = Cell(character: " ", isDoubleWidth: false, highlightID: appearance.panelHighlightID(for: Highlight.defaultID))
     let dirtyRectangles = grids[gridID]!.applyLineUpdates(
-      panel.rows.enumerated().map { .init(originColumn: 0, cells: $1, row: $0) },
+      rows.rows.enumerated().map { row, cells in
+        .init(originColumn: 0, cells: cells + [Cell](repeating: blank, count: columnsCount - cells.count), row: row)
+      },
       font: font,
       appearance: appearance,
     )
@@ -143,14 +161,17 @@ extension State {
       updates.merge(.dirtyRectangles(dirtyRectangles), forGridWithID: gridID)
     }
 
+    guard !isPlaced else {
+      return
+    }
     grids[gridID]!.associatedWindow = .floating(.init(
       id: .current,
       anchorGridID: Grid.OuterID,
-      screenRow: panel.rectangle.minRow,
-      screenColumn: panel.rectangle.minColumn,
+      screenRow: 0,
+      screenColumn: 0,
       isFocusable: false,
-      zIndex: compositingIndex,
-      compositingIndex: compositingIndex,
+      zIndex: .max,
+      compositingIndex: .max,
     ))
     grids[gridID]!.isHidden = false
     gridsHierarchy.addNode(id: gridID, parent: Grid.OuterID)

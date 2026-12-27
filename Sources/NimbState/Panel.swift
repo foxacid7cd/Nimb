@@ -49,28 +49,12 @@ extension [TextChunk] {
   }
 }
 
-/// What a grid of Nimb's own shows over Neovim's.
-struct Panel {
-  var rectangle: IntegerRectangle
+/// The rows of a panel there is room for.
+struct PanelRows {
   var rows: [[Cell]]
   var cursor: IntegerPoint? = nil
   /// Rows of text there was no room for.
   var hiddenRowsCount = 0
-
-  /// Blank rows above and below the text, and half the blank columns beside it.
-  static func margin(in outerSize: IntegerSize) -> Int {
-    outerSize.columnsCount >= 20 && outerSize.rowsCount >= 10 ? 1 : 0
-  }
-
-  static func padded(_ rows: [[Cell]], columnsCount: Int, margin: Int, highlightID: Highlight.ID) -> [[Cell]] {
-    let blank = Cell(character: " ", isDoubleWidth: false, highlightID: highlightID)
-    let blankRows = [[Cell]](repeating: .init(repeating: blank, count: columnsCount), count: margin)
-    let side = [Cell](repeating: blank, count: margin * 2)
-    let rows = rows.map { row in
-      side + row + [Cell](repeating: blank, count: columnsCount - side.count - row.count)
-    }
-    return blankRows + rows + blankRows
-  }
 }
 
 /// Wraps text into rows of cells, noting the cell the cursor is on.
@@ -184,7 +168,7 @@ struct PanelText {
   }
 
   mutating func append(_ level: CommandLine.Level, highlightID: Highlight.ID, appearance: Appearance) {
-    append(level.firstCharacter, highlightID: highlightID)
+    append(level.firstCharacter, highlightID: appearance.panelHighlightID(for: .special))
     for character in level.prompt {
       if character.isNewline {
         rows.append([])

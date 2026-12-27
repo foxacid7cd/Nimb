@@ -99,52 +99,6 @@ struct GridFloatAnimationTests {
 }
 
 @Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "needs a Metal device"))
-struct GridCardRenderingTests {
-  @Test func `a card has rounded corners, a border inside its edge and a shadow outside, lower down`() throws {
-    let renderer = try #require(GridMetalRenderer.shared)
-    let size = 32
-    let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: size, height: size, mipmapped: false)
-    descriptor.usage = [.renderTarget, .shaderRead]
-    descriptor.storageMode = .shared
-    let source = try #require(renderer.device.makeTexture(descriptor: descriptor))
-    let target = try #require(renderer.device.makeTexture(descriptor: descriptor))
-    var pixels = [UInt8](repeating: 200, count: size * size * 4)
-    source.replace(region: MTLRegionMake2D(0, 0, size, size), mipmapLevel: 0, withBytes: pixels, bytesPerRow: size * 4)
-    let pass = MTLRenderPassDescriptor()
-    pass.colorAttachments[0].texture = target
-    pass.colorAttachments[0].loadAction = .clear
-    pass.colorAttachments[0].clearColor = .init(red: 0.5, green: 0.5, blue: 0.5, alpha: 1)
-    pass.colorAttachments[0].storeAction = .store
-    var card = GridMetalCard(
-      rect: .init(8, 8, 24, 24),
-      borderColor: .init(1, 1, 1, 1),
-      cornerRadius: 4,
-      borderWidth: 1,
-      shadowDeviation: 2,
-      shadowOffset: 1,
-      shadowOpacity: 0.5,
-    )
-    let commandBuffer = try #require(renderer.commandQueue.makeCommandBuffer())
-    let encoder = try #require(commandBuffer.makeRenderCommandEncoder(descriptor: pass))
-    encoder.setRenderPipelineState(renderer.cardPipelineState)
-    encoder.setFragmentTexture(source, index: 0)
-    encoder.setFragmentBytes(&card, length: MemoryLayout<GridMetalCard>.stride, index: 0)
-    encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
-    encoder.endEncoding()
-    commandBuffer.commit()
-    commandBuffer.waitUntilCompleted()
-
-    target.getBytes(&pixels, bytesPerRow: size * 4, from: MTLRegionMake2D(0, 0, size, size), mipmapLevel: 0)
-    let column = (0 ..< size).map { Int(pixels[($0 * size + 16) * 4]) }
-    let background = column[0]
-    #expect(column[8] == 255 && column[23] == 255)
-    #expect(column[9 ... 22].allSatisfy { $0 == 200 })
-    #expect(Int(pixels[(8 * size + 8) * 4]) < 200)
-    #expect(column[24] < column[7] && column[7] < background)
-  }
-}
-
-@Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "needs a Metal device"))
 struct GridGlassRenderingTests {
   private static let size = 16
 

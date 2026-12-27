@@ -46,8 +46,9 @@ struct GridArrangementTests {
       Redraw.flush,
     )
     let arrangement = try arrange()
-    #expect(arrangement.order == [1, 2, 4, 3, 5, Grid.CommandLineID])
-    #expect(arrangement.floats == [4: .window, 3: .window, 5: .messages, Grid.CommandLineID: .window])
+    #expect(arrangement.order == [1, 2, 4, 3, 5])
+    #expect(arrangement.floats == [4: .window, 3: .window, 5: .messages])
+    #expect(GridArrangement(state: harness.state, rootGridID: Grid.CommandLineID, backingScale: Self.scale)?.order == [Grid.CommandLineID])
   }
 
   @Test mutating func `an external window is arranged by itself, with the floats that hang off it`() throws {

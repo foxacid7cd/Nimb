@@ -119,7 +119,6 @@ public final class GridSurfaceRenderer {
     let canvas: MTLTexture
     /// The canvas as it was before a layer, or with windows that open or close.
     let snapshot: MTLTexture
-    let opening: MTLTexture
     /// A quarter of the size.
     let blurred: MTLTexture
     let blurring: MTLTexture
@@ -139,7 +138,6 @@ public final class GridSurfaceRenderer {
       guard
         let canvas = makeTexture(width, height),
         let snapshot = makeTexture(width, height),
-        let opening = makeTexture(width, height),
         let blurred = makeTexture((width + 3) / 4, (height + 3) / 4),
         let blurring = makeTexture((width + 3) / 4, (height + 3) / 4)
       else {
@@ -147,7 +145,6 @@ public final class GridSurfaceRenderer {
       }
       self.canvas = canvas
       self.snapshot = snapshot
-      self.opening = opening
       self.blurred = blurred
       self.blurring = blurring
     }
@@ -160,17 +157,9 @@ public final class GridSurfaceRenderer {
     var travel: Float
   }
 
-  public static let cardCornerRadius = 9.0
-
   /// How floating windows look, in points.
   private static let floatTint = 0.62
   private static let floatBlurDeviation = 7.0
-  private static let cardBorderWidth = 1.0
-  private static let cardBorderOpacity: Float = 0.16
-  private static let cardShadowDeviation = 8.0
-  private static let cardShadowOffset = 2.0
-  private static let cardShadowOpacity: Float = 0.14
-  private static let cardOpeningDeviation = 4.0
 
   private let framesInFlight: Int
   private var bufferCaches = [Grid.ID: MetalBufferCache]()
@@ -493,9 +482,7 @@ public final class GridSurfaceRenderer {
         commandBuffer: commandBuffer,
       )
     }
-    let groups = Dictionary(grouping: layer.filter { !$0.isCard }, by: \.progress).sorted { $0.key > $1.key }
-    let cards = layer.filter(\.isCard).map { (key: $0.progress, value: [$0]) }
-    for (progress, floats) in groups + cards {
+    for (progress, floats) in Dictionary(grouping: layer, by: \.progress).sorted(by: { $0.key > $1.key }) {
       encode(
         floats,
         progress: progress,
@@ -508,71 +495,8 @@ public final class GridSurfaceRenderer {
     }
   }
 
-  /// Puts the command line, drawn in `textures.snapshot`, onto the canvas.
-  private func encodeCard(
-    _ float: DrawnFloat,
-    textures: FloatTextures,
-    scale: CGFloat,
-    renderer: GridMetalRenderer,
-    commandBuffer: MTLCommandBuffer,
-  ) {
-    let textureSize = (width: textures.canvas.width, height: textures.canvas.height)
-    let reach = Self.cardShadowDeviation * 3 + Self.cardShadowOffset
-    guard
-      let edges = scissorRect(float.grid.frame, scale: scale, textureSize: textureSize),
-      let area = scissorRect(float.grid.frame.insetBy(dx: -reach, dy: -reach), scale: scale, textureSize: textureSize)
-    else {
-      return
-    }
-    let blurDeviation = float.isClosing ? 0 : Self.cardOpeningDeviation * scale * (1 - float.progress)
-    if blurDeviation > 0 {
-      encodeScreenPass(
-        renderer.backdropBlurPipelineState,
-        from: textures.snapshot,
-        to: textures.opening,
-        area: CGRect(x: edges.x, y: edges.y, width: edges.width, height: edges.height)
-          .insetBy(dx: 0, dy: -(blurDeviation * 2.5).rounded(.up) - 1),
-        spread: .init(Float(blurDeviation), 0),
-        commandBuffer: commandBuffer,
-      )
-    }
-
-    let descriptor = MTLRenderPassDescriptor()
-    descriptor.colorAttachments[0].texture = textures.canvas
-    descriptor.colorAttachments[0].loadAction = .load
-    descriptor.colorAttachments[0].storeAction = .store
-    guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
-      return
-    }
-    let background = float.grid.metalFrame.clearColor
-    let isDark = background.red * 0.2126 + background.green * 0.7152 + background.blue * 0.0722 < 0.5
-    let shade: Float = isDark ? 1 : 0
-    var card = GridMetalCard(
-      rect: .init(
-        Float(edges.x),
-        Float(edges.y),
-        Float(edges.x + edges.width),
-        Float(edges.y + edges.height),
-      ),
-      borderColor: .init(shade, shade, shade, Self.cardBorderOpacity),
-      cornerRadius: Float(Self.cardCornerRadius * scale),
-      borderWidth: Float(Self.cardBorderWidth * scale),
-      shadowDeviation: Float(Self.cardShadowDeviation * scale),
-      shadowOffset: Float(Self.cardShadowOffset * scale),
-      shadowOpacity: Self.cardShadowOpacity,
-      blurDeviation: Float(blurDeviation),
-      opacity: Float(float.progress),
-    )
-    encoder.setRenderPipelineState(renderer.cardPipelineState)
-    encoder.setScissorRect(area)
-    encoder.setFragmentTexture(blurDeviation > 0 ? textures.opening : textures.snapshot, index: 0)
-    encoder.setFragmentBytes(&card, length: MemoryLayout<GridMetalCard>.stride, index: 0)
-    encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
-    encoder.endEncoding()
-  }
-
   /// Draws the windows of a layer that are equally far open. Ones not all the
-  /// way there are drawn aside, then faded onto the canvas, as is a card always.
+  /// way there are drawn aside, then faded onto the canvas.
   private func encode(
     _ layer: [DrawnFloat],
     progress: Double,
@@ -583,7 +507,7 @@ public final class GridSurfaceRenderer {
     commandBuffer: MTLCommandBuffer,
   ) {
     let textureSize = (width: textures.canvas.width, height: textures.canvas.height)
-    let isAside = progress < 1 || layer.contains(where: \.isCard)
+    let isAside = progress < 1
     if isAside || layer.contains(where: { $0.style == .sheet }), let encoder = commandBuffer.makeBlitCommandEncoder() {
       encoder.copy(from: textures.canvas, to: textures.snapshot)
       encoder.endEncoding()
@@ -635,11 +559,7 @@ public final class GridSurfaceRenderer {
     guard isAside else {
       return
     }
-    for float in layer where !float.isAttached || float.isCard {
-      if float.isCard {
-        encodeCard(float, textures: textures, scale: scale, renderer: renderer, commandBuffer: commandBuffer)
-        continue
-      }
+    for float in layer where !float.isAttached {
       guard let scissor = scissorRect(float.grid.frame, scale: scale, textureSize: textureSize) else {
         continue
       }

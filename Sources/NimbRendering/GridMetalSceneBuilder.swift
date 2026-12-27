@@ -914,13 +914,8 @@ extension Color {
     return 0.2126 * composite.x + 0.7152 * composite.y + 0.0722 * composite.z
   }
 
+  /// Premultiplied, as the surface is.
   var metalClearColor: MTLClearColor {
-    let metal = metal
-    return .init(
-      red: Double(metal.x),
-      green: Double(metal.y),
-      blue: Double(metal.z),
-      alpha: Double(metal.w),
-    )
+    .init(red: red * alpha, green: green * alpha, blue: blue * alpha, alpha: alpha)
   }
 }
