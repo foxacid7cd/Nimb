@@ -14,6 +14,8 @@ Notable changes to Nimb. The format follows
 - Tab pages show by name in a row of their own below the title bar, once there is
   more than one. Drag them to reorder; the close button or a middle click closes
   them. They were numbers in the title bar.
+- A window opens in the background the colorscheme had last time, instead of
+  changing colour once Neovim has read its config.
 - Text keeps a small distance from the edges of the window, and the status line
   goes on to them.
 

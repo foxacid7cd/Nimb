@@ -162,10 +162,12 @@ public class MainWindowController: NSWindowController, Rendering {
     onCloseRequested?()
   }
 
-  func showInitialWindow(outerGridSize: IntegerSize, font: Font, placement: Placement) {
+  func showInitialWindow(outerGridSize: IntegerSize, font: Font, appearance: Appearance, placement: Placement) {
     guard !isWindowInitiallyShown else {
       return
     }
+    customWindow.follow(appearance)
+    viewController.showBackground(of: appearance)
 
     let contentSize: CGSize
     if let savedContentSize = UserDefaults.standard.savedWindowGeometry?.contentSize {

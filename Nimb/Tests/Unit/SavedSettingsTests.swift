@@ -36,6 +36,17 @@ struct SavedSettingsTests {
     }
   }
 
+  @Test func `the colorscheme's background is kept for dark and light apart`() throws {
+    try withDefaults { defaults in
+      #expect(defaults.lastColorschemeBackground(for: .dark) == nil)
+      defaults.setLastColorschemeBackground(0x222436, for: .dark)
+      #expect(defaults.lastColorschemeBackground(for: .light) == nil)
+      defaults.setLastColorschemeBackground(0xE1E2E7, for: .light)
+      #expect(defaults.lastColorschemeBackground(for: .dark) == 0x222436)
+      #expect(defaults.lastColorschemeBackground(for: .light) == 0xE1E2E7)
+    }
+  }
+
   @Test func `the environment reads back`() throws {
     try withDefaults { defaults in
       #expect(defaults.environmentOverlay.isEmpty)

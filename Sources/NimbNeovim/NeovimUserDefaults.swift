@@ -40,6 +40,21 @@ public struct SavedWindowGeometry: Codable, Sendable {
 
 /// Preferences shared by the embedded Neovim process and the app.
 public extension UserDefaults {
+  /// The colorscheme's background when it was last known, as RGB, for windows
+  /// to open with until Neovim has read its config.
+  func lastColorschemeBackground(for background: Neovim.Background) -> Int? {
+    (dictionary(forKey: "lastColorschemeBackgrounds") as? [String: Int])?[background.rawValue]
+  }
+
+  func setLastColorschemeBackground(_ rgb: Int, for background: Neovim.Background) {
+    var backgrounds = dictionary(forKey: "lastColorschemeBackgrounds") as? [String: Int] ?? [:]
+    guard backgrounds[background.rawValue] != rgb else {
+      return
+    }
+    backgrounds[background.rawValue] = rgb
+    set(backgrounds, forKey: "lastColorschemeBackgrounds")
+  }
+
   var savedWindowGeometry: SavedWindowGeometry? {
     get {
       if

@@ -173,7 +173,7 @@ public class MainViewController: NSViewController, Rendering {
     }
 
     if updates.isAppearanceUpdated {
-      renderBackground()
+      showBackground(of: state.appearance)
     }
 
     renderChildren(tablineView, tabBarView)
@@ -213,6 +213,12 @@ public class MainViewController: NSViewController, Rendering {
     let outerGridSize = outerGridSize(font: state.latestFont)
     requestOuterGridSize(outerGridSize)
     return outerGridSize
+  }
+
+  func showBackground(of appearance: Appearance) {
+    let color = appearance.defaultBackgroundColor.cg
+    view.layer!.backgroundColor = color
+    gridsView.layer?.backgroundColor = color
   }
 
   func setTrafficLightsShown(_ areShown: Bool) {
@@ -316,11 +322,5 @@ public class MainViewController: NSViewController, Rendering {
     } else if let preMaximizeWindowFrame, window.frame != preMaximizeWindowFrame {
       window.setFrame(preMaximizeWindowFrame, display: true, animate: true)
     }
-  }
-
-  private func renderBackground() {
-    let backgroundCGColor = state.appearance.defaultBackgroundColor.appKit.cgColor
-    view.layer!.backgroundColor = backgroundCGColor
-    gridsView.layer!.backgroundColor = backgroundCGColor
   }
 }

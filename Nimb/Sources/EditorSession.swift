@@ -25,6 +25,15 @@ final class EditorSession: Rendering {
     NSApplication.shared.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
   }
 
+  /// In the colorscheme's last background, so a window does not change colour
+  /// once Neovim has read its config.
+  private static var startingAppearance: Appearance {
+    guard let rgb = UserDefaults.standard.lastColorschemeBackground(for: background) else {
+      return .init()
+    }
+    return .init(defaultBackgroundColor: .init(rgb: rgb))
+  }
+
   var renderContext: RenderContext! = nil
   weak var delegate: EditorSessionDelegate? = nil
 
@@ -73,6 +82,8 @@ final class EditorSession: Rendering {
     workingDirectory: URL? = nil,
     invocation: Neovim.Invocation? = nil,
   ) {
+    var initialState = initialState
+    initialState.appearance = Self.startingAppearance
     initialFont = initialState.font
     var configuration = Neovim.Configuration.bundled
     configuration.invocation = invocation
@@ -94,6 +105,7 @@ final class EditorSession: Rendering {
     windowController.showInitialWindow(
       outerGridSize: Neovim.initialOuterGridSize,
       font: initialState.font,
+      appearance: initialState.appearance,
       placement: placement,
     )
   }
@@ -371,6 +383,9 @@ final class EditorSession: Rendering {
     openPendingRequests()
     reportChanges(in: state)
     expireMessages(state: state)
+    if updates.isAppearanceUpdated, state.appearance.defaultBackgroundColor.alpha > 0 {
+      UserDefaults.standard.setLastColorschemeBackground(state.appearance.defaultBackgroundColor.rgb, for: Self.background)
+    }
     if updates.isProgressUpdated {
       expireProgress(state: state)
     }
@@ -540,6 +555,7 @@ final class EditorSession: Rendering {
     State(
       debug: UserDefaults.standard.debug,
       font: renderContext?.state.font ?? .init(),
+      appearance: Self.startingAppearance,
       isApplicationActive: NSApplication.shared.isActive,
       isWindowKey: windowController.window?.isKeyWindow == true,
       messagesCorner: UserDefaults.standard.messagesCorner,
