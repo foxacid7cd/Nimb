@@ -27,6 +27,8 @@ Notable changes to Nimb. The format follows
 
 ### Fixed
 
+- A Neovim that failed to start could be reported without its exit status and
+  what it had printed.
 - `:restart` and `:connect` on a server reached with `:connect ssh://…` go through
   the same SSH tunnel. Neovim was not told the address Nimb had connected to.
 

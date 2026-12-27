@@ -981,7 +981,8 @@ struct NeovimIntegrationTests {
     #expect(signal.status == SIGKILL)
 
     let script = FileManager.default.temporaryDirectory.appending(path: "nimb-\(UUID().uuidString)")
-    try "#!/bin/sh\necho 'no such library' >&2\nexit 3\n".write(to: script, atomically: true, encoding: .utf8)
+    // The channel closes well before the process is gone, as it can by itself.
+    try "#!/bin/sh\necho 'no such library' >&2\nexec <&- >&-\nsleep 0.2\nexit 3\n".write(to: script, atomically: true, encoding: .utf8)
     defer { try? FileManager.default.removeItem(at: script) }
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path(percentEncoded: false))
     let exit = try await NeovimSession(executableURL: script).termination()

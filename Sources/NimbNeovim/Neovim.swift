@@ -300,6 +300,15 @@ public final class Neovim: Sendable {
     )
   }
 
+  /// The channel closes a moment before the process counts as exited.
+  private static func hasExited(_ process: Process) async -> Bool {
+    let deadline = ContinuousClock.now + .seconds(1)
+    while process.isRunning, ContinuousClock.now < deadline, !Task.isCancelled {
+      try? await Task.sleep(for: .milliseconds(10))
+    }
+    return !process.isRunning
+  }
+
   public func bootstrap(outerGridSize: IntegerSize? = nil) async throws -> Termination {
     try await run(launch.withLock { $0 }, outerGridSize: outerGridSize)
   }
@@ -385,7 +394,7 @@ public final class Neovim: Sendable {
       try await installRuntime()
       try await attachUI(outerGridSize: outerGridSize)
     } catch {
-      guard process.isRunning else {
+      if await Self.hasExited(process) {
         // Neovim exiting during startup is what failed the call; report the exit.
         return await termination(of: launch, terminations: terminations)
       }
