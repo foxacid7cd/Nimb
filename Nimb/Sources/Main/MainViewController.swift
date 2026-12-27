@@ -23,7 +23,7 @@ public class MainViewController: NSViewController, Rendering {
   private lazy var loadingIndicator = NSProgressIndicator()
   private var isWaitingForFirstGridFrame = true
   private var preMaximizeWindowFrame: CGRect? = nil
-  private lazy var visualBellView = NSView()
+  private lazy var visualBellView = ClickThroughView()
   private lazy var progressBarView = ProgressBarView()
   private let reportOuterGridSizeChangedContinuation: AsyncStream<IntegerSize>.Continuation
   private var reportOuterGridSizeChangedTask: Task<Void, Never>? = nil

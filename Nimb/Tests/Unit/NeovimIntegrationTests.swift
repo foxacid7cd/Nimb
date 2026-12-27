@@ -597,6 +597,33 @@ struct NeovimIntegrationTests {
     session.harness.expectClean()
   }
 
+  @Test(arguments: [0, 1, 2])
+  func `a tab page closes, current or not, and asks about unsaved changes`(index: Int) async throws {
+    let session = NeovimSession(size: .init(columnsCount: 80, rowsCount: 24))
+    try await session.waitUntil { $0.windowGrid != nil }
+    let api = session.neovim.api
+    api.setTablineExternal(true)
+    api.setCommandLineExternal(true)
+    for command in ["edit a", "tabedit b", "tabedit c", "tabfirst"] {
+      try await api.nvimCommand(cmd: command)
+    }
+    try await session.waitUntil { $0.state.tabline?.tabpages.count == 3 }
+    let ids = try #require(session.state.tabline?.tabpages.map(\.id))
+
+    api.closeTabpage(ids[index])
+    try await session.waitUntil { $0.state.tabline?.tabpages.count == 2 }
+    #expect(session.state.tabline?.tabpages.map(\.id) == ids.filter { $0 != ids[index] })
+
+    _ = try await session.lua("vim.o.hidden = false; vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'text' })")
+    let current = try #require(session.state.tabline?.currentTabpageID)
+    api.closeTabpage(current)
+    try await session.waitUntil { $0.state.commandLinePanel?.question != nil }
+    _ = try await api.nvimInput(keys: "n")
+    try await session.waitUntil { $0.state.tabline?.tabpages.count == 1 }
+    _ = try await session.quit()
+    session.harness.expectClean()
+  }
+
   @Test func `tabline and windows follow tabpages`() async throws {
     let session = NeovimSession()
     try await session.waitUntil { $0.windowGrid != nil }

@@ -127,17 +127,8 @@ final class TabBarView: NSView, Rendering {
     store.api.fastCall(APIFunctions.NvimSetCurrentTabpage(tabpageID: id))
   }
 
-  /// Leaves unsaved changes to Neovim's own prompt.
   func close(_ id: Tabpage.ID) {
-    store.api.fastCall(APIFunctions.NvimExecLua(
-      code: """
-      local tabpage = ...
-      if vim.api.nvim_tabpage_is_valid(tabpage) and #vim.api.nvim_list_tabpages() > 1 then
-        vim.cmd("confirm tabclose " .. vim.api.nvim_tabpage_get_number(tabpage))
-      end
-      """,
-      args: [.ext(type: References.Tabpage.type, data: id.data)],
-    ))
+    store.api.closeTabpage(id)
   }
 
   func press(_ tabView: TabView, with event: NSEvent) {

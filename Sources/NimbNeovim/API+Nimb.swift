@@ -180,6 +180,19 @@ public extension API {
     ] as [any APIFunction])
   }
 
+  /// Leaves unsaved changes to Neovim's own prompt.
+  func closeTabpage(_ id: References.Tabpage) {
+    fastCall(APIFunctions.NvimExecLua(
+      code: """
+      local tabpage = ...
+      if vim.api.nvim_tabpage_is_valid(tabpage) and #vim.api.nvim_list_tabpages() > 1 then
+        vim.cmd("confirm tabclose " .. vim.api.nvim_tabpage_get_number(tabpage))
+      end
+      """,
+      args: [.ext(type: References.Tabpage.type, data: id.data)],
+    ))
+  }
+
   /// Whether Nimb may draw the command line and messages, which a plugin may do
   /// instead.
   func allowsExternalCommandLine() async throws -> Bool {

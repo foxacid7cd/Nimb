@@ -41,7 +41,7 @@ class PanelMaterialView: NSView {
     didSet { needsDisplay = true }
   }
 
-  private let borderView = PanelContentView()
+  private let borderView = ClickThroughView()
   private var material: Material? = nil
   private var materialView: NSView? = nil
 
