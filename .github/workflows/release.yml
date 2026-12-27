@@ -12,7 +12,27 @@ permissions:
   contents: write
 
 jobs:
+  # Releases are often published from a Mac before a macOS runner turns up.
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      published: ${{ steps.release.outputs.published }}
+    steps:
+      - id: release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null; then
+            echo "::notice::$GITHUB_REF_NAME is already published"
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
+
   release:
+    needs: check
+    if: needs.check.outputs.published != 'true'
     runs-on: xcode-27
     timeout-minutes: 60
     env:
@@ -106,6 +126,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
+          # It may have been published from a Mac in the meantime.
+          if gh release view "$GITHUB_REF_NAME" > /dev/null; then
+            echo "::notice::$GITHUB_REF_NAME is already published"
+            exit 0
+          fi
           Scripts/release-notes.sh "$VERSION" > .build/notes.md
           cat >> .build/notes.md <<'EOF'
 
