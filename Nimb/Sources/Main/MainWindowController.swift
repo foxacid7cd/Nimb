@@ -178,10 +178,9 @@ public class MainWindowController: NSWindowController, Rendering {
       customWindow.contentView?.layoutSubtreeIfNeeded()
       let titlebarHeight = customWindow.contentView!.frame.height
         - customWindow.contentLayoutRect.height
-      let insets = MainViewController.gridInsets
       contentSize = .init(
-        width: (gridSize.width + insets.left + insets.right).rounded(.up),
-        height: (gridSize.height + insets.top + insets.bottom + titlebarHeight).rounded(.up),
+        width: gridSize.width.rounded(.up),
+        height: (gridSize.height + MainViewController.gridTopInset + titlebarHeight).rounded(.up),
       )
     }
 

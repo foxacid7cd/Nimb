@@ -16,7 +16,7 @@ Notable changes to Nimb. The format follows
   them. They were numbers in the title bar.
 - A window opens in the background the colorscheme had last time, instead of
   changing colour once Neovim has read its config.
-- Text keeps a small distance from the edges of the window.
+- Text keeps a small distance from the title bar.
 - **Floating command line** is on unless you turned it off: the command line shows
   near the top of the window and messages in a corner, instead of in the last row.
 - The floating command line, its completions and messages show on frosted panels in

@@ -62,7 +62,7 @@ final class PanelsView: NSView, Rendering {
       let isNew = cardViews[card.id] == nil
       let view = cardViews[card.id] ?? makeCardView(id: card.id)
       let size = view.show(card, metrics: metrics, state: state)
-      let minX = messageCards.corner == .left ? PanelMetrics.spacing : metrics.width - PanelMetrics.spacing - size.width
+      let minX = messageCards.corner == .left ? PanelMetrics.padding : metrics.width - PanelMetrics.padding - size.width
       view.frame = .init(
         x: (minX * scale).rounded() / scale,
         y: ((maxY - size.height) * scale).rounded() / scale,

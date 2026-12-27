@@ -6,8 +6,8 @@ import NimbNeovim
 import NimbState
 
 public class MainViewController: NSViewController, Rendering {
-  /// Kept free around the grid, besides what a whole number of cells leaves.
-  static let gridInsets = NSEdgeInsets(top: 4, left: 8, bottom: 0, right: 8)
+  /// Kept free above the grid.
+  static let gridTopInset: CGFloat = 4
 
   public var renderContext: RenderContext! = nil
 
@@ -125,7 +125,7 @@ public class MainViewController: NSViewController, Rendering {
 
     gridsContainerView.addSubview(gridsView)
     gridsView.centerXToSuperview()
-    gridsView.topToSuperview(offset: Self.gridInsets.top)
+    gridsView.topToSuperview(offset: Self.gridTopInset)
 
     gridsContainerView.addSubview(panelsView)
     panelsView.leading(to: gridsView)
@@ -240,11 +240,10 @@ public class MainViewController: NSViewController, Rendering {
 
   private func outerGridSize(font: Font) -> IntegerSize {
     let size = gridsContainerView.frame.size
-    let insets = Self.gridInsets
     // The addition absorbs what dividing a multiple of the cell size can lose.
     return .init(
-      columnsCount: max(0, Int((size.width - insets.left - insets.right) / font.cellWidth + 0.01)),
-      rowsCount: max(0, Int((size.height - insets.top - insets.bottom) / font.cellHeight + 0.01)),
+      columnsCount: max(0, Int(size.width / font.cellWidth + 0.01)),
+      rowsCount: max(0, Int((size.height - Self.gridTopInset) / font.cellHeight + 0.01)),
     )
   }
 

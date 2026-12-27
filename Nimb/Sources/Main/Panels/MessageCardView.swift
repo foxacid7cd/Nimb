@@ -57,7 +57,7 @@ final class MessageCardView: PanelMaterialView {
     let trailing = hasRepeats ? PanelMetrics.cardRepeatsWidth : PanelMetrics.padding
     let width = min(
       max(PanelMetrics.minimumCardWidth, textX + textSize.width + trailing),
-      metrics.width - 2 * PanelMetrics.spacing,
+      metrics.width - 2 * PanelMetrics.padding,
     )
 
     let hasHeader = card.hiddenLinesCount > 0
