@@ -159,6 +159,17 @@ describe("text_offset", function()
   end)
 end)
 
+describe("window_kind", function()
+  it("is the filetype of what is not a file", function()
+    local window = vim.api.nvim_get_current_win()
+    vim.bo.filetype = "lua"
+    eq({ success = "" }, M.window_kind(window))
+    vim.bo.buftype = "nofile"
+    eq({ success = "lua" }, M.window_kind(window))
+    eq(nil, M.window_kind(window + 1000))
+  end)
+end)
+
 describe("set_langmap", function()
   it("sets and later replaces its own value", function()
     M.set_langmap("йq,цw")

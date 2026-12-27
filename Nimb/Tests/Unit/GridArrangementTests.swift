@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 import CoreGraphics
+import Foundation
 import NimbCore
 import NimbNeovim
 import NimbRendering
@@ -52,7 +53,7 @@ struct GridArrangementTests {
   @Test mutating func `an external window is arranged by itself, with the floats that hang off it`() throws {
     try harness.redraw(
       Redraw.call("win_external_pos", [3, Redraw.window(3)]),
-      Redraw.call("win_float_pos", [4, Redraw.window(4), "NW", 3, .float(1), .float(2), true, 50, 1, 1, 2]),
+      Redraw.call("win_float_pos", [4, Redraw.window(4), "NW", 3, .float(0), .float(0), true, 50, 1, 0, 0]),
       Redraw.flush,
     )
     #expect(try arrange().order == [1, 2])
@@ -64,9 +65,43 @@ struct GridArrangementTests {
       origin: .zero,
       size: .init(width: 6 * cellSize.width, height: 2 * cellSize.height),
     ).snappedToDevicePixels(scale: Self.scale))
-    // Clipped to the window it is in.
-    #expect(external.grids[1].frame.maxX <= external.grids[0].frame.maxX)
+    #expect(external.grids[1].frame == external.grids[0].frame)
     #expect(GridArrangement(state: harness.state, rootGridID: 9, backingScale: Self.scale) == nil)
+  }
+
+  @Test mutating func `a float past the edge of its external window is arranged by itself`() throws {
+    try harness.redraw(
+      Redraw.call("win_external_pos", [3, Redraw.window(3)]),
+      Redraw.call("win_float_pos", [4, Redraw.window(0xFF), "NW", 3, .float(1), .float(2), false, 100, 1, 1, 2]),
+      Redraw.flush,
+    )
+    #expect(try arrange().order == [1, 2])
+    #expect(GridArrangement(state: harness.state, rootGridID: 3, backingScale: Self.scale)?.order == [3])
+
+    let float = try #require(GridArrangement(state: harness.state, rootGridID: 4, backingScale: Self.scale))
+    #expect(float.order == [4])
+    #expect(float.floats.isEmpty)
+    #expect(float.grids[0].frame.origin == .zero)
+    #expect(float.grids[0].frame.width >= 6 * cellSize.width)
+  }
+
+  @Test mutating func `floats cover an image, except the one it is in and any below`() throws {
+    try harness.redraw(
+      Redraw.call("win_float_pos", float(grid: 3, index: 7), float(grid: 4, index: 5)),
+      Redraw.flush,
+    )
+    let arrangement = try arrange()
+    func covering(_ placement: NimbImage.Placement) -> [Grid.ID] {
+      arrangement.grids(over: placement, in: harness.state).map(\.id)
+    }
+    func window(_ number: UInt8) -> References.Window {
+      .init(data: .init([number]))
+    }
+    #expect(covering(.init()) == [4, 3])
+    #expect(covering(.init(windowID: window(4))) == [3])
+    #expect(covering(.init(windowID: window(3))).isEmpty)
+    #expect(covering(.init(windowID: window(9))) == [4, 3])
+    #expect(covering(.init(zIndex: 50)).isEmpty)
   }
 
   @Test mutating func `scrolled messages have a separator in the row above`() throws {

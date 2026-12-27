@@ -84,6 +84,13 @@ public extension API {
     )?.integer
   }
 
+  func windowKind(of windowID: References.Window) async throws -> String? {
+    try await nimb(
+      method: "window_kind",
+      parameters: [.ext(type: References.Window.type, data: windowID.data)],
+    )?.string
+  }
+
   func resolvePath(_ path: String, in windowID: References.Window) async throws -> String? {
     try await nimb(
       method: "resolve_path",

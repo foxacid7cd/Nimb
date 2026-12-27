@@ -30,7 +30,7 @@ public class MainWindowController: NSWindowController, Rendering {
 
   private var externalWindowControllers = [Grid.ID: ExternalWindowController]()
   /// The outer grid, or the external window's the cursor was last in.
-  private var focusedRootGridID = Grid.OuterID
+  private var focusedWindowGridID = Grid.OuterID
   /// The window the cursor was last in here.
   private var lastFocusedGridID: Grid.ID? = nil
 
@@ -254,14 +254,14 @@ public class MainWindowController: NSWindowController, Rendering {
       }
       let controller = ExternalWindowController(store: store, gridID: gridID, windowID: windowID)
       controller.onBecameKey = { [weak self] in
-        self?.becameKey(rootGridID: gridID)
+        self?.becameKey(windowGridID: gridID)
       }
       controller.onResignedKey = { [weak self] in
         self?.resignedKey()
       }
       controller.update(renderContext: .init(state: state, updates: .everything(in: state)))
       controller.render()
-      controller.show(over: customWindow, cascadedBy: externalWindowControllers.count)
+      controller.show(over: customWindow)
       externalWindowControllers[gridID] = controller
     }
   }
@@ -271,27 +271,31 @@ public class MainWindowController: NSWindowController, Rendering {
     guard let gridID = state.cursorWindowGridID else {
       return
     }
-    let rootGridID = state.rootGridID(of: gridID)
-    if rootGridID == Grid.OuterID {
+    let windowGridID = state.windowGridID(of: gridID)
+    if windowGridID == Grid.OuterID {
       lastFocusedGridID = gridID
     }
-    guard rootGridID != focusedRootGridID else {
+    guard windowGridID != focusedWindowGridID else {
       return
     }
-    focusedRootGridID = rootGridID
-    let window = rootGridID == Grid.OuterID ? customWindow : externalWindowControllers[rootGridID]?.window
-    if hasKeyWindow, let window, !window.isKeyWindow {
-      window.makeKeyAndOrderFront(nil)
+    focusedWindowGridID = windowGridID
+    guard hasKeyWindow else {
+      return
+    }
+    if windowGridID != Grid.OuterID {
+      externalWindowControllers[windowGridID]?.takeKeys()
+    } else if !customWindow.isKeyWindow {
+      customWindow.makeKeyAndOrderFront(nil)
     }
   }
 
-  private func becameKey(rootGridID: Grid.ID) {
+  private func becameKey(windowGridID: Grid.ID) {
     store.dispatch(Actions.SetWindowKey(value: true))
     onBecameKey?()
-    guard isRendered, let currentGridID = state.cursorWindowGridID, state.rootGridID(of: currentGridID) != rootGridID else {
+    guard isRendered, let currentGridID = state.cursorWindowGridID, state.windowGridID(of: currentGridID) != windowGridID else {
       return
     }
-    let gridID = rootGridID == Grid.OuterID ? state.gridToFocus(preferring: lastFocusedGridID) : rootGridID
+    let gridID = windowGridID == Grid.OuterID ? state.gridToFocus(preferring: lastFocusedGridID) : windowGridID
     if let gridID, let windowID = state.grids[gridID]?.textWindowID {
       store.api.fastCall(APIFunctions.NvimSetCurrentWin(windowID: windowID))
     }
@@ -322,7 +326,7 @@ extension MainWindowController: NSWindowDelegate {
 
   public func windowDidBecomeKey(_: Notification) {
     customWindow.makeFirstResponder(viewController.gridsView)
-    becameKey(rootGridID: Grid.OuterID)
+    becameKey(windowGridID: Grid.OuterID)
   }
 
   public func windowDidResignKey(_: Notification) {

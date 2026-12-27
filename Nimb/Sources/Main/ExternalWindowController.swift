@@ -9,6 +9,9 @@ import NimbState
 final class ExternalWindowController: NSWindowController, Rendering {
   /// Neovim answers a resize before it sends the grid resized.
   private static let resizeSettlingTime: Duration = .milliseconds(100)
+  /// How long a busy Neovim may keep the window from showing.
+  private static let kindTimeout: Duration = .milliseconds(200)
+  private static let cascadeOffset: CGFloat = 24
 
   var renderContext: RenderContext! = nil
 
@@ -28,6 +31,17 @@ final class ExternalWindowController: NSWindowController, Rendering {
   )
   /// Asked of Neovim, whose grid does not have it yet.
   private var requestedSize: IntegerSize? = nil
+  private var detachedFloatPanels = [Grid.ID: DetachedFloatPanel]()
+
+  /// What its place and size are remembered by, once Neovim has said.
+  private var kind: String? = nil
+  private var isShown = false
+  private var takesKeysOnceShown = false
+  private var isFollowingGrid = false
+
+  private var topLeft: NSPoint {
+    .init(x: editorWindow.frame.minX, y: editorWindow.frame.maxY)
+  }
 
   private var fittingSize: IntegerSize {
     let contentSize = editorWindow.contentLayoutRect.size
@@ -69,12 +83,35 @@ final class ExternalWindowController: NSWindowController, Rendering {
     fatalError("init(coder:) has not been implemented")
   }
 
+  override func close() {
+    for panel in detachedFloatPanels.values {
+      panel.close()
+    }
+    detachedFloatPanels = [:]
+    super.close()
+  }
+
+  /// What tells windows apart from one launch to the next, nil without an answer in time.
+  private static func kind(of windowID: References.Window, api: API) async -> String? {
+    await withTaskGroup(of: String?.self) { group in
+      group.addTask {
+        await (try? api.windowKind(of: windowID)) ?? nil
+      }
+      group.addTask {
+        try? await Task.sleep(for: kindTimeout)
+        return nil
+      }
+      defer { group.cancelAll() }
+      return await group.next() ?? nil
+    }
+  }
+
   func render() {
     if updates.isAppearanceUpdated {
       editorWindow.follow(state.appearance)
     }
     // Neovim's title is about the current window.
-    if state.cursorWindowGridID.map(state.rootGridID) == gridID, let title = state.title, editorWindow.title != title {
+    if state.cursorWindowGridID.map(state.windowGridID) == gridID, let title = state.title, editorWindow.title != title {
       editorWindow.title = title
     }
     if requestedSize == state.grids[gridID]?.size {
@@ -82,22 +119,132 @@ final class ExternalWindowController: NSWindowController, Rendering {
     }
     followGridSize()
     renderChildren(gridsView)
+    renderDetachedFloats()
   }
 
-  /// Shows the window for the first time, over the main one.
-  func show(over mainWindow: NSWindow, cascadedBy index: Int) {
-    let offset = CGFloat(index) * 24
-    editorWindow.setFrameOrigin(.init(
-      x: (mainWindow.frame.midX - editorWindow.frame.width / 2 + offset).rounded(),
-      y: (mainWindow.frame.midY - editorWindow.frame.height / 2 - offset).rounded(),
-    ))
-    editorWindow.orderFront(nil)
-    editorWindow.makeFirstResponder(gridsView)
+  /// Shows the window for the first time: where one of its kind was left, or
+  /// else over the main one.
+  func show(over mainWindow: NSWindow) {
+    Task { [weak self, weak mainWindow, windowID, api = store.api] in
+      let kind = await Self.kind(of: windowID, api: api)
+      guard let self, let mainWindow else {
+        return
+      }
+      self.kind = kind
+      place(over: mainWindow)
+      isShown = true
+      editorWindow.makeFirstResponder(gridsView)
+      if takesKeysOnceShown {
+        editorWindow.makeKeyAndOrderFront(nil)
+      } else {
+        editorWindow.orderFront(nil)
+      }
+      renderDetachedFloats()
+    }
+  }
+
+  func takeKeys() {
+    guard isShown else {
+      takesKeysOnceShown = true
+      return
+    }
+    if !editorWindow.isKeyWindow {
+      editorWindow.makeKeyAndOrderFront(nil)
+    }
   }
 
   /// Neovim closes the window, after asking about unsaved changes.
   @objc func closeWindow(_: Any?) {
     store.api.closeWindow(windowID)
+  }
+
+  private func place(over mainWindow: NSWindow) {
+    let placement = kind.flatMap { UserDefaults.standard.externalWindowPlacements[$0] }
+    if let size = placement?.size {
+      resizeWindow(toFit: size)
+    }
+    var topLeft = NSPoint(
+      x: (mainWindow.frame.midX - editorWindow.frame.width / 2).rounded(),
+      y: (mainWindow.frame.midY + editorWindow.frame.height / 2).rounded(),
+    )
+    if let placement {
+      let frame = NSRect(
+        origin: .init(x: placement.topLeft.x, y: placement.topLeft.y - editorWindow.frame.height),
+        size: editorWindow.frame.size,
+      )
+      // Its screen may have been disconnected since.
+      if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) {
+        topLeft = placement.topLeft
+      }
+    }
+    let taken = NSApplication.shared.windows
+      .compactMap { $0.windowController as? ExternalWindowController }
+      .filter { $0 !== self && $0.isShown }
+      .map(\.topLeft)
+    while taken.contains(topLeft) {
+      topLeft.x += Self.cascadeOffset
+      topLeft.y -= Self.cascadeOffset
+    }
+    editorWindow.setFrameTopLeftPoint(topLeft)
+  }
+
+  /// The size only once the user has chosen one: until then it is up to whoever opens the window.
+  private func savePlacement(includingSize: Bool) {
+    guard isShown, let kind else {
+      return
+    }
+    let size = includingSize ? fittingSize : UserDefaults.standard.externalWindowPlacements[kind]?.size
+    UserDefaults.standard.externalWindowPlacements[kind] = .init(
+      topLeft: topLeft,
+      columnsCount: size?.columnsCount,
+      rowsCount: size?.rowsCount,
+    )
+  }
+
+  private func renderDetachedFloats() {
+    guard isShown, !editorWindow.isMiniaturized else {
+      return
+    }
+    let gridIDs = state.detachedGridIDs(ofWindowWithGridID: gridID)
+    for (gridID, panel) in detachedFloatPanels where !gridIDs.contains(gridID) {
+      editorWindow.removeChildWindow(panel)
+      panel.close()
+      detachedFloatPanels[gridID] = nil
+    }
+    for gridID in gridIDs {
+      guard let frame = detachedFloatFrame(gridID: gridID) else {
+        continue
+      }
+      if let panel = detachedFloatPanels[gridID] {
+        panel.render(renderContext, frame: frame)
+      } else {
+        let panel = DetachedFloatPanel(store: store, gridID: gridID)
+        panel.render(.init(state: state, updates: .everything(in: state)), frame: frame)
+        editorWindow.addChildWindow(panel, ordered: .above)
+        detachedFloatPanels[gridID] = panel
+      }
+    }
+  }
+
+  /// On the screen, in whole points.
+  private func detachedFloatFrame(gridID: Grid.ID) -> NSRect? {
+    guard let grid = state.grids[gridID], case let .floating(float) = grid.associatedWindow else {
+      return nil
+    }
+    let size = grid.size * state.font.cellSize
+    let frame = editorWindow.convertToScreen(gridsView.convert(.init(
+      x: Double(float.screenColumn) * state.font.cellWidth,
+      y: gridsView.bounds.height - Double(float.screenRow) * state.font.cellHeight - size.height,
+      width: size.width,
+      height: size.height,
+    ), to: nil))
+    let height = size.height.rounded(.up)
+    return .init(
+      x: frame.minX.rounded(),
+      y: frame.maxY.rounded() - height,
+      width: size.width.rounded(.up),
+      height: height,
+    )
   }
 
   private func followGridSize() {
@@ -112,6 +259,12 @@ final class ExternalWindowController: NSWindowController, Rendering {
     guard fittingSize != size else {
       return
     }
+    isFollowingGrid = true
+    resizeWindow(toFit: size)
+    isFollowingGrid = false
+  }
+
+  private func resizeWindow(toFit size: IntegerSize) {
     let contentSize = size * state.font.cellSize
     var frame = editorWindow.frameRect(forContentRect: .init(
       origin: .zero,
@@ -125,6 +278,9 @@ final class ExternalWindowController: NSWindowController, Rendering {
     let size = fittingSize
     guard size != requestedSize ?? state.grids[gridID]?.size else {
       return
+    }
+    if !isFollowingGrid, !editorWindow.inLiveResize {
+      savePlacement(includingSize: true)
     }
     requestedSize = size
     Task { [weak self, store, gridID] in
@@ -169,7 +325,14 @@ extension ExternalWindowController: NSWindowDelegate {
     }
   }
 
+  func windowDidMove(_: Notification) {
+    if !isFollowingGrid {
+      savePlacement(includingSize: false)
+    }
+  }
+
   func windowDidEndLiveResize(_: Notification) {
+    savePlacement(includingSize: true)
     followGridSize()
   }
 }

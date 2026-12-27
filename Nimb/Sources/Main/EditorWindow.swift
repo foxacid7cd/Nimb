@@ -18,7 +18,9 @@ final class EditorWindow: NSWindow {
   override func performClose(_: Any?) {
     onPerformClose?()
   }
+}
 
+extension NSWindow {
   func follow(_ appearance: Appearance) {
     let color = appearance.defaultBackgroundColor
     guard color.alpha > 0 else {

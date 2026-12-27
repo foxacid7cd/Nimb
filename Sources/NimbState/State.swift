@@ -501,7 +501,7 @@ public struct State: Sendable {
     return undeclared
   }
 
-  /// From the outer grid, or from an external window's.
+  /// From the outer grid, an external window's or a detached float's.
   public func walkingGridFrames(
     from rootGridID: Grid.ID = Grid.OuterID,
     _ body: (_ id: Grid.ID, _ frame: CGRect, _ zPosition: Double) throws -> Void,
@@ -542,6 +542,9 @@ public struct State: Sendable {
             insertingAt: layouts.count,
           )
 
+        case .floating where isDetached(id):
+          break
+
         case let .floating(floatingWindow):
           // Positioned from screen_row/screen_col: Neovim has already resolved
           // the anchor corner and clamped the result to the screen.
@@ -569,8 +572,9 @@ public struct State: Sendable {
         }
       }
 
-      for id in gridsHierarchyNode.children {
-        queue.append(id)
+      // What hangs off a detached float is in the window unless detached itself.
+      if id != rootGridID || !isDetached(id) {
+        queue.append(contentsOf: gridsHierarchyNode.children)
       }
     }
 

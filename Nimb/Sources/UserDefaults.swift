@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 import AppKit
+import NimbCore
 import NimbRendering
 import NimbState
 
@@ -88,6 +89,21 @@ struct RestorableWindow: Codable {
   var workingDirectory: String?
 }
 
+/// Where the user left an external window of some kind.
+struct ExternalWindowPlacement: Codable {
+  var topLeft: CGPoint
+  /// nil unless the user has resized it.
+  var columnsCount: Int?
+  var rowsCount: Int?
+
+  var size: IntegerSize? {
+    guard let columnsCount, let rowsCount else {
+      return nil
+    }
+    return .init(columnsCount: columnsCount, rowsCount: rowsCount)
+  }
+}
+
 extension UserDefaults {
   var optionAsMeta: OptionAsMeta {
     get {
@@ -116,6 +132,17 @@ extension UserDefaults {
   /// The system's "Close windows when quitting an application", inverted.
   var reopensWindowsAfterQuit: Bool {
     bool(forKey: "NSQuitAlwaysKeepsWindows")
+  }
+
+  /// By what Neovim says the window is for.
+  var externalWindowPlacements: [String: ExternalWindowPlacement] {
+    get {
+      data(forKey: "externalWindowPlacements")
+        .flatMap { try? JSONDecoder().decode([String: ExternalWindowPlacement].self, from: $0) } ?? [:]
+    }
+    set {
+      set(try? JSONEncoder().encode(newValue), forKey: "externalWindowPlacements")
+    }
   }
 
   /// The windows open at the last quit, back to front.

@@ -43,9 +43,51 @@ public extension State {
       .min()
   }
 
-  /// The external window's grid that a grid shows in, itself included, or else
-  /// the outer grid.
+  /// The floats of an external window that reach past its edge, back to front.
+  func detachedGridIDs(ofWindowWithGridID windowGridID: Grid.ID) -> [Grid.ID] {
+    grids.values
+      .compactMap { grid -> (id: Grid.ID, index: Int)? in
+        guard
+          !grid.isHidden,
+          case let .floating(float) = grid.associatedWindow,
+          self.windowGridID(of: grid.id) == windowGridID,
+          isDetached(grid.id)
+        else {
+          return nil
+        }
+        return (grid.id, float.compositingIndex)
+      }
+      .sorted { ($0.index, $0.id) < ($1.index, $1.id) }
+      .map(\.id)
+  }
+
+  /// Whether a float reaches past the edge of the external window it is in,
+  /// which can only show the part inside.
+  func isDetached(_ gridID: Grid.ID) -> Bool {
+    let windowGridID = windowGridID(of: gridID)
+    guard
+      windowGridID != Grid.OuterID,
+      let grid = grids[gridID],
+      case let .floating(float) = grid.associatedWindow,
+      let window = grids[windowGridID]
+    else {
+      return false
+    }
+    return float.screenRow < 0
+      || float.screenColumn < 0
+      || float.screenRow + grid.rowsCount > window.rowsCount
+      || float.screenColumn + grid.columnsCount > window.columnsCount
+  }
+
+  /// The grid at the root of the view that shows a grid: its own if it is
+  /// detached, or else its window's.
   func rootGridID(of gridID: Grid.ID) -> Grid.ID {
+    isDetached(gridID) ? gridID : windowGridID(of: gridID)
+  }
+
+  /// The external window's grid that a grid belongs to, itself included, or
+  /// else the outer grid.
+  func windowGridID(of gridID: Grid.ID) -> Grid.ID {
     var id = gridID
     for _ in 0 ... grids.count {
       if case .external = grids[id]?.associatedWindow {

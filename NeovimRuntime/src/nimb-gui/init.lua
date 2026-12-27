@@ -31,6 +31,16 @@ function M.text_offset(window)
   return r.success(vim.fn.getwininfo(window)[1].textoff)
 end
 
+---What a window is for, by its filetype, or "" when it shows a file.
+---@param window integer
+function M.window_kind(window)
+  if not vim.api.nvim_win_is_valid(window) then
+    return
+  end
+  local buffer = vim.bo[vim.api.nvim_win_get_buf(window)]
+  return r.success(buffer.buftype == "" and "" or buffer.filetype)
+end
+
 local visual_modes = selection.modes
 
 ---The visual selection, or the current line when nothing is selected.
@@ -841,6 +851,30 @@ local function follow_modified(channel, group)
   schedule()
 end
 
+---The float an image is in: the topmost one it fits in.
+---@param opts vim.ui.img.Opts
+---@return integer?
+local function image_window(opts)
+  local row, column = (tonumber(opts.row) or 1) - 1, (tonumber(opts.col) or 1) - 1
+  local found, zindex
+  for _, window in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    local config = vim.api.nvim_win_get_config(window)
+    if config.relative ~= "" and not config.hide and (not zindex or config.zindex >= zindex) then
+      local top, left = unpack(vim.api.nvim_win_get_position(window))
+      local border = (config.border or "none") == "none" and 0 or 2
+      if
+        row >= top
+        and column >= left
+        and row + (tonumber(opts.height) or 1) <= top + config.height + border
+        and column + (tonumber(opts.width) or 1) <= left + config.width + border
+      then
+        found, zindex = window, config.zindex
+      end
+    end
+  end
+  return found
+end
+
 ---Has vim.ui.img show its images in Nimb. By itself it writes them to a terminal,
 ---which one attached to the same server still gets.
 ---@param channel integer
@@ -851,6 +885,8 @@ local function show_images(channel)
     return
   end
   local terminal = backend.terminal or backend
+  -- Settled as an image is first shown: a float opened over it later covers it.
+  local windows = {}
 
   local function place(image, opts, data)
     local function cells(value)
@@ -866,6 +902,7 @@ local function show_images(channel)
       cells(opts.width),
       cells(opts.height),
       cells(opts.zindex),
+      windows[image] or vim.NIL,
       data and vim.base64.encode(data) or vim.NIL
     )
   end
@@ -874,6 +911,7 @@ local function show_images(channel)
     terminal = terminal,
     set = function(data, opts)
       local image, placement = terminal.set(data, opts)
+      windows[image] = image_window(opts)
       place(image, opts, data)
       return image, placement
     end,
@@ -883,6 +921,11 @@ local function show_images(channel)
     end,
     delete = function(image)
       terminal.delete(image)
+      if image == math.huge then
+        windows = {}
+      else
+        windows[image] = nil
+      end
       pcall(vim.rpcnotify, channel, "nimb_image_removed", image == math.huge and vim.NIL or image)
     end,
     supported = function(opts)

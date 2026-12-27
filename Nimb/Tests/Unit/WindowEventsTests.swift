@@ -78,6 +78,30 @@ struct WindowEventsTests {
     harness.expectClean()
   }
 
+  @Test func `a float past the edge of its external window is detached, yet belongs to it`() throws {
+    var harness = try harness()
+    func popup(row: Int, column: Int) -> Value {
+      Redraw.call("win_float_pos", [
+        3, Redraw.window(0xFF), "NW", 2, .float(0), .float(0), false, 100, 1, .integer(row), .integer(column),
+      ])
+    }
+    try harness.redraw(Redraw.call("win_external_pos", [2, Redraw.window(5)]), popup(row: 2, column: 2), Redraw.flush)
+    #expect(harness.state.detachedGridIDs(ofWindowWithGridID: 2).isEmpty)
+    #expect(harness.state.rootGridID(of: 3) == 2)
+
+    for (row, column) in [(3, 2), (2, 3)] {
+      try harness.redraw(popup(row: row, column: column), Redraw.flush)
+      #expect(harness.state.detachedGridIDs(ofWindowWithGridID: 2) == [3])
+      #expect(harness.state.rootGridID(of: 3) == 3)
+      #expect(harness.state.windowGridID(of: 3) == 2)
+    }
+
+    // In the main window there is nothing to be detached from.
+    try harness.redraw(Redraw.call("win_pos", [2, Redraw.window(5), 0, 0, 8, 4]), Redraw.flush)
+    #expect(harness.state.rootGridID(of: 3) == Grid.OuterID)
+    harness.expectClean()
+  }
+
   @Test func `focus leaves an external window for the last window, or else the first split`() throws {
     var harness = try harness()
     try harness.redraw(

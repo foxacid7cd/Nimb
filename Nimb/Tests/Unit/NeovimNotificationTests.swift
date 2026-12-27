@@ -21,10 +21,10 @@ struct NeovimNotificationTests {
     ("nimb_progress", ["a.b", false, .nil], .progress(.init(id: "a.b", isRunning: false))),
     (
       "nimb_image",
-      [9, 2, 3, 40, .nil, .nil, "UE5H"],
-      .image(.init(id: 9, placement: .init(row: 1, column: 2, columnsCount: 40), data: Data("PNG".utf8))),
+      [9, 2, 3, 40, .nil, .nil, 5, "UE5H"],
+      .image(.init(id: 9, placement: .init(row: 1, column: 2, columnsCount: 40, windowID: .init(data: Data([5]))), data: Data("PNG".utf8))),
     ),
-    ("nimb_image", [9, .nil, .nil, .nil, 5, 6, .nil], .image(.init(id: 9, placement: .init(rowsCount: 5, zIndex: 6)))),
+    ("nimb_image", [9, .nil, .nil, .nil, 5, 6, .nil, .nil], .image(.init(id: 9, placement: .init(rowsCount: 5, zIndex: 6)))),
     ("nimb_image_removed", [9], .imageRemoved(9)),
     ("nimb_image_removed", [.nil], .imageRemoved(nil)),
     ("nimb_vim_entered", [], .vimEntered),

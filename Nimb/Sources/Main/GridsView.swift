@@ -113,6 +113,7 @@ public class GridsView: NSView, Rendering {
   private var pressureMonitor: Any? = nil
   private var pressureStage = 0
   private let imagesView = ImagesView()
+  private var arrangement: GridArrangement? = nil
   private let linkUnderlineView = NSView()
   private let dropHintView = DropHintView()
   private var draggedFilesCount = 0
@@ -184,6 +185,11 @@ public class GridsView: NSView, Rendering {
       return nil
     }
     return scroller(at: localPoint) ?? self
+  }
+
+  /// A panel that never gets the keyboard takes clicks right away.
+  override public func acceptsFirstMouse(for _: NSEvent?) -> Bool {
+    window?.canBecomeKey == false
   }
 
   override public func updateTrackingAreas() {
@@ -473,11 +479,6 @@ public class GridsView: NSView, Rendering {
       superview?.layoutSubtreeIfNeeded()
     }
 
-    // They are placed on the screen, not in a window.
-    if rootGridID == Grid.OuterID, updates.isImagesUpdated || !state.images.isEmpty {
-      imagesView.show(state.images, cellSize: state.font.cellSize, backingScale: backingScale)
-    }
-
     if
       !updatedLayoutGridIDs.isEmpty
       || updates.isGridsHierarchyUpdated
@@ -487,8 +488,11 @@ public class GridsView: NSView, Rendering {
       guard let arrangement = GridArrangement(state: state, rootGridID: rootGridID, backingScale: backingScale) else {
         messageSeparatorView.isHidden = true
         markedTextView.isHidden = true
+        arrangement = nil
+        renderImages()
         return
       }
+      self.arrangement = arrangement
 
       // The arrangement goes back to front, so this is the stacking order.
       var orderedGridViews = [NSView]()
@@ -529,6 +533,8 @@ public class GridsView: NSView, Rendering {
         subviews = newSubviews
       }
     }
+
+    renderImages()
 
     if !markedTextView.isHidden {
       updateMarkedTextView()
@@ -616,6 +622,25 @@ public class GridsView: NSView, Rendering {
       return nil
     }
     return .init(gridView: gridView, grid: grid, windowID: windowID, cell: cell)
+  }
+
+  private func renderImages() {
+    // They are placed on the screen, not in a window.
+    guard rootGridID == Grid.OuterID, updates.isImagesUpdated || !state.images.isEmpty else {
+      return
+    }
+    let hasCards = UserDefaults.standard.isFloatingWindowEffectsEnabled
+    imagesView.show(state.images, cellSize: state.font.cellSize, backingScale: backingScale) { placement in
+      (arrangement?.grids(over: placement, in: state) ?? []).map { grid in
+        let radius = hasCards && grid.floatKind == .window ? GridSurfaceRenderer.cardCornerRadius : 0
+        return CGPath(
+          roundedRect: grid.frame,
+          cornerWidth: min(radius, grid.frame.width / 2),
+          cornerHeight: min(radius, grid.frame.height / 2),
+          transform: nil,
+        )
+      }
+    }
   }
 
   /// Neovim numbers every new window's grid anew, so a kept view would never be used again.

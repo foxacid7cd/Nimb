@@ -2,6 +2,7 @@
 
 import CoreGraphics
 import NimbCore
+import NimbNeovim
 import NimbState
 
 /// Where each shown grid goes in the window, back to front.
@@ -45,7 +46,7 @@ public struct GridArrangement: Sendable {
       let frame = frame.applying(upsideDownTransform).snappedToDevicePixels(scale: backingScale)
       var floatKind: GridSurfaceState.FloatKind? = nil
       var messageSeparator: MessageSeparator? = nil
-      if case let .floating(window) = state.grids[id]?.associatedWindow {
+      if id != rootGridID, case let .floating(window) = state.grids[id]?.associatedWindow {
         floatKind = window.id == .current && id > 0 ? .messages : .window
         messageSeparator = window.messageSeparator.map { character in
           .init(
@@ -56,6 +57,22 @@ public struct GridArrangement: Sendable {
         }
       }
       grids.append(.init(id: id, frame: frame, floatKind: floatKind, messageSeparator: messageSeparator))
+    }
+  }
+}
+
+public extension GridArrangement {
+  /// The floats over an image: those stacked above it, but not the one it is in
+  /// nor any below that.
+  func grids(over placement: NimbImage.Placement, in state: State) -> [ArrangedGrid] {
+    let host = placement.windowID.flatMap { windowID in
+      grids.lastIndex { state.grids[$0.id]?.textWindowID == windowID }
+    }
+    return grids[(host.map { $0 + 1 } ?? 0)...].filter { grid in
+      guard case let .floating(window) = state.grids[grid.id]?.associatedWindow else {
+        return false
+      }
+      return window.zIndex > placement.zIndex
     }
   }
 }

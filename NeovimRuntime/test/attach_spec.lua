@@ -82,9 +82,37 @@ describe("images", function()
 
     local placed = calls_to(calls, "nimb_image")
     local image = placed[1][1]
-    eq({ image, 2, 3, 4, vim.NIL, vim.NIL, vim.base64.encode("\137PNG\0") }, placed[1])
-    eq({ image, 2, 3, 4, 6, 7, vim.NIL }, placed[2])
+    eq({ image, 2, 3, 4, vim.NIL, vim.NIL, vim.NIL, vim.base64.encode("\137PNG\0") }, placed[1])
+    eq({ image, 2, 3, 4, 6, 7, vim.NIL, vim.NIL }, placed[2])
     eq({ { image }, { vim.NIL } }, calls_to(calls, "nimb_image_removed"))
+  end)
+
+  it("belong to the float they were first shown in", function()
+    local calls = record_rpc()
+    M.attach(channel)
+    local function open(row, zindex)
+      return vim.api.nvim_open_win(0, false, {
+        relative = "editor",
+        row = row,
+        col = 2,
+        width = 10,
+        height = 5,
+        border = "single",
+        zindex = zindex,
+      })
+    end
+    local float = open(1, 50)
+    local id = vim.ui.img.set("a", { row = 3, col = 4, width = 10, height = 5 })
+    vim.ui.img.set("b", { row = 3, col = 4, width = 12, height = 5 })
+    vim.ui.img.set("c", { row = 1, col = 4 })
+    open(1, 60)
+    vim.ui.img.set(id, { row = 4 })
+    vim.ui.img.del(math.huge)
+
+    local windows = vim.tbl_map(function(call)
+      return call[7]
+    end, calls_to(calls, "nimb_image"))
+    eq({ float, vim.NIL, vim.NIL, float }, windows)
   end)
 
   it("are supported while Nimb is attached", function()
