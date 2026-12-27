@@ -6,6 +6,9 @@ import NimbNeovim
 import NimbState
 
 public class MainViewController: NSViewController, Rendering {
+  /// Kept free around the grid, besides what a whole number of cells leaves.
+  static let gridInsets = NSEdgeInsets(top: 4, left: 8, bottom: 0, right: 8)
+
   public var renderContext: RenderContext! = nil
 
   let gridsView: GridsView
@@ -16,6 +19,7 @@ public class MainViewController: NSViewController, Rendering {
   private lazy var tabBarView = TabBarView(store: store)
   private var tabBarHeightConstraint: NSLayoutConstraint! = nil
   private lazy var gridsContainerView = NSView()
+  private lazy var gridMarginsView = OuterGridMarginsView()
   private lazy var loadingIndicator = NSProgressIndicator()
   private var isWaitingForFirstGridFrame = true
   private var preMaximizeWindowFrame: CGRect? = nil
@@ -116,7 +120,10 @@ public class MainViewController: NSViewController, Rendering {
 
     gridsContainerView.addSubview(gridsView)
     gridsView.centerXToSuperview()
-    gridsView.topToSuperview()
+    gridsView.topToSuperview(offset: Self.gridInsets.top)
+
+    gridsContainerView.addSubview(gridMarginsView)
+    gridMarginsView.edgesToSuperview()
 
     loadingIndicator.style = .spinning
     loadingIndicator.controlSize = .regular
@@ -151,6 +158,7 @@ public class MainViewController: NSViewController, Rendering {
         tablineView.preferredViewHeight = titleBarHeight
       }
     }
+    updateGridMargins()
   }
 
   public func render() {
@@ -184,6 +192,11 @@ public class MainViewController: NSViewController, Rendering {
     }
 
     renderChildren(gridsView)
+
+    if updates.gridUpdates[Grid.OuterID] != nil || !updates.updatedLayoutGridIDs.isEmpty || updates.isAppearanceUpdated || updates.isHighlightsUpdated || updates.isFontUpdated {
+      gridMarginsView.margins = .init(state: state)
+      updateGridMargins()
+    }
   }
 
   public func windowFrame(
@@ -197,10 +210,7 @@ public class MainViewController: NSViewController, Rendering {
 
   @discardableResult
   public func reportOuterGridSizeChanged() -> IntegerSize {
-    let outerGridSize = IntegerSize(
-      columnsCount: Int(gridsContainerView.frame.width / state.latestFont.cellWidth),
-      rowsCount: Int(gridsContainerView.frame.height / state.latestFont.cellHeight),
-    )
+    let outerGridSize = outerGridSize(font: state.latestFont)
     requestOuterGridSize(outerGridSize)
     return outerGridSize
   }
@@ -215,11 +225,25 @@ public class MainViewController: NSViewController, Rendering {
 
   func fittingOuterGridSize(font: Font) -> IntegerSize? {
     view.layoutSubtreeIfNeeded()
-    let size = IntegerSize(
-      columnsCount: Int(gridsContainerView.frame.width / font.cellWidth),
-      rowsCount: Int(gridsContainerView.frame.height / font.cellHeight),
-    )
+    let size = outerGridSize(font: font)
     return size.columnsCount > 0 && size.rowsCount > 0 ? size : nil
+  }
+
+  private func outerGridSize(font: Font) -> IntegerSize {
+    let size = gridsContainerView.frame.size
+    let insets = Self.gridInsets
+    // The addition absorbs what dividing a multiple of the cell size can lose.
+    return .init(
+      columnsCount: max(0, Int((size.width - insets.left - insets.right) / font.cellWidth + 0.01)),
+      rowsCount: max(0, Int((size.height - insets.top - insets.bottom) / font.cellHeight + 0.01)),
+    )
+  }
+
+  private func updateGridMargins() {
+    guard isRendered, let outerGrid = state.outerGrid else {
+      return
+    }
+    gridMarginsView.update(gridFrame: gridsView.frame, gridSize: outerGrid.size, cellSize: state.font.cellSize)
   }
 
   private func renderTabBarHeight() {
