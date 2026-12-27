@@ -18,6 +18,8 @@ Notable changes to Nimb. The format follows
   changing colour once Neovim has read its config.
 - Text keeps a small distance from the edges of the window, and the status line
   goes on to them.
+- **Floating command line** is on unless you turned it off: the command line shows
+  near the top of the window and messages in a corner, instead of in the last row.
 - The floating command line, its completions and messages show on panels of Liquid
   Glass, tinted by the colorscheme; before macOS 26 on blurred ones. They are
   solid with Reduce transparency on or "Frosted floating windows" off.

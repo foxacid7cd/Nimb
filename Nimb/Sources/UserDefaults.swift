@@ -219,7 +219,7 @@ extension UserDefaults {
 
   var isCommandLineFloating: Bool {
     get {
-      bool(forKey: "floatingCommandLine")
+      object(forKey: "floatingCommandLine") as? Bool ?? true
     }
     set {
       set(newValue, forKey: "floatingCommandLine")
