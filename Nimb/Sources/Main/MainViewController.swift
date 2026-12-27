@@ -20,7 +20,6 @@ public class MainViewController: NSViewController, Rendering {
   private lazy var tabBarView = TabBarView(store: store)
   private var tabBarHeightConstraint: NSLayoutConstraint! = nil
   private lazy var gridsContainerView = NSView()
-  private lazy var gridMarginsView = OuterGridMarginsView()
   private lazy var loadingIndicator = NSProgressIndicator()
   private var isWaitingForFirstGridFrame = true
   private var preMaximizeWindowFrame: CGRect? = nil
@@ -128,9 +127,6 @@ public class MainViewController: NSViewController, Rendering {
     gridsView.centerXToSuperview()
     gridsView.topToSuperview(offset: Self.gridInsets.top)
 
-    gridsContainerView.addSubview(gridMarginsView)
-    gridMarginsView.edgesToSuperview()
-
     gridsContainerView.addSubview(panelsView)
     panelsView.leading(to: gridsView)
     panelsView.trailing(to: gridsView)
@@ -170,7 +166,6 @@ public class MainViewController: NSViewController, Rendering {
         tablineView.preferredViewHeight = titleBarHeight
       }
     }
-    updateGridMargins()
   }
 
   public func render() {
@@ -205,11 +200,6 @@ public class MainViewController: NSViewController, Rendering {
 
     // First, so that marked text finds the command line in place.
     renderChildren(panelsView, gridsView)
-
-    if updates.gridUpdates[Grid.OuterID] != nil || !updates.updatedLayoutGridIDs.isEmpty || updates.isAppearanceUpdated || updates.isHighlightsUpdated || updates.isFontUpdated {
-      gridMarginsView.margins = .init(state: state)
-      updateGridMargins()
-    }
   }
 
   public func windowFrame(
@@ -256,13 +246,6 @@ public class MainViewController: NSViewController, Rendering {
       columnsCount: max(0, Int((size.width - insets.left - insets.right) / font.cellWidth + 0.01)),
       rowsCount: max(0, Int((size.height - insets.top - insets.bottom) / font.cellHeight + 0.01)),
     )
-  }
-
-  private func updateGridMargins() {
-    guard isRendered, let outerGrid = state.outerGrid else {
-      return
-    }
-    gridMarginsView.update(gridFrame: gridsView.frame, gridSize: outerGrid.size, cellSize: state.font.cellSize)
   }
 
   private func renderTabBarHeight() {
