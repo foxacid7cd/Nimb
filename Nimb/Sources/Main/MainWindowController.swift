@@ -180,7 +180,7 @@ public class MainWindowController: NSWindowController, Rendering {
         - customWindow.contentLayoutRect.height
       contentSize = .init(
         width: gridSize.width.rounded(.up),
-        height: (gridSize.height + MainViewController.gridTopInset + titlebarHeight).rounded(.up),
+        height: (gridSize.height + titlebarHeight).rounded(.up),
       )
     }
 

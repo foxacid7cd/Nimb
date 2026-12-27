@@ -6,6 +6,10 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Text starts right below the title bar again, without the small gap 0.11.0 added.
+
 ## [0.11.0] - 2026-12-27
 
 ### Changed
