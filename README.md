@@ -20,7 +20,7 @@ Nimb is a Mac app for Neovim. It uses your existing config and plugins, but the
 menus are native and the text is drawn with Metal. Neovim 0.13 is inside the app,
 so there is nothing else to install.
 
-![Nimb with two Lua files side by side](.github/screenshot.png)
+![Nimb with three tabs, two Lua files side by side in the first](.github/screenshot.png)
 
 Scrolling moves by pixels, not lines, and that includes floating windows. The
 cursor is animated and has a few trail styles. The GIF below shows Rainbow. If
