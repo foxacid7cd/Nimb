@@ -6,6 +6,8 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-12-28
+
 ### Fixed
 
 - `:terminal` and `:!` run your login shell instead of `sh`. Neovim started without
@@ -327,7 +329,8 @@ Neovim 0.13.0.
   waits for closed files as `$EDITOR`.
 - `:NimbSettings`, `:NimbNewWindow` and `:checkhealth nimb-gui`.
 
-[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.11.2...HEAD
+[0.11.2]: https://github.com/foxacid7cd/Nimb/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/foxacid7cd/Nimb/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/foxacid7cd/Nimb/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/foxacid7cd/Nimb/compare/v0.9.3...v0.10.0
