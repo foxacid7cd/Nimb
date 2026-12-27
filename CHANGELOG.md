@@ -6,6 +6,8 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-27
+
 ### Added
 
 - Dim, blinking, concealed and overlined text, which programs in `:terminal` use
@@ -289,7 +291,8 @@ Neovim 0.13.0.
   waits for closed files as `$EDITOR`.
 - `:NimbSettings`, `:NimbNewWindow` and `:checkhealth nimb-gui`.
 
-[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.9.3...HEAD
+[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/foxacid7cd/Nimb/compare/v0.9.3...v0.10.0
 [0.9.3]: https://github.com/foxacid7cd/Nimb/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/foxacid7cd/Nimb/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/foxacid7cd/Nimb/compare/v0.9.0...v0.9.1
