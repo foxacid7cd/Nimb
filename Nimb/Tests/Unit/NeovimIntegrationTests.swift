@@ -454,7 +454,9 @@ struct NeovimIntegrationTests {
     try await waitForCursors([.init(column: 2, row: 0), .init(column: 2, row: 1)])
     _ = try await api.nvimInput(keys: "<Esc>A")
     try await waitForCursors([.init(column: 7, row: 0), .init(column: 7, row: 1)])
-    #expect(session.windowGrid?.drawRuns.extraCursorDrawRuns.first?.style.cursorShape == .vertical)
+    try await session.waitUntil {
+      $0.windowGrid?.drawRuns.extraCursorDrawRuns.map(\.style.cursorShape) == [.vertical, .vertical]
+    }
     _ = try await api.nvimInput(keys: "<Esc><C-l>")
     try await waitForCursors([])
     _ = try await session.quit()
@@ -503,8 +505,8 @@ struct NeovimIntegrationTests {
 
     api.runMenu(path: ["Tools", "Add"])
     try await session.expectWindowText(["hello"])
-    api.runMenu(path: ["Tools", "More", "Type"])
-    api.runMenu(path: ["Tools", "Gone"])
+    _ = try await api.nimb(method: "run_menu", parameters: [["Tools", "More", "Type"]])
+    _ = try await api.nimb(method: "run_menu", parameters: [["Tools", "Gone"]])
     api.input(text: "o")
     try await session.waitUntil { $0.state.mode?.name == "insert" }
     api.runMenu(path: ["Tools", "More", "Type"])
