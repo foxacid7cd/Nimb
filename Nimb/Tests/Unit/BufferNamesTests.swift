@@ -25,6 +25,12 @@ struct BufferNamesTests {
     #expect(terminal.directory == nil)
   }
 
+  @Test func `tabs show the folder only where different files share a name`() {
+    let names = ["~/a/init.lua", "~/b/init.lua", "init.lua", "~/a/main.swift", "~/a/main.swift", ""]
+    let tabpages = names.enumerated().map { Tabpage(id: .init(data: Data([UInt8($0)])), name: $1) }
+    #expect(tabpages.labels == ["init.lua — a", "init.lua — b", "init.lua", "main.swift", "main.swift", "Untitled"])
+  }
+
   @Test func `filtering keeps the order and puts names with the query first`() {
     let buffers = [
       Self.buffer(1, "/src/view/Tabline.swift"),

@@ -5,7 +5,7 @@ import NimbCore
 import NimbNeovim
 import NimbState
 
-final class TablineView: NSVisualEffectView, Rendering {
+final class TablineView: NSView, Rendering {
   private static let edgeInset: CGFloat = 10
 
   override var intrinsicContentSize: NSSize {
@@ -38,19 +38,11 @@ final class TablineView: NSVisualEffectView, Rendering {
   /// The current buffer while it is unlisted, like :help, which the tabline leaves out.
   private var unlistedBuffer: Buffer? = nil
   private var fetchingBufferID: Buffer.ID? = nil
-  private let tabsControl = NSSegmentedControl()
-  private let titleTextField = NSTextField(labelWithString: "")
-  private let documentIconView = TablineDocumentIconView()
   private let statusTextField = NSTextField(labelWithString: "")
-  private lazy var titleStackView = NSStackView(views: [documentIconView, titleTextField])
 
   init(store: Store) {
     self.store = store
     super.init(frame: .zero)
-
-    material = .titlebar
-    blendingMode = .withinWindow
-    (self as NSVisualEffectView).state = .followsWindowActiveState
 
     addSubview(modeView)
     modeViewLeadingConstraint = modeView.leading(to: self, offset: trafficLightsTrailing)
@@ -59,46 +51,20 @@ final class TablineView: NSVisualEffectView, Rendering {
     bufferButton.isHidden = true
     bufferButton.clicked = { [weak self] in self?.toggleBufferList() }
     addSubview(bufferButton)
-    bufferButton.leadingToTrailing(of: modeView, offset: 6)
-    bufferButton.centerY(to: self)
-    bufferButton.widthToSuperview(nil, multiplier: 0.4, relation: .equalOrLess)
-    bufferButton.setContentHuggingPriority(.defaultHigh, for: .horizontal)
-    bufferButton.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
-
-    tabsControl.controlSize = .small
-    tabsControl.segmentStyle = .automatic
-    tabsControl.trackingMode = .selectOne
-    tabsControl.font = .monospacedDigitSystemFont(
-      ofSize: NSFont.systemFontSize(for: .small),
-      weight: .medium,
-    )
-    tabsControl.target = self
-    tabsControl.action = #selector(tabSelected)
-    tabsControl.isHidden = true
-    addSubview(tabsControl)
-    tabsControl.trailing(to: self, offset: -Self.edgeInset)
-    tabsControl.centerY(to: self)
-    tabsControl.widthToSuperview(nil, multiplier: 0.3, relation: .equalOrLess)
 
     statusTextField.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize(for: .small), weight: .regular)
     statusTextField.textColor = .secondaryLabelColor
     statusTextField.lineBreakMode = .byTruncatingTail
     addSubview(statusTextField)
-    statusTextField.trailingToLeading(of: tabsControl, offset: -10)
+    statusTextField.trailing(to: self, offset: -Self.edgeInset)
     statusTextField.centerY(to: self)
     statusTextField.widthToSuperview(nil, multiplier: 0.3, relation: .equalOrLess)
 
-    titleStackView.orientation = .horizontal
-    titleStackView.alignment = .centerY
-    titleStackView.spacing = 5
-    addSubview(titleStackView)
-    titleStackView.centerX(to: self, priority: .init(rawValue: 100))
-    titleStackView.centerY(to: self)
-    titleStackView.leadingToTrailing(of: bufferButton, offset: 10, relation: .equalOrGreater)
-    titleStackView.trailingToLeading(of: statusTextField, offset: -10, relation: .equalOrLess)
-    titleTextField.lineBreakMode = .byTruncatingTail
-    titleTextField.setContentHuggingPriority(.init(rawValue: 100), for: .horizontal)
-    titleTextField.setContentCompressionResistancePriority(.init(rawValue: 400), for: .horizontal)
+    bufferButton.centerX(to: self, priority: .init(rawValue: 100))
+    bufferButton.centerY(to: self)
+    bufferButton.widthToSuperview(nil, multiplier: 0.5, relation: .equalOrLess)
+    bufferButton.leadingToTrailing(of: modeView, offset: 10, relation: .equalOrGreater)
+    bufferButton.trailingToLeading(of: statusTextField, offset: -10, relation: .equalOrLess)
   }
 
   @available(*, unavailable)
@@ -119,36 +85,12 @@ final class TablineView: NSVisualEffectView, Rendering {
 
   /// Anything reaching here is empty title bar, which drags the window.
   override func mouseDown(with event: NSEvent) {
-    if
-      event.modifierFlags.contains(.command),
-      documentIconView.url != nil,
-      titleStackView.frame.contains(convert(event.locationInWindow, from: nil))
-    {
-      documentIconView.showPathMenu(with: event)
-      return
-    }
     window?.performDrag(with: event)
   }
 
   func render() {
     guard isRendered else {
       return
-    }
-
-    if updates.isTitleUpdated || updates.isDocumentUpdated || updates.isWindowKeyUpdated {
-      let title = state.title.flatMap { $0.isEmpty ? nil : $0 }
-        ?? state.documentURL.map { FileManager.default.displayName(atPath: $0.path(percentEncoded: false)) }
-      titleTextField.attributedStringValue = .init(
-        string: title ?? "",
-        attributes: [
-          .foregroundColor: state.isWindowKey ? NSColor.labelColor : NSColor.tertiaryLabelColor,
-          .font: NSFont.titleBarFont(ofSize: NSFont.systemFontSize),
-        ],
-      )
-    }
-
-    if updates.isDocumentUpdated {
-      documentIconView.url = state.documentURL
     }
 
     if updates.isModeUpdated {
@@ -161,22 +103,17 @@ final class TablineView: NSVisualEffectView, Rendering {
 
     if updates.isWindowKeyUpdated {
       modeView.isActive = state.isWindowKey
-      documentIconView.alphaValue = state.isWindowKey ? 1 : 0.5
-      tabsControl.isEnabled = state.isWindowKey
+      statusTextField.textColor = state.isWindowKey ? .secondaryLabelColor : .tertiaryLabelColor
       bufferButton.isActive = state.isWindowKey || bufferListPopover != nil
     }
 
-    if updates.tabline.isBuffersUpdated || updates.tabline.isSelectedBufferUpdated {
+    if updates.tabline.isBuffersUpdated || updates.tabline.isSelectedBufferUpdated || updates.isDocumentUpdated {
       reloadBuffers()
     }
+  }
 
-    if
-      updates.tabline.isTabpagesUpdated
-      || updates.tabline.isTabpagesContentUpdated
-      || updates.tabline.isSelectedTabpageUpdated
-    {
-      reloadTabpages()
-    }
+  func isOverBufferButton(_ point: NSPoint) -> Bool {
+    !bufferButton.isHidden && bufferButton.frame.contains(point)
   }
 
   private func updateModeViewLeading() {
@@ -184,12 +121,11 @@ final class TablineView: NSVisualEffectView, Rendering {
   }
 
   private func reloadBuffers() {
-    guard let tabline = state.tabline, !tabline.buffers.isEmpty else {
+    guard let tabline = state.tabline else {
       bufferButton.isHidden = true
       bufferListPopover?.close()
       return
     }
-    bufferButton.isHidden = false
     if tabline.buffers.contains(where: { $0.id == tabline.currentBufferID }) {
       unlistedBuffer = nil
     } else if unlistedBuffer?.id != tabline.currentBufferID {
@@ -198,8 +134,11 @@ final class TablineView: NSVisualEffectView, Rendering {
     let buffers = shownBuffers(of: tabline)
     // Keeps the last name while an unlisted buffer's is on its way.
     if let current = buffers.first(where: { $0.id == tabline.currentBufferID }) {
-      bufferButton.buffer = current
+      // The document can be a frame behind the buffer, or ahead of it.
+      let documentURL = state.documentURL.flatMap { $0.lastPathComponent == current.displayName ? $0 : nil }
+      bufferButton.show(current, documentURL: documentURL)
     }
+    bufferButton.isHidden = bufferButton.buffer == nil
     (bufferListPopover?.contentViewController as? BufferListViewController)?
       .update(buffers: buffers, currentBufferID: tabline.currentBufferID)
   }
@@ -290,35 +229,6 @@ final class TablineView: NSVisualEffectView, Rendering {
         logger.error("Could not close a buffer: \(error)")
       }
     }
-  }
-
-  private func reloadTabpages() {
-    guard let tabline = state.tabline, tabline.tabpages.count > 1 else {
-      tabsControl.isHidden = true
-      return
-    }
-
-    tabsControl.isHidden = false
-    tabsControl.segmentCount = tabline.tabpages.count
-    for (index, tabpage) in tabline.tabpages.enumerated() {
-      tabsControl.setLabel("\(index + 1)", forSegment: index)
-      tabsControl.setWidth(22, forSegment: index)
-      tabsControl.setToolTip(tabpage.name, forSegment: index)
-      if tabpage.id == tabline.currentTabpageID {
-        tabsControl.selectedSegment = index
-      }
-    }
-  }
-
-  @objc private func tabSelected() {
-    guard
-      let tabline = state.tabline,
-      tabline.tabpages.indices.contains(tabsControl.selectedSegment)
-    else {
-      return
-    }
-    let tabpage = tabline.tabpages[tabsControl.selectedSegment]
-    store.api.fastCall(APIFunctions.NvimSetCurrentTabpage(tabpageID: tabpage.id))
   }
 }
 

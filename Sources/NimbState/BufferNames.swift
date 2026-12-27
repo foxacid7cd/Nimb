@@ -2,7 +2,15 @@
 
 import Foundation
 
-public extension Buffer {
+/// A buffer, or a tab page, which Neovim names after the buffer in its window.
+public protocol BufferNamed {
+  var name: String { get }
+}
+
+extension Buffer: BufferNamed { }
+extension Tabpage: BufferNamed { }
+
+public extension BufferNamed {
   var displayName: String {
     if name.isEmpty {
       return "Untitled"
@@ -20,6 +28,23 @@ public extension Buffer {
     }
     let directory = (name as NSString).deletingLastPathComponent
     return directory.isEmpty ? nil : (directory as NSString).abbreviatingWithTildeInPath
+  }
+
+  var folderName: String? {
+    directory.map { ($0 as NSString).lastPathComponent }
+  }
+}
+
+public extension [Tabpage] {
+  /// Their names, followed by the folder where different files share one.
+  var labels: [String] {
+    let names = Dictionary(grouping: self, by: \.displayName).mapValues { Set($0.map(\.name)) }
+    return map { tabpage in
+      guard names[tabpage.displayName, default: []].count > 1, let folderName = tabpage.folderName else {
+        return tabpage.displayName
+      }
+      return "\(tabpage.displayName) — \(folderName)"
+    }
   }
 }
 

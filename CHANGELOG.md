@@ -6,6 +6,15 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The title bar has the background of the colorscheme and shows the current file
+  in its middle, with the folder. Click it for the open buffers, drag its icon to
+  drag the file, Command-click it for the path.
+- Tab pages show by name in a row of their own below the title bar, once there is
+  more than one. Drag them to reorder; the close button or a middle click closes
+  them. They were numbers in the title bar.
+
 ## [0.10.0] - 2026-12-27
 
 ### Added

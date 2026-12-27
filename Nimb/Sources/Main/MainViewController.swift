@@ -13,6 +13,8 @@ public class MainViewController: NSViewController, Rendering {
   private let store: Store
   private let minOuterGridSize: IntegerSize
   private lazy var tablineView = TablineView(store: store)
+  private lazy var tabBarView = TabBarView(store: store)
+  private var tabBarHeightConstraint: NSLayoutConstraint! = nil
   private lazy var gridsContainerView = NSView()
   private lazy var loadingIndicator = NSProgressIndicator()
   private var isWaitingForFirstGridFrame = true
@@ -92,13 +94,11 @@ public class MainViewController: NSViewController, Rendering {
     tablineDoubleClickGestureRecognizer.numberOfClicksRequired = 2
     tablineView.addGestureRecognizer(tablineDoubleClickGestureRecognizer)
 
-    let topSeparatorView = NSBox()
-    topSeparatorView.boxType = .separator
-    view.addSubview(topSeparatorView)
-    topSeparatorView.topToBottom(of: tablineView)
-    topSeparatorView.leading(to: view)
-    topSeparatorView.trailing(to: view)
-    topSeparatorView.height(1)
+    view.addSubview(tabBarView)
+    tabBarView.topToBottom(of: tablineView)
+    tabBarView.leading(to: view)
+    tabBarView.trailing(to: view)
+    tabBarHeightConstraint = tabBarView.height(0)
 
     view.addSubview(
       gridsContainerView,
@@ -107,7 +107,7 @@ public class MainViewController: NSViewController, Rendering {
     )
     gridsContainerView.translatesAutoresizingMaskIntoConstraints = false
     gridsContainerView.clipsToBounds = true
-    gridsContainerView.topToBottom(of: topSeparatorView)
+    gridsContainerView.topToBottom(of: tabBarView)
     gridsContainerView.setContentHuggingPriority(.defaultLow, for: .horizontal)
     gridsContainerView.setContentHuggingPriority(.defaultLow, for: .vertical)
     gridsContainerView.leading(to: view)
@@ -126,7 +126,7 @@ public class MainViewController: NSViewController, Rendering {
     loadingIndicator.startAnimation(nil)
 
     view.addSubview(progressBarView)
-    progressBarView.bottom(to: topSeparatorView)
+    progressBarView.bottom(to: tabBarView)
     progressBarView.leading(to: view)
     progressBarView.trailing(to: view)
     progressBarView.height(2)
@@ -168,7 +168,8 @@ public class MainViewController: NSViewController, Rendering {
       renderBackground()
     }
 
-    renderChildren(tablineView)
+    renderChildren(tablineView, tabBarView)
+    renderTabBarHeight()
 
     if updates.isProgressUpdated {
       progressBarView.progress = state.progress
@@ -221,6 +222,18 @@ public class MainViewController: NSViewController, Rendering {
     return size.columnsCount > 0 && size.rowsCount > 0 ? size : nil
   }
 
+  private func renderTabBarHeight() {
+    let height = tabBarView.isShown ? TabBarView.height : 0
+    guard tabBarHeightConstraint.constant != height else {
+      return
+    }
+    tabBarHeightConstraint.constant = height
+    view.layoutSubtreeIfNeeded()
+    if state.outerGrid != nil {
+      reportOuterGridSizeChanged()
+    }
+  }
+
   private func renderLoadingIndicator() {
     if isRendered, state.outerGrid == nil {
       isWaitingForFirstGridFrame = true
@@ -242,8 +255,9 @@ public class MainViewController: NSViewController, Rendering {
     visualBellView.layer!.add(animation, forKey: "visualBell")
   }
 
-  @objc private func handleTablineDoubleClick(_: NSClickGestureRecognizer) {
+  @objc private func handleTablineDoubleClick(_ recognizer: NSClickGestureRecognizer) {
     guard
+      !tablineView.isOverBufferButton(recognizer.location(in: tablineView)),
       let window = view.window,
       !window.styleMask.contains(.fullScreen),
       let screen = window.screen ?? .main

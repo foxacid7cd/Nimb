@@ -5,16 +5,10 @@ import NimbCore
 
 /// The current mode as a tinted capsule beside the window buttons.
 final class TablineModeView: NSView {
-  private static let labels = [
-    "NORMAL", "INSERT", "VISUAL", "SELECT", "REPLACE", "COMMAND", "TERMINAL", "PENDING",
-  ]
-
+  private static let normalLabel = "NORMAL"
   private static let font = NSFont.systemFont(ofSize: 10, weight: .semibold)
   private static let kern: CGFloat = 0.6
-
-  private static let width: CGFloat = labels
-    .map { attributedLabel($0, color: .labelColor).size().width.rounded(.up) }
-    .max()! + 18
+  private static let padding: CGFloat = 9
 
   private static let paragraphStyle: NSParagraphStyle = {
     let paragraphStyle = NSMutableParagraphStyle()
@@ -27,7 +21,7 @@ final class TablineModeView: NSView {
   }
 
   override var intrinsicContentSize: NSSize {
-    .init(width: Self.width, height: 18)
+    .init(width: textField.attributedStringValue.size().width.rounded(.up) + 2 * Self.padding, height: 18)
   }
 
   var mode: String? = nil {
@@ -72,17 +66,20 @@ final class TablineModeView: NSView {
   }
 
   override func updateLayer() {
-    let color = isActive ? mode.map(Self.color(forMode:)) ?? .systemBlue : .secondaryLabelColor
-    layer!.backgroundColor = color.withAlphaComponent(isActive ? 0.2 : 0.12).cgColor
+    let color = isActive ? mode.flatMap(Self.color(forMode:)) : nil
+    layer!.backgroundColor = color?.withAlphaComponent(0.2).cgColor
   }
 
   private static func attributedLabel(_ label: String, color: NSColor) -> NSAttributedString {
-    .init(string: label, attributes: [
+    let attributedLabel = NSMutableAttributedString(string: label, attributes: [
       .font: font,
       .kern: kern,
       .foregroundColor: color,
       .paragraphStyle: paragraphStyle,
     ])
+    // Spacing after the last letter would push the word off center.
+    attributedLabel.removeAttribute(.kern, range: .init(location: attributedLabel.length - 1, length: 1))
+    return attributedLabel
   }
 
   private static func label(forMode mode: String) -> String {
@@ -102,12 +99,13 @@ final class TablineModeView: NSView {
     case let mode where mode.hasPrefix("operator"):
       "PENDING"
     default:
-      "NORMAL"
+      normalLabel
     }
   }
 
-  /// Neovim names the mode and nothing about its colour, so these are chosen here.
-  private static func color(forMode mode: String) -> NSColor {
+  /// Neovim names the mode and nothing about its colour, so these are chosen
+  /// here. Normal mode has none.
+  private static func color(forMode mode: String) -> NSColor? {
     switch label(forMode: mode) {
     case "INSERT":
       .systemGreen
@@ -123,7 +121,7 @@ final class TablineModeView: NSView {
     case "PENDING":
       .systemYellow
     default:
-      .systemBlue
+      nil
     }
   }
 
@@ -135,8 +133,9 @@ final class TablineModeView: NSView {
     isHidden = false
     textField.attributedStringValue = Self.attributedLabel(
       Self.label(forMode: mode),
-      color: isActive ? Self.color(forMode: mode) : .secondaryLabelColor,
+      color: isActive ? Self.color(forMode: mode) ?? .secondaryLabelColor : .tertiaryLabelColor,
     )
+    invalidateIntrinsicContentSize()
     needsDisplay = true
   }
 }
