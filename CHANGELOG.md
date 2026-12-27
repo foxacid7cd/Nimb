@@ -6,6 +6,8 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-27
+
 ### Changed
 
 - The title bar has the background of the colorscheme and shows the current file
@@ -313,7 +315,8 @@ Neovim 0.13.0.
   waits for closed files as `$EDITOR`.
 - `:NimbSettings`, `:NimbNewWindow` and `:checkhealth nimb-gui`.
 
-[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/foxacid7cd/Nimb/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/foxacid7cd/Nimb/compare/v0.9.3...v0.10.0
 [0.9.3]: https://github.com/foxacid7cd/Nimb/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/foxacid7cd/Nimb/compare/v0.9.1...v0.9.2
