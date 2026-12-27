@@ -6,6 +6,12 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `:terminal` and `:!` run your login shell instead of `sh`. Neovim started without
+  `SHELL`, and also without `USER`, `TMPDIR` and `SSH_AUTH_SOCK`, so `git` and `ssh`
+  could not reach the SSH agent.
+
 ## [0.11.1] - 2026-12-28
 
 ### Changed

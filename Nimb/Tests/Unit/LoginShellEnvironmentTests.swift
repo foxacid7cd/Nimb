@@ -38,6 +38,23 @@ final class LoginShellEnvironmentTests {
     #expect(!environment.keys.contains { $0.contains("Welcome") })
   }
 
+  @Test func `the shell gets what a terminal gives it, and passes it on`() async throws {
+    try installShell("")
+    let base = LoginShellEnvironment.base(for: shell, from: [
+      "SHELL": "/bin/other",
+      "USER": "user",
+      "TMPDIR": "/tmp/user/",
+      "SSH_AUTH_SOCK": "/tmp/agent",
+      "XPC_SERVICE_NAME": "application.nimb.1.2",
+    ])
+    let environment = try #require(await resolve(base))
+    #expect(environment["SHELL"] == shell)
+    #expect(environment["USER"] == "user")
+    #expect(environment["TMPDIR"] == "/tmp/user/")
+    #expect(environment["SSH_AUTH_SOCK"] == "/tmp/agent")
+    #expect(environment["XPC_SERVICE_NAME"] == nil)
+  }
+
   @Test func `a shell that fails or is not there gives nothing, and nothing is kept`() async throws {
     #expect(await resolve() == nil)
     try installShell("exit 1")

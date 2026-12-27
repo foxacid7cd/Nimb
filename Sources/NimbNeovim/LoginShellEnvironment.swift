@@ -14,11 +14,20 @@ enum LoginShellEnvironment {
   }
 
   private static let marker = "NIMB_LOGIN_SHELL_ENVIRONMENT"
+  private static let inheritedVariables: Set = ["HOME", "LOGNAME", "SSH_AUTH_SOCK", "TMPDIR", "USER"]
 
   static var defaultCacheURL: URL {
     FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
       .appending(path: Bundle.main.bundleIdentifier ?? "Nimb")
       .appending(path: "login-shell-environment.json")
+  }
+
+  /// What a terminal hands a login shell, which does not set all of it itself.
+  /// More of the application's environment would differ between launches and miss the cache.
+  static func base(for shell: String, from environment: [String: String]) -> [String: String] {
+    var base = environment.filter { inheritedVariables.contains($0.key) }
+    base["SHELL"] = shell
+    return base
   }
 
   /// The shell starts from base. Nil when the shell fails, which leaves

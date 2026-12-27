@@ -227,7 +227,7 @@ public final class Neovim: Sendable {
     // Paths travel in the environment, so a space or quote cannot rewrite the
     // command. The login shell picks up PATH; exec avoids a parent process.
     let nvimExecutablePath = configuration.executableURL.path(percentEncoded: false)
-    let shellEnvironment = environment
+    var shellEnvironment = environment
     environment["NIMB_NVIM_EXECUTABLE"] = nvimExecutablePath
 
     var vimrcArgument = ""
@@ -262,7 +262,9 @@ public final class Neovim: Sendable {
     } else if configuration.usesLoginShell {
       let loginShell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
       shell = loginShell
-      process.environment = environment
+      let base = LoginShellEnvironment.base(for: loginShell, from: ProcessInfo.processInfo.environment)
+      shellEnvironment.merge(base) { current, _ in current }
+      process.environment = environment.merging(base) { current, _ in current }
       process.executableURL = URL(filePath: loginShell)
       process.arguments = [
         "-l",
