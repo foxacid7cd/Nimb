@@ -17,7 +17,7 @@ let project = Project(
     // Xcode's native SPM integration: Tuist's does not pass -package-name, so
     // packages using the `package` access level fail to build.
     .remote(url: "https://github.com/apple/swift-collections.git", requirement: .upToNextMajor(from: "1.7.8")),
-    .remote(url: "https://github.com/sparkle-project/Sparkle.git", requirement: .upToNextMajor(from: "2.11.0")),
+    .remote(url: "https://github.com/sparkle-project/Sparkle.git", requirement: .upToNextMajor(from: "2.11.1")),
   ],
   settings: .settings(
     base: ["SDKROOT": "macosx"],
