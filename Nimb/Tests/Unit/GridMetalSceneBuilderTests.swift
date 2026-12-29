@@ -260,7 +260,7 @@ struct GridMetalSceneBuilderTests {
       #expect(hiddenFrame.scene.cursor?.isHidden == true)
       #expect(hiddenFrame.scene.cursor?.quad.origin == shownFrame.scene.cursor?.quad.origin)
     } else {
-      #expect(!shownFrame.scene.cursorQuads.isEmpty)
+      #expect(shownFrame.scene.cursorQuads.map { min($0.size.x, $0.size.y) } == [1, 1, 1, 1])
       #expect(hiddenFrame.scene.cursor == nil)
       #expect(hiddenFrame.scene.cursorQuads.isEmpty)
     }

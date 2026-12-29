@@ -6,6 +6,11 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The outline of the cursor in an inactive window is one point thick with Metal, as with
+  Core Graphics. It was half that on Retina displays.
+
 ## [0.12.1] - 2026-12-30
 
 ### Fixed

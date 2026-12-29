@@ -986,10 +986,10 @@ public struct CursorDrawRun: Sendable {
     )
   }
 
-  /// The four edges of `rect`, each `thickness` thick, drawn instead of filling
-  /// it. They overlap at the corners, which costs nothing at one pixel.
-  public func outlineRects(of rect: CGRect, thickness: CGFloat) -> [CGRect] {
-    let thickness = min(thickness, min(rect.width, rect.height) / 2)
+  /// The four edges of `rect`, each one point thick, drawn instead of filling
+  /// it. They overlap at the corners, which costs nothing at one point.
+  public func outlineRects(of rect: CGRect) -> [CGRect] {
+    let thickness = min(1, min(rect.width, rect.height) / 2)
     return [
       .init(x: rect.minX, y: rect.minY, width: rect.width, height: thickness),
       .init(x: rect.minX, y: rect.maxY - thickness, width: rect.width, height: thickness),
@@ -1018,7 +1018,7 @@ public struct CursorDrawRun: Sendable {
     context.setShouldAntialias(false)
 
     context.setFillColor(cursorBackgroundColor.cg)
-    context.fill(isHollow ? outlineRects(of: rect, thickness: 1) : [rect])
+    context.fill(isHollow ? outlineRects(of: rect) : [rect])
 
     // A hollow cursor leaves the row's own text showing through, so there is
     // nothing to redraw in the swapped colour.

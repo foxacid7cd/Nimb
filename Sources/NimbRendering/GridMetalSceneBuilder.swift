@@ -685,7 +685,7 @@ public final class GridMetalSceneBuilder {
 
     let isHollow = !snapshot.isWindowKey && cursorDrawRun.isHollowWhenInactive
     let cursorRects = isHollow
-      ? cursorDrawRun.outlineRects(of: cursorRect, thickness: 1 / max(scale, 1))
+      ? cursorDrawRun.outlineRects(of: cursorRect)
       : [cursorRect]
     for rect in cursorRects {
       quads.append(quadInstance(rect: rect, color: cursorBackgroundColor.metal, rowSlot: rowSlot))
