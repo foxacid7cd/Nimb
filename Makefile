@@ -1,9 +1,8 @@
 NAME            := Nimb
 BUILD_DIR       := $(CURDIR)/.build
 PACKAGE_DIR     := $(BUILD_DIR)/package
-DERIVED_DATA    := $(BUILD_DIR)/DerivedData
-# Apart from the Debug one: a Debug build in shared build folders makes the next
-# Release build recompile every package. SYMROOT and OBJROOT too, since a custom
+# Apart from Debug's DerivedData: a Debug build in shared build folders makes the
+# next Release build recompile every package. SYMROOT and OBJROOT too, since a custom
 # build location in Xcode's workspace settings overrides -derivedDataPath.
 RELEASE_DERIVED_DATA := $(BUILD_DIR)/DerivedData-Release
 GENERATED_DIR   := $(CURDIR)/Sources/NimbNeovim/Generated
@@ -18,12 +17,16 @@ RELEASES_URL    := https://github.com/foxacid7cd/Nimb/releases
 UPDATE_FEED_URL := $(RELEASES_URL)/latest/download/appcast.xml
 RELEASE_APP     := $(RELEASE_DERIVED_DATA)/Build/Products/Release/$(NAME).app
 NVIM_BIN        := $(PACKAGE_DIR)/bin/nvim
-PROJECT_STAMP   := $(BUILD_DIR)/.project.stamp
 GENERATE_STAMP  := $(BUILD_DIR)/.generate.stamp
 VERSION         := $(shell sed -n 's/.*"MARKETING_VERSION": "\(.*\)".*/\1/p' Project.swift)
 BUILD_NUMBER    := $(shell git rev-list --count HEAD 2>/dev/null || echo 1)
 TUIST_MANIFESTS := Project.swift Tuist.swift \
                    $(wildcard Tuist/ProjectDescriptionHelpers/*.swift)
+# Named after the manifests and the list of source files, which the project spells out.
+PROJECT_HASH    := $(shell { cat $(TUIST_MANIFESTS); \
+                     find Nimb Sources -name '*.swift' -not -path '*/Generated/*' | sort; } \
+                     | shasum | cut -c1-12)
+PROJECT_STAMP   := $(BUILD_DIR)/.project-$(PROJECT_HASH).stamp
 GENERATOR       := generate/generate.lua
 
 NATIVE_ARCH     := $(shell uname -m)
@@ -31,7 +34,10 @@ NATIVE_ARCH     := $(shell uname -m)
 # binaries, which needs Rosetta for the Intel half of Neovim's build.
 ARCHITECTURES   ?= $(NATIVE_ARCH)
 ARCH_LABEL      := $(if $(word 2,$(ARCHITECTURES)),universal,$(strip $(ARCHITECTURES)))
-NEOVIM_STAMP    := $(BUILD_DIR)/neovim/.built-$(subst $(eval) ,-,$(strip $(ARCHITECTURES)))
+# Named after what Neovim is built from: modification times would rebuild a cached one on CI.
+NEOVIM_HASH     := $(shell { git -C Third-Party/neovim rev-parse HEAD; cat Scripts/build-neovim.sh; } \
+                     | shasum | cut -c1-12)
+NEOVIM_STAMP    := $(BUILD_DIR)/neovim/.built-$(subst $(eval) ,-,$(strip $(ARCHITECTURES)))-$(NEOVIM_HASH)
 
 # Signed with a self-signed local certificate when one is present, so TCC
 # grants survive a rebuild. Falls back to ad-hoc on a clean machine.
@@ -47,18 +53,19 @@ export MACOSX_DEPLOYMENT_TARGET := 15.6
 .PHONY: all bootstrap project neovim generate format test-lua app archive appcast \
         install version clean clean-neovim
 
-all: install
+all: app
 
 ## Install the pinned toolchain (tuist, swiftformat).
 bootstrap:
 	$(MISE) install
 
 ## Generate Nimb.xcodeproj / Nimb.xcworkspace from Project.swift.
-project: bootstrap $(PROJECT_STAMP)
+project: $(PROJECT_STAMP)
 
-$(PROJECT_STAMP): $(TUIST_MANIFESTS)
+$(PROJECT_STAMP): | bootstrap
 	$(TUIST) generate --no-open
 	@mkdir -p "$(BUILD_DIR)"
+	rm -f "$(BUILD_DIR)"/.project*.stamp
 	@touch $@
 
 ## Build Neovim for $(ARCHITECTURES) and install it into .build/package.
@@ -95,13 +102,13 @@ format:
 	@# API labels such as bundleId: into bundleID:, which does not compile.
 	$(SWIFTFORMAT) --config .swiftformat Nimb/ Sources/
 
-## Build Release and install it into /Applications.
+## Build Release into .build/DerivedData-Release.
 #
 # A plain build into persistent derived data rather than archive-and-export:
 # the archive action rebuilds every target every time, where this reuses what
 # the last build compiled. The exported app was adhoc signed exactly as this
 # one is, so nothing is lost by copying the product straight across.
-app: project
+app: neovim generate
 	xcodebuild build -workspace "$(NAME).xcworkspace" -scheme "$(NAME)" \
 		-configuration Release -destination "platform=macOS,arch=$(NATIVE_ARCH)" \
 		-derivedDataPath "$(RELEASE_DERIVED_DATA)" \
@@ -109,6 +116,9 @@ app: project
 		OBJROOT="$(RELEASE_DERIVED_DATA)/Build/Intermediates.noindex" \
 		NIMB_CODE_SIGN_IDENTITY="$(SIGN_IDENTITY)" \
 		ONLY_ACTIVE_ARCH=YES ARCHS="$(NATIVE_ARCH)"
+
+## Build Release and install it into /Applications.
+install: app
 	rm -rf "$(INSTALL_DIR)/$(NAME).app"
 	ditto "$(RELEASE_APP)" "$(INSTALL_DIR)/$(NAME).app"
 
@@ -145,8 +155,6 @@ appcast:
 ## Print the version Project.swift sets.
 version:
 	@echo $(VERSION)
-
-install: neovim generate app
 
 clean-neovim:
 	rm -rf "$(BUILD_DIR)/neovim" "$(PACKAGE_DIR)"
