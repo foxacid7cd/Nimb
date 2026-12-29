@@ -126,11 +126,11 @@ struct ActionsTests {
     var harness = ReducerHarness()
     harness.apply(Actions.SetFontOnResize(value: harness.state.font, outerGridSize: .init(columnsCount: 4, rowsCount: 2)))
 
-    #expect(try harness.frame(Actions.SetThinStrokes(value: true)).isFontUpdated)
+    #expect(try harness.frame(Actions.SetThinStrokes(value: .always)).isFontUpdated)
 
-    #expect(harness.state.font.isThinStrokes)
-    #expect(harness.state.latestFont.isThinStrokes)
-    #expect(harness.apply(Actions.SetThinStrokes(value: true)) == nil)
+    #expect(harness.state.font.thinStrokes == .always)
+    #expect(harness.state.latestFont.thinStrokes == .always)
+    #expect(harness.apply(Actions.SetThinStrokes(value: .always)) == nil)
     harness.expectClean()
   }
 

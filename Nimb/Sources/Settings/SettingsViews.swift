@@ -112,7 +112,9 @@ struct SettingsAppearanceView: View {
           Text("Ligatures")
           Text("Combine sequences such as -> and !=, if the font can.")
         }
-        Toggle(isOn: $model.isThinStrokesEnabled) {
+        Picker(selection: $model.thinStrokes) {
+          ForEach(ThinStrokes.allCases, id: \.self) { Text($0.title) }
+        } label: {
           Text("Thin strokes")
           Text("Leaves out the weight macOS adds to text when it smooths it.")
         }

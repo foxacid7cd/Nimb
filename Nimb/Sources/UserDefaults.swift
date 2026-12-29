@@ -71,6 +71,23 @@ enum AppAppearance: String, CaseIterable {
   }
 }
 
+extension ThinStrokes {
+  var title: String {
+    switch self {
+    case .never:
+      "Never"
+    case .retina:
+      "On Retina displays"
+    case .darkBackgrounds:
+      "On dark backgrounds"
+    case .retinaDarkBackgrounds:
+      "On dark backgrounds, Retina only"
+    case .always:
+      "Always"
+    }
+  }
+}
+
 extension MessagesCorner {
   var title: String {
     switch self {
@@ -190,12 +207,12 @@ extension UserDefaults {
     }
   }
 
-  var isThinStrokesEnabled: Bool {
+  var thinStrokes: ThinStrokes {
     get {
-      bool(forKey: "thinStrokes")
+      string(forKey: "thinStrokes").flatMap(ThinStrokes.init(rawValue:)) ?? .never
     }
     set {
-      set(newValue, forKey: "thinStrokes")
+      set(newValue.rawValue, forKey: "thinStrokes")
     }
   }
 

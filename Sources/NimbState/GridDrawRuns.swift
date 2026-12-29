@@ -671,8 +671,15 @@ public struct DrawRun: Sendable {
       }
     }
 
+    let foregroundColor = appearance.foregroundColor(for: highlightID)
+    context.setShouldSmoothFonts(!font.thinStrokes.applies(
+      to: foregroundColor,
+      on: appearance.backgroundColor(for: highlightID),
+      over: appearance.defaultBackgroundColor,
+      scale: scale,
+    ))
     context.setTextDrawingMode(.fill)
-    context.setFillColor(appearance.foregroundColor(for: highlightID).cg)
+    context.setFillColor(foregroundColor.cg)
 
     for glyphRun in glyphRuns {
       context.textMatrix = glyphRun.textMatrix
@@ -982,6 +989,7 @@ public struct CursorDrawRun: Sendable {
     appearance: Appearance,
     upsideDownTransform: CGAffineTransform,
     isWindowKey: Bool,
+    scale: CGFloat,
   ) {
     let (cursorForegroundColor, cursorBackgroundColor) = colors(with: appearance)
     let isHollow = !isWindowKey && isHollowWhenInactive
@@ -1021,6 +1029,12 @@ public struct CursorDrawRun: Sendable {
 
       context.setAllowsAntialiasing(true)
       context.setShouldAntialias(true)
+      context.setShouldSmoothFonts(!font.thinStrokes.applies(
+        to: cursorForegroundColor,
+        on: cursorBackgroundColor,
+        over: appearance.defaultBackgroundColor,
+        scale: scale,
+      ))
 
       for glyphRun in glyphRuns {
         context.textMatrix = glyphRun.textMatrix

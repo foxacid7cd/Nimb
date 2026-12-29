@@ -20,6 +20,12 @@ final class GridMetalGlyphAtlas {
   private struct FontDescriptor: Hashable {
     let name: String
     let pointSize: CGFloat
+    let isThinStrokes: Bool
+  }
+
+  private struct FontIdentity: Hashable {
+    let font: ObjectIdentifier
+    let isThinStrokes: Bool
   }
 
   private struct RasterizedGlyph {
@@ -124,7 +130,6 @@ final class GridMetalGlyphAtlas {
   }
 
   let scale: CGFloat
-  let isThinStrokes: Bool
 
   private let device: MTLDevice
   private let commandQueue: MTLCommandQueue
@@ -150,26 +155,27 @@ final class GridMetalGlyphAtlas {
 
   /// Fonts interned to a small Int, so the per-glyph key holds no String. The
   /// descriptor map behind identity stops equal fonts duplicating entries.
-  private var fontIDsByIdentity: [ObjectIdentifier: Int] = [:]
+  private var fontIDsByIdentity: [FontIdentity: Int] = [:]
   private var fontIDsByDescriptor: [FontDescriptor: Int] = [:]
   /// Retains every interned font: ObjectIdentifier is only meaningful while
   /// the object it came from is alive, and an address can be reused.
   private var internedFonts: [NSFont] = []
   private var colorFonts: Set<Int> = []
+  private var thinFonts: Set<Int> = []
   private var freeEntryIndices: [UInt32] = []
   /// Consecutive glyphs mostly share a font and a page, so these skip the
   /// dictionary lookups for all but the first of a run.
   private var lastFont: NSFont? = nil
+  private var isLastThinStrokes = false
   private var lastFontID = 0
   private var lastUsedPage = -1
   private var lastUsedPageFrame: UInt64 = 0
 
-  init(renderer: GridMetalRenderer, scale: CGFloat, isThinStrokes: Bool = false, size: Int = 2048) {
+  init(renderer: GridMetalRenderer, scale: CGFloat, size: Int = 2048) {
     device = renderer.device
     commandQueue = renderer.commandQueue
     textureSize = size
     self.scale = scale
-    self.isThinStrokes = isThinStrokes
   }
 
   func beginFrame() {
@@ -219,7 +225,12 @@ final class GridMetalGlyphAtlas {
       return useEntry(index)
     }
 
-    guard let rasterizedGlyph = rasterizeGlyph(glyph: glyph, font: font, isColor: colorFonts.contains(fontID)) else {
+    guard let rasterizedGlyph = rasterizeGlyph(
+      glyph: glyph,
+      font: font,
+      isColor: colorFonts.contains(fontID),
+      isThinStrokes: thinFonts.contains(fontID),
+    ) else {
       return nil
     }
 
@@ -259,23 +270,25 @@ final class GridMetalGlyphAtlas {
     return place(glyph, for: .cell(cell))
   }
 
-  func fontID(for font: NSFont) -> Int {
-    if font === lastFont {
+  /// Each stroke weight of a font has an ID of its own, and so its own glyphs.
+  func fontID(for font: NSFont, isThinStrokes: Bool = false) -> Int {
+    if font === lastFont, isThinStrokes == isLastThinStrokes {
       return lastFontID
     }
-    let fontID = internFontID(for: font)
+    let fontID = internFontID(for: font, isThinStrokes: isThinStrokes)
     lastFont = font
+    isLastThinStrokes = isThinStrokes
     lastFontID = fontID
     return fontID
   }
 
-  private func internFontID(for font: NSFont) -> Int {
-    let identity = ObjectIdentifier(font)
+  private func internFontID(for font: NSFont, isThinStrokes: Bool) -> Int {
+    let identity = FontIdentity(font: ObjectIdentifier(font), isThinStrokes: isThinStrokes)
     if let fontID = fontIDsByIdentity[identity] {
       return fontID
     }
 
-    let descriptor = FontDescriptor(name: font.fontName, pointSize: font.pointSize)
+    let descriptor = FontDescriptor(name: font.fontName, pointSize: font.pointSize, isThinStrokes: isThinStrokes)
     let fontID: Int
     if let existing = fontIDsByDescriptor[descriptor] {
       fontID = existing
@@ -284,6 +297,9 @@ final class GridMetalGlyphAtlas {
       fontIDsByDescriptor[descriptor] = fontID
       if CTFontGetSymbolicTraits(font as CTFont).contains(.traitColorGlyphs) {
         colorFonts.insert(fontID)
+      }
+      if isThinStrokes {
+        thinFonts.insert(fontID)
       }
     }
 
@@ -494,13 +510,13 @@ final class GridMetalGlyphAtlas {
     return entry
   }
 
-  private func rasterizeGlyph(glyph: CGGlyph, font: NSFont, isColor: Bool) -> RasterizedGlyph? {
+  private func rasterizeGlyph(glyph: CGGlyph, font: NSFont, isColor: Bool, isThinStrokes: Bool) -> RasterizedGlyph? {
     measuringRenderStage("glyph raster", .glyphRasterize) {
-      rasterizeGlyphUncounted(glyph: glyph, font: font, isColor: isColor)
+      rasterizeGlyphUncounted(glyph: glyph, font: font, isColor: isColor, isThinStrokes: isThinStrokes)
     }
   }
 
-  private func rasterizeGlyphUncounted(glyph: CGGlyph, font: NSFont, isColor: Bool) -> RasterizedGlyph? {
+  private func rasterizeGlyphUncounted(glyph: CGGlyph, font: NSFont, isColor: Bool, isThinStrokes: Bool) -> RasterizedGlyph? {
     let ctFont = font as CTFont
     var glyph = glyph
     var bounds = CTFontGetBoundingRectsForGlyphs(ctFont, .default, &glyph, nil, 1)

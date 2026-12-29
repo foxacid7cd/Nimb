@@ -231,7 +231,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         debug: UserDefaults.standard.debug,
         font: font
           .withLigaturesEnabled(UserDefaults.standard.isLigaturesEnabled)
-          .withThinStrokes(UserDefaults.standard.isThinStrokesEnabled),
+          .withThinStrokes(UserDefaults.standard.thinStrokes),
         isApplicationActive: NSApplication.shared.isActive,
         messagesCorner: UserDefaults.standard.messagesCorner,
       ),
@@ -262,8 +262,8 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         setLigaturesEnabled: { [weak self] isEnabled in
           self?.sessions.forEach { $0.store.dispatch(Actions.SetLigaturesEnabled(value: isEnabled)) }
         },
-        setThinStrokes: { [weak self] isThin in
-          self?.sessions.forEach { $0.store.dispatch(Actions.SetThinStrokes(value: isThin)) }
+        setThinStrokes: { [weak self] thinStrokes in
+          self?.sessions.forEach { $0.store.dispatch(Actions.SetThinStrokes(value: thinStrokes)) }
         },
         applyCommandLineSetting: { [weak self] in
           self?.sessions.forEach { $0.reportChanges() }

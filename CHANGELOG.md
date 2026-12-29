@@ -9,7 +9,8 @@ Notable changes to Nimb. The format follows
 ### Added
 
 - **Settings → Appearance → Thin strokes** draws text without the weight macOS adds to
-  it when it smooths it, like the setting of the same name in iTerm2.
+  it when it smooths it: always, on Retina displays, on dark backgrounds, or only where
+  both are true. The same choices as in iTerm2.
 
 ### Fixed
 

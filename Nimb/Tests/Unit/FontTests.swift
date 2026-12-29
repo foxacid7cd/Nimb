@@ -48,8 +48,8 @@ struct FontTests {
 
   @Test func `fonts differ by line space, ligatures and stroke weight`() throws {
     let font = try font("Menlo-Regular", 13)
-    let others = [font.withLineSpace(1), font.withLigaturesEnabled(false), font.withThinStrokes(true)]
-    #expect(Set([font, font.withLineSpace(0), font.withThinStrokes(false)] + others).count == 4)
+    let others = [font.withLineSpace(1), font.withLigaturesEnabled(false), font.withThinStrokes(.always)]
+    #expect(Set([font, font.withLineSpace(0), font.withThinStrokes(.never)] + others).count == 4)
   }
 
   @Test func `'guifontwide' draws double-width characters only`() throws {

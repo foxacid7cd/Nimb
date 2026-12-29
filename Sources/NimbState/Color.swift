@@ -44,6 +44,13 @@ public struct Color: Sendable, Hashable {
     return copy
   }
 
+  public func luminance(over base: Color) -> Double {
+    func composite(_ component: KeyPath<Color, Double>) -> Double {
+      self[keyPath: component] * alpha + base[keyPath: component] * (1 - alpha)
+    }
+    return 0.2126 * composite(\.red) + 0.7152 * composite(\.green) + 0.0722 * composite(\.blue)
+  }
+
   /// Halfway to `other`, keeping this colour's alpha.
   func halfway(to other: Color) -> Color {
     func component(_ shift: Int) -> Int {

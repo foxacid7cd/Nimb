@@ -336,10 +336,10 @@ public enum Actions {
   }
 
   public struct SetThinStrokes: Action {
-    public var value: Bool
+    public var value: ThinStrokes
 
     public init(
-      value: Bool,
+      value: ThinStrokes,
     ) {
       self.value = value
     }
@@ -348,7 +348,7 @@ public enum Actions {
       for index in state.pendingFonts.indices {
         state.pendingFonts[index].font = state.pendingFonts[index].font.withThinStrokes(value)
       }
-      guard state.font.isThinStrokes != value else {
+      guard state.font.thinStrokes != value else {
         return .init()
       }
       state.font = state.font.withThinStrokes(value)

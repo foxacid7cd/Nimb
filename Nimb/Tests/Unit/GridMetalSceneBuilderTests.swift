@@ -332,10 +332,19 @@ struct GridMetalSceneBuilderTests {
       let frame = try #require(builder.makeFrame(gridID: 1, snapshot: snapshot, updates: updates, bounds: bounds, scale: 2))
       return frame.scene.glyphs.instances.map { $0.backgroundLuminance >= 0 }
     }
-    let first = try session.harness.frame(Redraw.call("grid_resize", [1, 4, 1]), Redraw.line(row: 0, "aaaa"), Redraw.flush)
+    let first = try session.harness.frame(
+      Redraw.call("grid_resize", [1, 4, 2]),
+      Redraw.call("default_colors_set", [0xDDDDDD, 0x202020, 0xFF0000, 0, 0]),
+      Redraw.call("hl_attr_define", [1, ["foreground": 0x202020, "background": 0xDDDDDD], [:], []]),
+      Redraw.line(row: 0, "aa"),
+      Redraw.line(row: 1, "aa", highlightID: 1),
+      Redraw.flush,
+    )
     #expect(try isCorrectedForContrast(first) == [true, true, true, true])
-    let thin = try session.harness.frame(Actions.SetThinStrokes(value: true))
-    #expect(try isCorrectedForContrast(thin) == [false, false, false, false])
+    let dark = try session.harness.frame(Actions.SetThinStrokes(value: .darkBackgrounds))
+    #expect(try isCorrectedForContrast(dark).count(where: \.self) == 2)
+    let always = try session.harness.frame(Actions.SetThinStrokes(value: .always))
+    #expect(try isCorrectedForContrast(always) == [false, false, false, false])
   }
 
   /// Rows to scroll by, rows to animate and rows shown past the edge.

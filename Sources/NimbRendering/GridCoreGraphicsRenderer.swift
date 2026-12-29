@@ -42,9 +42,9 @@ public enum GridCoreGraphicsRenderer {
     }
 
     ctx.setAllowsAntialiasing(true)
-    ctx.setAllowsFontSmoothing(!snapshot.font.isThinStrokes)
+    ctx.setAllowsFontSmoothing(true)
     ctx.setShouldAntialias(true)
-    ctx.setShouldSmoothFonts(!snapshot.font.isThinStrokes)
+    ctx.setShouldSmoothFonts(true)
     for rowDrawRuns in visibleRowDrawRuns {
       for visibleDrawRun in rowDrawRuns.drawRuns {
         visibleDrawRun.drawRun.drawForeground(
@@ -68,6 +68,7 @@ public enum GridCoreGraphicsRenderer {
         appearance: snapshot.appearance,
         upsideDownTransform: snapshot.upsideDownTransform,
         isWindowKey: snapshot.isWindowKey,
+        scale: scale,
       )
       ctx.restoreGState()
     }

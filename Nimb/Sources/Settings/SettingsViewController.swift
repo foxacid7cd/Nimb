@@ -12,7 +12,7 @@ public final class SettingsViewController: NSTabViewController, Rendering {
   init(
     store: Store,
     setLigaturesEnabled: @escaping (Bool) -> Void,
-    setThinStrokes: @escaping (Bool) -> Void,
+    setThinStrokes: @escaping (ThinStrokes) -> Void,
     applyCommandLineSetting: @escaping () -> Void,
     setMessagesCorner: @escaping (MessagesCorner) -> Void,
   ) {

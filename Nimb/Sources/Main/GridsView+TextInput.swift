@@ -54,11 +54,12 @@ extension GridsView {
       width: textWidth,
       height: max(markedText.size().height, state.font.cellHeight),
     )
-    markedTextView.isThinStrokes = state.font.isThinStrokes
+    markedTextView.font = state.font
     markedTextView.text = markedText
+    markedTextView.foregroundColor = state.appearance.defaultForegroundColor
     markedTextView.backgroundColor = host === self
-      ? state.appearance.defaultBackgroundColor.appKit
-      : state.appearance.panelBackgroundColor.appKit
+      ? state.appearance.defaultBackgroundColor
+      : state.appearance.panelBackgroundColor
     markedTextView.isHidden = false
   }
 
@@ -234,16 +235,19 @@ final class MarkedTextView: NSView {
     didSet { needsDisplay = true }
   }
 
-  var isThinStrokes = false
+  var font: Font? = nil
+  var foregroundColor = Color.clear
 
-  var backgroundColor = NSColor.clear {
+  var backgroundColor = Color.clear {
     didSet { needsDisplay = true }
   }
 
   override func draw(_ dirtyRect: NSRect) {
-    backgroundColor.setFill()
+    backgroundColor.appKit.setFill()
     dirtyRect.fill()
-    NSGraphicsContext.current?.cgContext.setShouldSmoothFonts(!isThinStrokes)
+    if let font {
+      setStrokes(of: font, foreground: foregroundColor, background: backgroundColor)
+    }
     text.draw(at: .zero)
   }
 }

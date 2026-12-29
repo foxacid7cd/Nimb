@@ -7,11 +7,6 @@ import NimbCore
 import Synchronization
 
 public final class GridMetalRenderer: @unchecked Sendable {
-  private struct GlyphAtlasKey: Hashable {
-    let scale: Int
-    let isThinStrokes: Bool
-  }
-
   public static let shared = GridMetalRenderer()
 
   private static let shaderSource = #"""
@@ -576,7 +571,7 @@ public final class GridMetalRenderer: @unchecked Sendable {
   public let fadePipelineState: MTLRenderPipelineState
   public let glyphSamplerState: MTLSamplerState
 
-  private let glyphAtlases = Mutex<[GlyphAtlasKey: GridMetalGlyphAtlas]>([:])
+  private let glyphAtlases = Mutex<[Int: GridMetalGlyphAtlas]>([:])
 
   public init?(device: MTLDevice? = MTLCreateSystemDefaultDevice()) {
     guard
@@ -767,18 +762,18 @@ public final class GridMetalRenderer: @unchecked Sendable {
     return try device.makeRenderPipelineState(descriptor: descriptor)
   }
 
-  /// The atlas for `scale` and stroke weight, created on first use. The atlas itself is not
+  /// The atlas for `scale`, created on first use. The atlas itself is not
   /// synchronised, so the lock guards only the lookup; callers are serialised.
-  func glyphAtlas(scale: CGFloat, isThinStrokes: Bool) -> GridMetalGlyphAtlas {
+  func glyphAtlas(scale: CGFloat) -> GridMetalGlyphAtlas {
     // Quantised so float noise in backingScaleFactor cannot mint a second
     // 16MB atlas for what is really the same scale.
-    let key = GlyphAtlasKey(scale: Int((max(scale, 1) * 1000).rounded()), isThinStrokes: isThinStrokes)
+    let key = Int((max(scale, 1) * 1000).rounded())
 
     return glyphAtlases.withLock { atlases in
       if let existing = atlases[key] {
         return existing
       }
-      let atlas = GridMetalGlyphAtlas(renderer: self, scale: scale, isThinStrokes: isThinStrokes)
+      let atlas = GridMetalGlyphAtlas(renderer: self, scale: scale)
       atlases[key] = atlas
       return atlas
     }

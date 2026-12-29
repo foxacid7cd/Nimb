@@ -16,7 +16,6 @@ final class CompletionsView: NSView {
     guard let completions, let state else {
       return
     }
-    NSGraphicsContext.current?.cgContext.setShouldSmoothFonts(!state.font.isThinStrokes)
     let appearance = state.appearance
     let style = NSMutableParagraphStyle()
     style.lineBreakMode = .byTruncatingTail
@@ -32,9 +31,15 @@ final class CompletionsView: NSView {
         appearance.backgroundColor(for: .pmenuSel).with(alpha: 1).appKit.setFill()
         NSBezierPath(roundedRect: row, xRadius: 7, yRadius: 7).fill()
       }
+      let foreground = appearance.foregroundColor(for: isSelected ? .pmenuSel : .normalFloat)
+      setStrokes(
+        of: state.font,
+        foreground: foreground,
+        background: isSelected ? appearance.backgroundColor(for: .pmenuSel).with(alpha: 1) : appearance.panelBackgroundColor,
+      )
       let line = NSAttributedString(string: item, attributes: [
         .font: state.font.appKit(isBold: isSelected && appearance.isBold(for: .pmenuSel)),
-        .foregroundColor: appearance.foregroundColor(for: isSelected ? .pmenuSel : .normalFloat).appKit,
+        .foregroundColor: foreground.appKit,
         .paragraphStyle: style,
       ])
       let height = line.size().height

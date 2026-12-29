@@ -343,7 +343,7 @@ final class EditorSession: Rendering {
     }
     font = font
       .withLigaturesEnabled(UserDefaults.standard.isLigaturesEnabled)
-      .withThinStrokes(UserDefaults.standard.isThinStrokesEnabled)
+      .withThinStrokes(UserDefaults.standard.thinStrokes)
     if font != state.latestFont {
       apply(font: font, state: state)
     }

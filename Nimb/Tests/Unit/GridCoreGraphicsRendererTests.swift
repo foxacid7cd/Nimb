@@ -124,16 +124,17 @@ struct GridCoreGraphicsRendererTests {
     #expect(center(of: .init(column: 0, row: 1), in: image) == .background)
   }
 
-  @Test mutating func `thin strokes put less ink on the page`() throws {
+  @Test(arguments: [(.always, 1, true), (.retinaDarkBackgrounds, 2, true), (.retinaDarkBackgrounds, 1, false)] as [(ThinStrokes, Int, Bool)])
+  mutating func `thin strokes put less ink on the page`(thinStrokes: ThinStrokes, scale: Int, isThin: Bool) throws {
     func ink(_ image: [[Pixel]]) -> Int {
       image.joined().reduce(0) { $0 + Int($1.red) }
     }
     try harness.redraw(Redraw.line(row: 1, "mill"), Redraw.flush)
-    let normal = try ink(draw(scale: 2))
-    harness.apply(Actions.SetThinStrokes(value: true))
-    let thin = try ink(draw(scale: 2))
-    #expect(thin > 0)
-    #expect(thin < normal)
+    let normal = try ink(draw(scale: scale))
+    harness.apply(Actions.SetThinStrokes(value: thinStrokes))
+    let ink = try ink(draw(scale: scale))
+    #expect(ink > 0)
+    #expect((ink < normal) == isThin)
   }
 
   @Test mutating func `undecorated text has no special color`() throws {

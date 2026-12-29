@@ -45,6 +45,7 @@ struct GridMetalGlyphAtlasTests {
     let larger = try #require(NSFont(name: "Menlo", size: 14))
     #expect(atlas.fontID(for: font) == atlas.fontID(for: same))
     #expect(atlas.fontID(for: font) != atlas.fontID(for: larger))
+    #expect(atlas.fontID(for: font) != atlas.fontID(for: font, isThinStrokes: true))
   }
 
   /// Draws a frame of one glyph that takes a page of its own, and gives that page.

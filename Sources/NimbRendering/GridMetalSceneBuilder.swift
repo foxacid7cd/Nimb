@@ -41,7 +41,7 @@ public final class GridMetalSceneBuilder {
   private struct CacheContext: Equatable {
     var fontID: Int
     var scale: CGFloat
-    var isThinStrokes: Bool
+    var thinStrokes: ThinStrokes
     var columns: Range<Int>
   }
 
@@ -129,7 +129,7 @@ public final class GridMetalSceneBuilder {
   )
   -> GridPreparedMetalFrame? {
     measuringRenderStage("scene build", .sceneBuild) {
-      let glyphAtlas = renderer.glyphAtlas(scale: scale, isThinStrokes: snapshot.font.isThinStrokes)
+      let glyphAtlas = renderer.glyphAtlas(scale: scale)
       glyphAtlas.beginFrame()
       let scene = buildScene(
         gridID: gridID,
@@ -188,7 +188,7 @@ public final class GridMetalSceneBuilder {
     let context = CacheContext(
       fontID: snapshot.font.id,
       scale: scale,
-      isThinStrokes: snapshot.font.isThinStrokes,
+      thinStrokes: snapshot.font.thinStrokes,
       columns: boundingRect.columns,
     )
     let cellHeight = snapshot.font.cellHeight
@@ -466,9 +466,9 @@ public final class GridMetalSceneBuilder {
         appendGlyphInstances(
           glyphRuns,
           in: rect,
-          color: snapshot.appearance.foregroundColor(for: drawRun.highlightID).metal,
-          backgroundLuminance: background.luminance(over: snapshot.appearance.defaultBackgroundColor),
-          cellWidth: snapshot.font.cellWidth,
+          color: snapshot.appearance.foregroundColor(for: drawRun.highlightID),
+          background: background,
+          snapshot: snapshot,
           glyphAtlas: glyphAtlas,
           scale: scale,
           rowSlot: slot,
@@ -580,17 +580,24 @@ public final class GridMetalSceneBuilder {
   private func appendGlyphInstances(
     _ glyphRuns: [GlyphRun],
     in rect: CGRect,
-    color: SIMD4<Float>,
-    backgroundLuminance: Float,
-    cellWidth: CGFloat,
+    color: Color,
+    background: Color,
+    snapshot: GridDrawSnapshot,
     glyphAtlas: GridMetalGlyphAtlas,
     scale: CGFloat,
     rowSlot: Int,
     clipRect: CGRect? = nil,
     to glyphs: inout GridMetalGlyphs,
   ) {
+    let base = snapshot.appearance.defaultBackgroundColor
+    let cellWidth = snapshot.font.cellWidth
+    let isThinStrokes = snapshot.font.thinStrokes.applies(to: color, on: background, over: base, scale: scale)
+    // The shader's contrast curve would add weight back to thin strokes.
+    let backgroundLuminance = isThinStrokes ? -1 : Float(background.luminance(over: base))
+    let color = color.metal
+
     for glyphRun in glyphRuns {
-      let fontID = glyphAtlas.fontID(for: glyphRun.appKitFont)
+      let fontID = glyphAtlas.fontID(for: glyphRun.appKitFont, isThinStrokes: isThinStrokes)
       for index in glyphRun.glyphs.indices {
         let entry: GridMetalGlyphAtlas.GlyphEntry
         let glyphRect: CGRect
@@ -625,8 +632,7 @@ public final class GridMetalSceneBuilder {
             width: CGFloat(entry.size.x),
             height: CGFloat(entry.size.y),
           )
-          // The shader's contrast curve would add weight back.
-          luminance = glyphAtlas.isThinStrokes ? -1 : backgroundLuminance
+          luminance = backgroundLuminance
         }
 
         if
@@ -703,9 +709,9 @@ public final class GridMetalSceneBuilder {
       appendGlyphInstances(
         glyphRuns,
         in: parentRect,
-        color: cursorForegroundColor.metal,
-        backgroundLuminance: cursorBackgroundColor.luminance(over: snapshot.appearance.defaultBackgroundColor),
-        cellWidth: snapshot.font.cellWidth,
+        color: cursorForegroundColor,
+        background: cursorBackgroundColor,
+        snapshot: snapshot,
         glyphAtlas: glyphAtlas,
         scale: scale,
         rowSlot: rowSlot,
@@ -851,13 +857,6 @@ extension Color {
   /// Called for every quad and every glyph instance.
   var metal: SIMD4<Float> {
     .init(Float(red), Float(green), Float(blue), Float(alpha))
-  }
-
-  func luminance(over background: Color) -> Float {
-    let color = metal
-    let base = background.metal
-    let composite = color * color.w + base * (1 - color.w)
-    return 0.2126 * composite.x + 0.7152 * composite.y + 0.0722 * composite.z
   }
 
   /// Premultiplied, as the surface is.

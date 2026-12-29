@@ -11,7 +11,7 @@ final class PanelTextView: NSView {
 
   private var lines = [NSAttributedString]()
   private var rowHeight: CGFloat = 0
-  private var isThinStrokes = false
+  private var strokes: (font: Font, foreground: Color, background: Color)? = nil
 
   var fittingTextSize: CGSize {
     .init(
@@ -21,7 +21,9 @@ final class PanelTextView: NSView {
   }
 
   override func draw(_: NSRect) {
-    NSGraphicsContext.current?.cgContext.setShouldSmoothFonts(!isThinStrokes)
+    if let strokes {
+      setStrokes(of: strokes.font, foreground: strokes.foreground, background: strokes.background)
+    }
     for (index, line) in lines.enumerated() {
       let y = CGFloat(index) * rowHeight + (rowHeight - line.size().height) / 2
       line.draw(at: .init(x: 0, y: y))
@@ -63,10 +65,23 @@ final class PanelTextView: NSView {
       return line
     }
     rowHeight = state.font.cellHeight
-    isThinStrokes = state.font.isThinStrokes
+    strokes = (state.font, appearance.foregroundColor(for: .normalFloat), state.appearance.panelBackgroundColor)
     setAccessibilityElement(true)
     setAccessibilityRole(.staticText)
     setAccessibilityValue(lines.map(\.string).joined(separator: "\n"))
     needsDisplay = true
+  }
+}
+
+extension NSView {
+  /// Picks the stroke weight of the text this view draws next.
+  func setStrokes(of font: Font, foreground: Color, background: Color) {
+    let isThin = font.thinStrokes.applies(
+      to: foreground,
+      on: background,
+      over: background,
+      scale: window?.backingScaleFactor ?? 1,
+    )
+    NSGraphicsContext.current?.cgContext.setShouldSmoothFonts(!isThin)
   }
 }
