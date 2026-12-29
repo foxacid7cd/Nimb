@@ -12,6 +12,11 @@ Notable changes to Nimb. The format follows
   it when it smooths it: always, on Retina displays, on dark backgrounds, or only where
   both are true. The same choices as in iTerm2. Off by default.
 
+### Changed
+
+- Cells are a whole number of the display's pixels wide, so letters are evenly spaced.
+  With some fonts, a window fits slightly more or fewer columns than before.
+
 ### Fixed
 
 - The Core Graphics renderer draws underlines, strikethroughs and overlines as thin as

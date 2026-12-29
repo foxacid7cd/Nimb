@@ -496,6 +496,15 @@ public struct DrawRun: Sendable {
         }
       }
 
+      // A wide character is on its own, already centered in its cells.
+      let letterSpacing = isDoubleWidth ? 0 : font.letterSpacing
+      var columnsByUTF16: [Int]? = nil
+      if letterSpacing != 0, text.utf8.count != cellsCount {
+        columnsByUTF16 = text.enumerated().flatMap { column, character in
+          repeatElement(column, count: character.utf16.count)
+        }
+      }
+
       let ctRuns = CTLineGetGlyphRuns(ctLine)
       let ctRunsCount = CFArrayGetCount(ctRuns)
 
@@ -519,6 +528,14 @@ public struct DrawRun: Sendable {
           initializedCount = glyphCount
         }
 
+        var stringIndices: [CFIndex] = []
+        if recordsStringIndices || !cellSymbols.isEmpty || letterSpacing != 0 {
+          stringIndices = [CFIndex](unsafeUninitializedCapacity: glyphCount) { buffer, count in
+            CTRunGetStringIndices(ctRun, .init(), buffer.baseAddress!)
+            count = glyphCount
+          }
+        }
+
         // Offset in place. Reading the positions and then mapping over them
         // built a second array per run.
         let positions =
@@ -527,6 +544,10 @@ public struct DrawRun: Sendable {
           CTRunGetPositions(ctRun, .init(), buffer.baseAddress!)
           for index in 0 ..< glyphCount {
             buffer[index] = buffer[index] + offset
+            if letterSpacing != 0 {
+              let column = columnsByUTF16?[stringIndices[index]] ?? stringIndices[index]
+              buffer[index].x += Double(column) * letterSpacing
+            }
           }
           initializedCount = glyphCount
         }
@@ -546,13 +567,6 @@ public struct DrawRun: Sendable {
         )
         .map { Unmanaged<NSFont>.fromOpaque($0).takeUnretainedValue() }
 
-        var stringIndices: [CFIndex] = []
-        if recordsStringIndices || !cellSymbols.isEmpty {
-          stringIndices = [CFIndex](unsafeUninitializedCapacity: glyphCount) { buffer, count in
-            CTRunGetStringIndices(ctRun, .init(), buffer.baseAddress!)
-            count = glyphCount
-          }
-        }
         var symbols: [Int: GlyphRun.CellSymbol]? = nil
         if !cellSymbols.isEmpty {
           for (index, stringIndex) in stringIndices.enumerated() {
@@ -1059,6 +1073,7 @@ public final class GlobalDrawRunsCache: Sendable {
     public var content: RowPartContent
     public var fontID: Int
     public var wideFontID: Int? = nil
+    public var cellWidth: Double
     public var lineSpace: Double
     public var isBold: Bool
     public var isItalic: Bool
@@ -1079,6 +1094,7 @@ public final class GlobalDrawRunsCache: Sendable {
       self.content = content
       fontID = font.id
       wideFontID = font.wideID
+      cellWidth = font.cellWidth
       lineSpace = font.lineSpace
       self.isBold = isBold
       self.isItalic = isItalic
@@ -1095,6 +1111,7 @@ public final class GlobalDrawRunsCache: Sendable {
         && lhs.isItalic == rhs.isItalic
         && lhs.isLigaturesEnabled == rhs.isLigaturesEnabled
         && lhs.recordsStringIndices == rhs.recordsStringIndices
+        && lhs.cellWidth == rhs.cellWidth
         && lhs.lineSpace == rhs.lineSpace
         && lhs.content.isIdentical(to: rhs.content)
     }
@@ -1153,6 +1170,7 @@ private struct GenerationalCache<Key: Hashable & Sendable, Value: Sendable>: Sen
 private struct SharedShaping: Sendable {
   var contents: [RowPartContent]
   var fontID: Int
+  var cellWidth: Double
   var lineSpace: Double
   var isBold: Bool
   var isItalic: Bool
@@ -1161,6 +1179,7 @@ private struct SharedShaping: Sendable {
   init(parts: [DrawRun], font: Font, glyphRunsByPart: [[GlyphRun]]) {
     contents = parts.map(\.rowPartContent)
     fontID = font.id
+    cellWidth = font.cellWidth
     lineSpace = font.lineSpace
     isBold = parts[0].isBold
     isItalic = parts[0].isItalic
@@ -1168,7 +1187,7 @@ private struct SharedShaping: Sendable {
   }
 
   static func hash(of drawRuns: [DrawRun], range: Range<Int>, font: Font) -> UInt64 {
-    var hash = RowPartContent.fnv1aSeed ^ UInt64(truncatingIfNeeded: font.id << 2)
+    var hash = RowPartContent.fnv1aSeed ^ UInt64(truncatingIfNeeded: font.id << 2) ^ font.cellWidth.bitPattern
     hash ^= (drawRuns[range.lowerBound].isBold ? 1 : 0) | (drawRuns[range.lowerBound].isItalic ? 2 : 0)
     for index in range {
       drawRuns[index].rowPartContent.combineFNV1a(into: &hash)
@@ -1179,6 +1198,7 @@ private struct SharedShaping: Sendable {
   func matches(_ drawRuns: [DrawRun], range: Range<Int>, font: Font) -> Bool {
     contents.count == range.count
       && fontID == font.id
+      && cellWidth == font.cellWidth
       && lineSpace == font.lineSpace
       && isBold == drawRuns[range.lowerBound].isBold
       && isItalic == drawRuns[range.lowerBound].isItalic

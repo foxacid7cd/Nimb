@@ -16,6 +16,7 @@ public class MainWindowController: NSWindowController, Rendering {
 
   var onBecameKey: (() -> Void)? = nil
   var onCloseRequested: (() -> Void)? = nil
+  var onDisplayScaleChanged: (() -> Void)? = nil
 
   private let store: Store
   private let customWindow = EditorWindow(
@@ -36,6 +37,10 @@ public class MainWindowController: NSWindowController, Rendering {
 
   /// Outside full screen, so a snapshot taken in it restores to this frame.
   private var frameBeforeFullScreen: CGRect? = nil
+
+  var displayScale: CGFloat {
+    customWindow.backingScaleFactor
+  }
 
   var isFullScreen: Bool {
     customWindow.styleMask.contains(.fullScreen)
@@ -333,6 +338,10 @@ extension MainWindowController: NSWindowDelegate {
 
   public func windowDidResignKey(_: Notification) {
     resignedKey()
+  }
+
+  public func windowDidChangeBackingProperties(_: Notification) {
+    onDisplayScaleChanged?()
   }
 
   public func windowDidChangeOcclusionState(_: Notification) {

@@ -167,6 +167,21 @@ final class RowLayoutTests: XCTestCase {
     )
   }
 
+  @MainActor
+  func testGlyphsKeepToTheirCells() throws {
+    let font = try Font(XCTUnwrap(NSFont(name: "Menlo-Regular", size: 13)))
+    XCTAssertNotEqual(font.letterSpacing, 0)
+    for text in [String(repeating: "m", count: 60), "ünïcödé" + String(repeating: "m", count: 40)] {
+      let layout = RowLayout(rowCells: cells(text, highlightIDs: nil)[...])
+      let row = RowDrawRun(row: 0, layout: layout, font: font, appearance: Appearance(), old: nil)
+      let positions = row.drawRuns.flatMap { $0.glyphRuns ?? [] }.flatMap(\.positions).map(\.x)
+      XCTAssertEqual(positions.count, text.count)
+      for (column, x) in positions.enumerated() {
+        XCTAssertEqual(x - positions[0], Double(column) * font.cellWidth, accuracy: 0.01, "column \(column) of \(text)")
+      }
+    }
+  }
+
   private func cells(_ text: String, highlightIDs: [Int]?) -> [Cell] {
     text.enumerated().map { index, character in
       Cell(character: character, isDoubleWidth: false, highlightID: highlightIDs?[index] ?? 0)

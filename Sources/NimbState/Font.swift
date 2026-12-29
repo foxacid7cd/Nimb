@@ -12,6 +12,9 @@ public struct Font: Sendable, Hashable {
 
   public private(set) var thinStrokes = ThinStrokes.never
 
+  /// Pixels per point of the display the window is on.
+  private var displayScale: Double = 2
+
   private var wrapped: FontBridge.WrappedFont
 
   /// 'guifontwide': what double-width characters are drawn with, if not `wrapped`.
@@ -26,11 +29,17 @@ public struct Font: Sendable, Hashable {
   }
 
   public var cellSize: CGSize {
-    .init(width: wrapped.cellWidth, height: cellHeight)
+    .init(width: cellWidth, height: cellHeight)
   }
 
+  /// Whole pixels, so that glyphs, which land on whole pixels, are evenly spaced.
   public var cellWidth: Double {
-    wrapped.cellWidth
+    max((wrapped.advance * displayScale).rounded(), 1) / displayScale
+  }
+
+  /// What a cell adds to the advance of the character in it.
+  public var letterSpacing: Double {
+    cellWidth - wrapped.advance
   }
 
   public var cellHeight: Double {
@@ -50,6 +59,7 @@ public struct Font: Sendable, Hashable {
   public static func == (lhs: Font, rhs: Font) -> Bool {
     lhs.id == rhs.id
       && lhs.wideID == rhs.wideID
+      && lhs.cellWidth == rhs.cellWidth
       && lhs.lineSpace == rhs.lineSpace
       && lhs.isLigaturesEnabled == rhs.isLigaturesEnabled
       && lhs.thinStrokes == rhs.thinStrokes
@@ -58,9 +68,16 @@ public struct Font: Sendable, Hashable {
   public func hash(into hasher: inout Hasher) {
     hasher.combine(id)
     hasher.combine(wideID)
+    hasher.combine(cellWidth)
     hasher.combine(lineSpace)
     hasher.combine(isLigaturesEnabled)
     hasher.combine(thinStrokes)
+  }
+
+  public func withDisplayScale(_ displayScale: Double) -> Font {
+    var font = self
+    font.displayScale = max(displayScale, 1)
+    return font
   }
 
   public func withLineSpace(_ lineSpace: Double) -> Font {
@@ -189,7 +206,7 @@ final class FontBridge {
     let bold: NSFont
     let italic: NSFont
     let boldItalic: NSFont
-    let cellWidth: Double
+    let advance: Double
     let cellHeight: Double
     /// Indexed by `variantIndex`, so the four trait combinations line up with
     /// the four fonts above.
@@ -215,7 +232,7 @@ final class FontBridge {
       self.italic = italic
       self.boldItalic = boldItalic
 
-      cellWidth = appKit.makeCellWidth()
+      advance = appKit.makeAdvance()
       cellHeight = appKit.makeCellHeight()
 
       let variants = [regular, bold, italic, boldItalic]

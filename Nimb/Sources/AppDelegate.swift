@@ -230,6 +230,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
       initialState: State(
         debug: UserDefaults.standard.debug,
         font: font
+          .withDisplayScale(NSScreen.main.map { Double($0.backingScaleFactor) } ?? 2)
           .withLigaturesEnabled(UserDefaults.standard.isLigaturesEnabled)
           .withThinStrokes(UserDefaults.standard.thinStrokes),
         isApplicationActive: NSApplication.shared.isActive,

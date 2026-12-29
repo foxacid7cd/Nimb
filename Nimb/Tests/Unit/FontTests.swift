@@ -46,6 +46,20 @@ struct FontTests {
     #expect(font.withLineSpace(-1000).cellHeight == 1)
   }
 
+  @Test(arguments: [("Menlo-Regular", 13), ("Menlo-Regular", 11), ("Monaco", 12), ("Courier", 14)] as [(String, Double)], [1, 2] as [Double])
+  func `a cell is a whole number of the display's pixels wide`(font: (name: String, size: Double), scale: Double) throws {
+    let font = try self.font(font.name, font.size).withDisplayScale(scale)
+    #expect((font.cellWidth * scale).rounded() == font.cellWidth * scale)
+    #expect(abs(font.letterSpacing) <= 0.5 / scale)
+  }
+
+  @Test func `fonts differ by display only when it changes the cell`() throws {
+    let same = try font("Menlo-Regular", 13)
+    #expect(same.withDisplayScale(1) == same.withDisplayScale(2))
+    let different = try font("Menlo-Regular", 14)
+    #expect(different.withDisplayScale(1) != different.withDisplayScale(2))
+  }
+
   @Test func `fonts differ by line space, ligatures and stroke weight`() throws {
     let font = try font("Menlo-Regular", 13)
     let others = [font.withLineSpace(1), font.withLigaturesEnabled(false), font.withThinStrokes(.always)]

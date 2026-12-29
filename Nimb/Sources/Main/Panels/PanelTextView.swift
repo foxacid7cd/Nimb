@@ -39,6 +39,7 @@ final class PanelTextView: NSView {
     var attributes: [NSAttributedString.Key: Any] = [
       .font: font.appKit(isBold: appearance.isBold(for: highlightID), isItalic: appearance.isItalic(for: highlightID)),
       .foregroundColor: appearance.foregroundColor(for: highlightID).appKit,
+      .kern: font.letterSpacing,
     ]
     let background = appearance.backgroundColor(for: highlightID)
     if background.alpha > 0 {

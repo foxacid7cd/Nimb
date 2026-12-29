@@ -4,7 +4,7 @@ import AppKit
 
 public extension NSFont {
   @inlinable
-  func makeCellWidth() -> Double {
+  func makeAdvance() -> Double {
     var character = "A".utf16.first!
 
     var glyph = CGGlyph()

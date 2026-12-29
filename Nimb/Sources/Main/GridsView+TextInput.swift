@@ -115,6 +115,7 @@ extension GridsView: NSTextInputClient {
       attributes: [
         .font: state.font.appKit(),
         .foregroundColor: state.appearance.defaultForegroundColor.appKit,
+        .kern: state.font.letterSpacing,
         .underlineStyle: NSUnderlineStyle.single.rawValue,
       ],
     )

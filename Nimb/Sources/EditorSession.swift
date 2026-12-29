@@ -102,6 +102,11 @@ final class EditorSession: Rendering {
     windowController.onCloseRequested = { [unowned self] in
       delegate?.sessionWindowShouldClose(self)
     }
+    windowController.onDisplayScaleChanged = { [unowned self] in
+      if let state = renderContext?.state {
+        applyFontOptionsIfNeeded(state: state)
+      }
+    }
     windowController.showInitialWindow(
       outerGridSize: Neovim.initialOuterGridSize,
       font: initialState.font,
@@ -342,6 +347,7 @@ final class EditorSession: Rendering {
       font = font.withLineSpace(state.latestFont.lineSpace)
     }
     font = font
+      .withDisplayScale(windowController.displayScale)
       .withLigaturesEnabled(UserDefaults.standard.isLigaturesEnabled)
       .withThinStrokes(UserDefaults.standard.thinStrokes)
     if font != state.latestFont {
