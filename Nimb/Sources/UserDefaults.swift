@@ -209,7 +209,7 @@ extension UserDefaults {
 
   var thinStrokes: ThinStrokes {
     get {
-      string(forKey: "thinStrokes").flatMap(ThinStrokes.init(rawValue:)) ?? .never
+      string(forKey: "thinStrokes").flatMap(ThinStrokes.init(rawValue:)) ?? .retinaDarkBackgrounds
     }
     set {
       set(newValue.rawValue, forKey: "thinStrokes")

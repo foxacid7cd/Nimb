@@ -10,7 +10,8 @@ Notable changes to Nimb. The format follows
 
 - **Settings → Appearance → Thin strokes** draws text without the weight macOS adds to
   it when it smooths it: always, on Retina displays, on dark backgrounds, or only where
-  both are true. The same choices as in iTerm2.
+  both are true. The same choices as in iTerm2. The last one is the default, so light
+  text on a dark background is thinner on Retina displays than it was.
 
 ### Fixed
 
