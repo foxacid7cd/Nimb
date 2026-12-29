@@ -19,12 +19,14 @@ public class SettingsWindowController: NSWindowController, Rendering {
   init(
     store: Store,
     setLigaturesEnabled: @escaping (Bool) -> Void,
+    setThinStrokes: @escaping (Bool) -> Void,
     applyCommandLineSetting: @escaping () -> Void,
     setMessagesCorner: @escaping (MessagesCorner) -> Void,
   ) {
     viewController = .init(
       store: store,
       setLigaturesEnabled: setLigaturesEnabled,
+      setThinStrokes: setThinStrokes,
       applyCommandLineSetting: applyCommandLineSetting,
       setMessagesCorner: setMessagesCorner,
     )

@@ -42,9 +42,9 @@ public enum GridCoreGraphicsRenderer {
     }
 
     ctx.setAllowsAntialiasing(true)
-    ctx.setAllowsFontSmoothing(true)
+    ctx.setAllowsFontSmoothing(!snapshot.font.isThinStrokes)
     ctx.setShouldAntialias(true)
-    ctx.setShouldSmoothFonts(true)
+    ctx.setShouldSmoothFonts(!snapshot.font.isThinStrokes)
     for rowDrawRuns in visibleRowDrawRuns {
       for visibleDrawRun in rowDrawRuns.drawRuns {
         visibleDrawRun.drawRun.drawForeground(

@@ -41,6 +41,7 @@ public final class GridMetalSceneBuilder {
   private struct CacheContext: Equatable {
     var fontID: Int
     var scale: CGFloat
+    var isThinStrokes: Bool
     var columns: Range<Int>
   }
 
@@ -128,7 +129,7 @@ public final class GridMetalSceneBuilder {
   )
   -> GridPreparedMetalFrame? {
     measuringRenderStage("scene build", .sceneBuild) {
-      let glyphAtlas = renderer.glyphAtlas(scale: scale)
+      let glyphAtlas = renderer.glyphAtlas(scale: scale, isThinStrokes: snapshot.font.isThinStrokes)
       glyphAtlas.beginFrame()
       let scene = buildScene(
         gridID: gridID,
@@ -187,6 +188,7 @@ public final class GridMetalSceneBuilder {
     let context = CacheContext(
       fontID: snapshot.font.id,
       scale: scale,
+      isThinStrokes: snapshot.font.isThinStrokes,
       columns: boundingRect.columns,
     )
     let cellHeight = snapshot.font.cellHeight
@@ -623,7 +625,8 @@ public final class GridMetalSceneBuilder {
             width: CGFloat(entry.size.x),
             height: CGFloat(entry.size.y),
           )
-          luminance = backgroundLuminance
+          // The shader's contrast curve would add weight back.
+          luminance = glyphAtlas.isThinStrokes ? -1 : backgroundLuminance
         }
 
         if

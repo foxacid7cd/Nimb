@@ -6,6 +6,11 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Settings → Appearance → Thin strokes** draws text without the weight macOS adds to
+  it when it smooths it, like the setting of the same name in iTerm2.
+
 ### Fixed
 
 - The Core Graphics renderer draws underlines, strikethroughs and overlines as thin as

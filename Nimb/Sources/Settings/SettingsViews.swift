@@ -112,6 +112,10 @@ struct SettingsAppearanceView: View {
           Text("Ligatures")
           Text("Combine sequences such as -> and !=, if the font can.")
         }
+        Toggle(isOn: $model.isThinStrokesEnabled) {
+          Text("Thin strokes")
+          Text("Leaves out the weight macOS adds to text when it smooths it.")
+        }
       } header: {
         Text("Text")
       } footer: {

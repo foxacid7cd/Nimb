@@ -190,6 +190,15 @@ extension UserDefaults {
     }
   }
 
+  var isThinStrokesEnabled: Bool {
+    get {
+      bool(forKey: "thinStrokes")
+    }
+    set {
+      set(newValue, forKey: "thinStrokes")
+    }
+  }
+
   var cursorShader: CursorShader {
     get {
       string(forKey: "cursorShader").flatMap(CursorShader.init(rawValue:)) ?? .glide

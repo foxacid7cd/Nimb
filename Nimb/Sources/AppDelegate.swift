@@ -229,7 +229,9 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
     let session = EditorSession(
       initialState: State(
         debug: UserDefaults.standard.debug,
-        font: font.withLigaturesEnabled(UserDefaults.standard.isLigaturesEnabled),
+        font: font
+          .withLigaturesEnabled(UserDefaults.standard.isLigaturesEnabled)
+          .withThinStrokes(UserDefaults.standard.isThinStrokesEnabled),
         isApplicationActive: NSApplication.shared.isActive,
         messagesCorner: UserDefaults.standard.messagesCorner,
       ),
@@ -259,6 +261,9 @@ public class AppDelegate: NSObject, NSApplicationDelegate {
         store: session.store,
         setLigaturesEnabled: { [weak self] isEnabled in
           self?.sessions.forEach { $0.store.dispatch(Actions.SetLigaturesEnabled(value: isEnabled)) }
+        },
+        setThinStrokes: { [weak self] isThin in
+          self?.sessions.forEach { $0.store.dispatch(Actions.SetThinStrokes(value: isThin)) }
         },
         applyCommandLineSetting: { [weak self] in
           self?.sessions.forEach { $0.reportChanges() }

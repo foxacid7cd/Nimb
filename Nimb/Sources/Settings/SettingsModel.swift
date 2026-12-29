@@ -84,6 +84,13 @@ final class SettingsModel {
     }
   }
 
+  var isThinStrokesEnabled = UserDefaults.standard.isThinStrokesEnabled {
+    didSet {
+      UserDefaults.standard.isThinStrokesEnabled = isThinStrokesEnabled
+      setThinStrokes(isThinStrokesEnabled)
+    }
+  }
+
   var isCommandLineFloating = UserDefaults.standard.isCommandLineFloating {
     didSet {
       UserDefaults.standard.isCommandLineFloating = isCommandLineFloating
@@ -117,6 +124,7 @@ final class SettingsModel {
 
   @ObservationIgnored private let store: Store
   @ObservationIgnored private let setLigaturesEnabled: (Bool) -> Void
+  @ObservationIgnored private let setThinStrokes: (Bool) -> Void
   @ObservationIgnored private let applyCommandLineSetting: () -> Void
   @ObservationIgnored private let setMessagesCorner: (MessagesCorner) -> Void
   @ObservationIgnored private var font = Font()
@@ -146,11 +154,13 @@ final class SettingsModel {
   init(
     store: Store,
     setLigaturesEnabled: @escaping (Bool) -> Void,
+    setThinStrokes: @escaping (Bool) -> Void,
     applyCommandLineSetting: @escaping () -> Void,
     setMessagesCorner: @escaping (MessagesCorner) -> Void,
   ) {
     self.store = store
     self.setLigaturesEnabled = setLigaturesEnabled
+    self.setThinStrokes = setThinStrokes
     self.applyCommandLineSetting = applyCommandLineSetting
     self.setMessagesCorner = setMessagesCorner
   }

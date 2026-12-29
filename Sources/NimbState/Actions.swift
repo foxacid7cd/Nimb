@@ -335,6 +335,27 @@ public enum Actions {
     }
   }
 
+  public struct SetThinStrokes: Action {
+    public var value: Bool
+
+    public init(
+      value: Bool,
+    ) {
+      self.value = value
+    }
+
+    public func apply(to state: inout State, handleError: @Sendable (Error) -> Void) -> State.Updates {
+      for index in state.pendingFonts.indices {
+        state.pendingFonts[index].font = state.pendingFonts[index].font.withThinStrokes(value)
+      }
+      guard state.font.isThinStrokes != value else {
+        return .init()
+      }
+      state.font = state.font.withThinStrokes(value)
+      return .init(needFlush: true, isFontUpdated: true)
+    }
+  }
+
   public struct SetApplicationActive: Action {
     public var value: Bool
 

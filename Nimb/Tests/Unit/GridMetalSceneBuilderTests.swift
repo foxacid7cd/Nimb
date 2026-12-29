@@ -323,6 +323,21 @@ struct GridMetalSceneBuilderTests {
     #expect(zip(cells, cells.dropFirst()).allSatisfy { $0.origin.x + $0.size.x == $1.origin.x })
   }
 
+  @Test func `thin strokes redraw text that did not change`() throws {
+    let renderer = try #require(GridMetalRenderer.shared)
+    let builder = GridMetalSceneBuilder(renderer: renderer)
+    var session = Session(seed: 0)
+    func isCorrectedForContrast(_ updates: State.Updates) throws -> [Bool] {
+      let (snapshot, bounds) = try session.snapshot(scrolls: false)
+      let frame = try #require(builder.makeFrame(gridID: 1, snapshot: snapshot, updates: updates, bounds: bounds, scale: 2))
+      return frame.scene.glyphs.instances.map { $0.backgroundLuminance >= 0 }
+    }
+    let first = try session.harness.frame(Redraw.call("grid_resize", [1, 4, 1]), Redraw.line(row: 0, "aaaa"), Redraw.flush)
+    #expect(try isCorrectedForContrast(first) == [true, true, true, true])
+    let thin = try session.harness.frame(Actions.SetThinStrokes(value: true))
+    #expect(try isCorrectedForContrast(thin) == [false, false, false, false])
+  }
+
   /// Rows to scroll by, rows to animate and rows shown past the edge.
   @Test(arguments: [(14, 14, 14, false), (-14, -14, 14, false), (16, 6, 6, true), (-300, -6, 6, true)])
   func `a redraw that scrolls the window slides the old rows out`(scrolled: Int, animated: Int, ghosts: Int, isJump: Bool) throws {

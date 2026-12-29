@@ -16,6 +16,7 @@ final class CompletionsView: NSView {
     guard let completions, let state else {
       return
     }
+    NSGraphicsContext.current?.cgContext.setShouldSmoothFonts(!state.font.isThinStrokes)
     let appearance = state.appearance
     let style = NSMutableParagraphStyle()
     style.lineBreakMode = .byTruncatingTail

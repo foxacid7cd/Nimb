@@ -10,6 +10,9 @@ public struct Font: Sendable, Hashable {
 
   public private(set) var isLigaturesEnabled = true
 
+  /// Whether to leave out the weight macOS adds to text when it smooths it.
+  public private(set) var isThinStrokes = false
+
   private var wrapped: FontBridge.WrappedFont
 
   /// 'guifontwide': what double-width characters are drawn with, if not `wrapped`.
@@ -50,6 +53,7 @@ public struct Font: Sendable, Hashable {
       && lhs.wideID == rhs.wideID
       && lhs.lineSpace == rhs.lineSpace
       && lhs.isLigaturesEnabled == rhs.isLigaturesEnabled
+      && lhs.isThinStrokes == rhs.isThinStrokes
   }
 
   public func hash(into hasher: inout Hasher) {
@@ -57,6 +61,7 @@ public struct Font: Sendable, Hashable {
     hasher.combine(wideID)
     hasher.combine(lineSpace)
     hasher.combine(isLigaturesEnabled)
+    hasher.combine(isThinStrokes)
   }
 
   public func withLineSpace(_ lineSpace: Double) -> Font {
@@ -75,6 +80,12 @@ public struct Font: Sendable, Hashable {
   public func withLigaturesEnabled(_ isLigaturesEnabled: Bool) -> Font {
     var font = self
     font.isLigaturesEnabled = isLigaturesEnabled
+    return font
+  }
+
+  public func withThinStrokes(_ isThinStrokes: Bool) -> Font {
+    var font = self
+    font.isThinStrokes = isThinStrokes
     return font
   }
 

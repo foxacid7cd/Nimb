@@ -12,12 +12,14 @@ public final class SettingsViewController: NSTabViewController, Rendering {
   init(
     store: Store,
     setLigaturesEnabled: @escaping (Bool) -> Void,
+    setThinStrokes: @escaping (Bool) -> Void,
     applyCommandLineSetting: @escaping () -> Void,
     setMessagesCorner: @escaping (MessagesCorner) -> Void,
   ) {
     model = .init(
       store: store,
       setLigaturesEnabled: setLigaturesEnabled,
+      setThinStrokes: setThinStrokes,
       applyCommandLineSetting: applyCommandLineSetting,
       setMessagesCorner: setMessagesCorner,
     )

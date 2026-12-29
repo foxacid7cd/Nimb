@@ -124,6 +124,7 @@ final class GridMetalGlyphAtlas {
   }
 
   let scale: CGFloat
+  let isThinStrokes: Bool
 
   private let device: MTLDevice
   private let commandQueue: MTLCommandQueue
@@ -163,11 +164,12 @@ final class GridMetalGlyphAtlas {
   private var lastUsedPage = -1
   private var lastUsedPageFrame: UInt64 = 0
 
-  init(renderer: GridMetalRenderer, scale: CGFloat, size: Int = 2048) {
+  init(renderer: GridMetalRenderer, scale: CGFloat, isThinStrokes: Bool = false, size: Int = 2048) {
     device = renderer.device
     commandQueue = renderer.commandQueue
     textureSize = size
     self.scale = scale
+    self.isThinStrokes = isThinStrokes
   }
 
   func beginFrame() {
@@ -527,8 +529,8 @@ final class GridMetalGlyphAtlas {
     bitmap.saveGState()
     bitmap.setShouldAntialias(true)
     bitmap.setAllowsAntialiasing(true)
-    bitmap.setShouldSmoothFonts(!isColor)
-    bitmap.setAllowsFontSmoothing(!isColor)
+    bitmap.setShouldSmoothFonts(!isColor && !isThinStrokes)
+    bitmap.setAllowsFontSmoothing(!isColor && !isThinStrokes)
     bitmap.setFillColor(gray: 1, alpha: 1)
     bitmap.setTextDrawingMode(.fill)
     bitmap.textMatrix = .identity

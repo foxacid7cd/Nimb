@@ -122,6 +122,18 @@ struct ActionsTests {
     harness.expectClean()
   }
 
+  @Test func `thin strokes change for the font shown and the one pending`() throws {
+    var harness = ReducerHarness()
+    harness.apply(Actions.SetFontOnResize(value: harness.state.font, outerGridSize: .init(columnsCount: 4, rowsCount: 2)))
+
+    #expect(try harness.frame(Actions.SetThinStrokes(value: true)).isFontUpdated)
+
+    #expect(harness.state.font.isThinStrokes)
+    #expect(harness.state.latestFont.isThinStrokes)
+    #expect(harness.apply(Actions.SetThinStrokes(value: true)) == nil)
+    harness.expectClean()
+  }
+
   private func font(_ name: String, _ size: Double) throws -> Font {
     try Font(#require(NSFont(name: name, size: size)))
   }
