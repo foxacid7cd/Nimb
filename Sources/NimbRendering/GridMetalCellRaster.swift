@@ -259,6 +259,7 @@ enum GridMetalCellRaster {
       )
     }
     context.setLineWidth(layout.thickness * layout.scale)
+    context.setLineJoin(.round)
     context.addLines(between: points)
     context.strokePath()
   }

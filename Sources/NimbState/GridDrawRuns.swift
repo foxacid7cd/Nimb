@@ -675,6 +675,7 @@ public struct DrawRun: Sendable {
 
         context.setStrokeColor(specialColor)
         context.setLineWidth(layout.thickness)
+        context.setLineJoin(.round)
         context.addLines(between: (0 ... cellsCount * steps).map { index in
           .init(
             x: rect.minX + Double(index) * font.cellWidth / Double(steps),

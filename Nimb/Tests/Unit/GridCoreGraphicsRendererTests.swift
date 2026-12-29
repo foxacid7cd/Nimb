@@ -78,8 +78,8 @@ struct GridCoreGraphicsRendererTests {
   }
 
   @Test(arguments: ["underline", "strikethrough", "overline"], [1, 2])
-  mutating func `a line is one device pixel thick`(attribute: String, scale: Int) throws {
-    #expect(try specialRows(attribute, scale: scale).count == 1)
+  mutating func `a line is one point thick`(attribute: String, scale: Int) throws {
+    #expect(try specialRows(attribute, scale: scale).count == scale)
   }
 
   @Test(arguments: ["underdashed", "underdotted"])
@@ -95,9 +95,9 @@ struct GridCoreGraphicsRendererTests {
       Redraw.flush,
     )
     let lines = try draw(scale: 2).map { $0.count(where: \.isSpecial) }.filter { $0 > 0 }
-    try #require(lines.count == 2)
-    #expect(lines[0] < lines[1])
-    #expect(abs(Double(lines[1]) - bounds.width * 2) <= 1)
+    try #require(lines.count == 4)
+    #expect(lines[0] < lines[2])
+    #expect(abs(Double(lines[2]) - bounds.width * 2) <= 1)
   }
 
   @Test mutating func `a strikethrough crosses the middle`() throws {

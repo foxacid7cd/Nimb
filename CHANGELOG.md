@@ -6,6 +6,12 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Underlines, undercurls, strikethroughs and overlines are one point thick with both
+  renderers. On Retina displays they were half that: always with Metal, and since 0.12.0
+  with Core Graphics too.
+
 ## [0.12.0] - 2026-12-30
 
 ### Added

@@ -301,7 +301,7 @@ struct GridMetalSceneBuilderTests {
     let quads = try #require(GridMetalSceneBuilder(renderer: renderer)
       .makeFrame(gridID: 1, snapshot: snapshot, updates: updates, bounds: bounds, scale: 2)).scene.decorationQuads
     #expect(quadsCount.contains(quads.count), "\(quads.count) quads")
-    #expect(quads.allSatisfy { $0.color.elements == [1, 0, 0, 1] })
+    #expect(quads.allSatisfy { $0.color.elements == [1, 0, 0, 1] && $0.size.y == 1 })
     #expect(quads.allSatisfy { $0.origin.x >= 0 && Double($0.origin.x + $0.size.x) <= bounds.width + 0.25 })
   }
 
