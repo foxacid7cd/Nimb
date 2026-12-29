@@ -11,6 +11,7 @@ public enum GridCoreGraphicsRenderer {
     snapshot: GridDrawSnapshot,
     in ctx: CGContext,
     clipRect: CGRect,
+    scale: CGFloat,
   ) {
     ctx.saveGState()
     defer { ctx.restoreGState() }
@@ -51,6 +52,7 @@ public enum GridCoreGraphicsRenderer {
           at: visibleDrawRun.rect,
           font: snapshot.font,
           appearance: snapshot.appearance,
+          scale: scale,
         )
       }
     }

@@ -640,78 +640,35 @@ public struct DrawRun: Sendable {
     at rect: CGRect,
     font: Font,
     appearance: Appearance,
+    scale: CGFloat,
   ) {
     guard case let .text(_, cellsCount, _) = rowPartContent, let glyphRuns, !appearance.isTextHidden(for: highlightID) else {
       return
     }
 
     let decorations = appearance.decorations(for: highlightID)
-    let specialColor = appearance.specialColor(for: highlightID)
-    let specialCGColor = specialColor.cg
+    if decorations != .init() {
+      let layout = DecorationLayout(scale: scale)
+      let specialColor = appearance.specialColor(for: highlightID).cg
 
-    context.setLineWidth(1)
-    context.setStrokeColor(specialCGColor)
+      context.setFillColor(specialColor)
+      context.fill(layout.lineRects(for: decorations, in: rect))
 
-    if decorations.isStrikethrough {
-      let strikethroughY = rect.height / 2 + rect.origin.y
+      if decorations.isUndercurl {
+        let steps = DecorationLayout.undercurlStepsPerCell
+        let range = layout.undercurlRange
+        let bottom = layout.snapped(rect.minY)
 
-      context.beginPath()
-      context.move(to: .init(x: rect.minX, y: strikethroughY))
-      context.addLine(to: .init(x: rect.maxX, y: strikethroughY))
-      context.drawPath(using: .stroke)
-    }
-
-    if decorations.isOverline {
-      let overlineY = rect.maxY - 0.5
-
-      context.beginPath()
-      context.move(to: .init(x: rect.minX, y: overlineY))
-      context.addLine(to: .init(x: rect.maxX, y: overlineY))
-      context.drawPath(using: .stroke)
-    }
-
-    let underlineY = rect.origin.y + 0.5
-
-    if decorations.isUnderline || decorations.isUnderdashed || decorations.isUnderdotted {
-      context.beginPath()
-      if decorations.isUnderdashed {
-        context.setLineDash(phase: 0.5, lengths: [2, 2])
-      } else if decorations.isUnderdotted {
-        context.setLineDash(phase: 0.5, lengths: [1, 1])
+        context.setStrokeColor(specialColor)
+        context.setLineWidth(layout.thickness)
+        context.addLines(between: (0 ... cellsCount * steps).map { index in
+          .init(
+            x: rect.minX + Double(index) * font.cellWidth / Double(steps),
+            y: bottom + (index.isMultiple(of: 2) ? range.lowerBound : range.upperBound),
+          )
+        })
+        context.strokePath()
       }
-      context.move(to: .init(x: rect.minX, y: underlineY))
-      context.addLine(to: .init(x: rect.maxX, y: underlineY))
-      context.drawPath(using: .stroke)
-    } else if decorations.isUnderdouble {
-      context.beginPath()
-      context.move(to: .init(x: rect.minX, y: underlineY))
-      context.addLine(to: .init(x: rect.maxX, y: underlineY))
-      context.move(to: .init(x: rect.minX, y: underlineY + 3))
-      context.addLine(to: .init(x: rect.maxX, y: underlineY + 3))
-      context.drawPath(using: .stroke)
-    } else if decorations.isUndercurl {
-      context.beginPath()
-
-      let widthDivider = 3
-
-      let xStep = font.cellWidth / Double(widthDivider)
-      let pointsCount = cellsCount * widthDivider + 1
-
-      let oddUnderlineY = underlineY + 3
-      let evenUnderlineY = underlineY
-
-      context.move(to: .init(x: rect.minX, y: evenUnderlineY))
-      for index in 1 ..< pointsCount {
-        let isEven = index.isMultiple(of: 2)
-
-        context.addLine(
-          to: .init(
-            x: rect.minX + Double(index) * xStep,
-            y: isEven ? evenUnderlineY : oddUnderlineY,
-          ),
-        )
-      }
-      context.drawPath(using: .stroke)
     }
 
     context.setTextDrawingMode(.fill)

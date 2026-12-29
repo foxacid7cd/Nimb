@@ -46,6 +46,7 @@ public final nonisolated class GridCoreGraphicsLayer: CALayer {
       snapshot: snapshot,
       in: ctx,
       clipRect: ctx.boundingBoxOfClipPath,
+      scale: contentsScale,
     )
   }
 

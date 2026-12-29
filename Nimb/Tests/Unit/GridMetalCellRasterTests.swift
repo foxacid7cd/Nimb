@@ -88,6 +88,18 @@ struct GridMetalCellRasterTests {
     #expect(dashes == (name.contains("QUADRUPLE") ? 4 : name.contains("TRIPLE") ? 3 : 2), "\(name)")
   }
 
+  @Test func `an undercurl runs on from one cell into the next`() throws {
+    let cells = try GridMetalCellRaster.undercurls.map { try Bitmap($0) }
+    func height(of bitmap: Bitmap, column: Int) -> Double {
+      let ink = bitmap.ink.map { $0[column] }
+      return zip(ink.indices, ink).reduce(0) { $0 + Double($1.0) * $1.1 } / ink.reduce(0, +)
+    }
+    for (cell, next) in [(cells[0], cells[1]), (cells[1], cells[0])] {
+      #expect((0 ..< Bitmap.width).allSatisfy { x in cell.ink.contains { $0[x] > 0.2 } })
+      #expect(abs(height(of: cell, column: Bitmap.width - 1) - height(of: next, column: 0)) < 0.5)
+    }
+  }
+
   @Test func `a heavy line is thicker than a light one`() throws {
     #expect(try Bitmap(0x2501).coverage > Bitmap(0x2500).coverage)
     #expect(try Bitmap(0x2503).coverage > Bitmap(0x2502).coverage)

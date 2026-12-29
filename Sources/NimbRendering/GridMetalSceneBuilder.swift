@@ -453,9 +453,11 @@ public final class GridMetalSceneBuilder {
         rect: rect,
         font: snapshot.font,
         appearance: snapshot.appearance,
+        glyphAtlas: glyphAtlas,
         scale: scale,
         rowSlot: slot,
         to: &row.decorationQuads,
+        undercurls: &row.glyphs,
       )
 
       if let glyphRuns = drawRun.glyphRuns, !snapshot.appearance.isTextHidden(for: drawRun.highlightID) {
@@ -592,20 +594,19 @@ public final class GridMetalSceneBuilder {
         let glyphRect: CGRect
         let luminance: Float
         if let symbol = glyphRun.cellSymbols?[index] {
-          let x = rect.minX + CGFloat(symbol.column) * cellWidth
-          let minX = (x * scale).rounded()
-          let maxX = ((x + CGFloat(symbol.columnsCount) * cellWidth) * scale).rounded()
-          let minY = (rect.minY * scale).rounded()
-          let maxY = (rect.maxY * scale).rounded()
-          guard let cellEntry = glyphAtlas.cellEntry(
+          guard let cell = cellEntry(
             for: symbol.scalar,
-            width: Int(maxX - minX),
-            height: Int(maxY - minY),
+            column: symbol.column,
+            columnsCount: symbol.columnsCount,
+            in: rect,
+            cellWidth: cellWidth,
+            glyphAtlas: glyphAtlas,
+            scale: scale,
           ) else {
             continue
           }
-          entry = cellEntry
-          glyphRect = .init(x: minX / scale, y: minY / scale, width: (maxX - minX) / scale, height: (maxY - minY) / scale)
+          entry = cell.entry
+          glyphRect = cell.rect
           luminance = -1
         } else {
           guard let fontEntry = glyphAtlas.entry(
@@ -716,9 +717,11 @@ public final class GridMetalSceneBuilder {
     rect: CGRect,
     font: Font,
     appearance: Appearance,
+    glyphAtlas: GridMetalGlyphAtlas,
     scale: CGFloat,
     rowSlot: Int,
     to quads: inout [GridMetalQuadInstance],
+    undercurls: inout GridMetalGlyphs,
   ) {
     guard case let .text(_, cellsCount, _) = drawRun.rowPartContent else {
       return
@@ -730,121 +733,61 @@ public final class GridMetalSceneBuilder {
     }
 
     let color = appearance.specialColor(for: drawRun.highlightID).metal
-    let thickness = max(1 / max(scale, 1), 0.5)
-    let underlineY = rect.origin.y + 0.5
-
-    if decorations.isStrikethrough {
-      quads.append(
-        quadInstance(
-          rect: .init(x: rect.minX, y: rect.midY - thickness / 2, width: rect.width, height: thickness),
-          color: color,
-          rowSlot: rowSlot,
-        ),
-      )
+    for lineRect in DecorationLayout(scale: scale).lineRects(for: decorations, in: rect) {
+      quads.append(quadInstance(rect: lineRect, color: color, rowSlot: rowSlot))
     }
 
-    if decorations.isOverline {
-      quads.append(
-        quadInstance(
-          rect: .init(x: rect.minX, y: rect.maxY - 0.5 - thickness, width: rect.width, height: thickness),
-          color: color,
-          rowSlot: rowSlot,
-        ),
-      )
+    guard decorations.isUndercurl else {
+      return
     }
-
-    if decorations.isUnderline {
-      quads.append(
-        quadInstance(
-          rect: .init(x: rect.minX, y: underlineY, width: rect.width, height: thickness),
-          color: color,
-          rowSlot: rowSlot,
-        ),
-      )
-    } else if decorations.isUnderdashed {
-      appendPatternedLineQuads(
-        fromX: rect.minX,
-        toX: rect.maxX,
-        y: underlineY,
-        segmentWidth: 2,
-        gapWidth: 2,
-        thickness: thickness,
-        color: color,
-        rowSlot: rowSlot,
-        to: &quads,
-      )
-    } else if decorations.isUnderdotted {
-      appendPatternedLineQuads(
-        fromX: rect.minX,
-        toX: rect.maxX,
-        y: underlineY,
-        segmentWidth: 1,
-        gapWidth: 1,
-        thickness: thickness,
-        color: color,
-        rowSlot: rowSlot,
-        to: &quads,
-      )
-    } else if decorations.isUnderdouble {
-      quads.append(
-        quadInstance(
-          rect: .init(x: rect.minX, y: underlineY, width: rect.width, height: thickness),
-          color: color,
-          rowSlot: rowSlot,
-        ),
-      )
-      quads.append(
-        quadInstance(
-          rect: .init(x: rect.minX, y: underlineY + 3, width: rect.width, height: thickness),
-          color: color,
-          rowSlot: rowSlot,
-        ),
-      )
-    } else if decorations.isUndercurl {
-      let widthDivider = 3
-      let xStep = font.cellWidth / Double(widthDivider)
-      let pointsCount = cellsCount * widthDivider + 1
-      let oddUnderlineY = underlineY + 3
-      let evenUnderlineY = underlineY
-
-      for index in 0 ..< pointsCount {
-        let isEven = index.isMultiple(of: 2)
-        let x = rect.minX + Double(index) * xStep
-        let y = isEven ? evenUnderlineY : oddUnderlineY
-        quads.append(
-          quadInstance(
-            rect: .init(x: x, y: y, width: thickness, height: thickness),
-            color: color,
-            rowSlot: rowSlot,
-          ),
-        )
+    for column in 0 ..< cellsCount {
+      let startsHigh = !(column * DecorationLayout.undercurlStepsPerCell).isMultiple(of: 2)
+      guard let (entry, cellRect) = cellEntry(
+        for: GridMetalCellRaster.undercurls[startsHigh ? 1 : 0],
+        column: column,
+        columnsCount: 1,
+        in: rect,
+        cellWidth: font.cellWidth,
+        glyphAtlas: glyphAtlas,
+        scale: scale,
+      ) else {
+        continue
       }
+      undercurls.append(
+        .init(
+          origin: .init(Float(cellRect.origin.x), Float(cellRect.origin.y)),
+          size: .init(Float(cellRect.width), Float(cellRect.height)),
+          uvOrigin: entry.uvOrigin,
+          uvSize: entry.uvSize,
+          color: color,
+          rowSlot: Float(rowSlot),
+          backgroundLuminance: -1,
+        ),
+        page: entry.page,
+      )
     }
   }
 
-  private func appendPatternedLineQuads(
-    fromX: CGFloat,
-    toX: CGFloat,
-    y: CGFloat,
-    segmentWidth: CGFloat,
-    gapWidth: CGFloat,
-    thickness: CGFloat,
-    color: SIMD4<Float>,
-    rowSlot: Int,
-    to quads: inout [GridMetalQuadInstance],
-  ) {
-    var currentX = fromX
-    while currentX < toX {
-      let width = min(segmentWidth, toX - currentX)
-      quads.append(
-        quadInstance(
-          rect: .init(x: currentX, y: y, width: width, height: thickness),
-          color: color,
-          rowSlot: rowSlot,
-        ),
-      )
-      currentX += segmentWidth + gapWidth
+  /// A character Nimb draws itself, filling its cells to the nearest device pixel.
+  private func cellEntry(
+    for scalar: UInt32,
+    column: Int,
+    columnsCount: Int,
+    in rect: CGRect,
+    cellWidth: CGFloat,
+    glyphAtlas: GridMetalGlyphAtlas,
+    scale: CGFloat,
+  )
+  -> (entry: GridMetalGlyphAtlas.GlyphEntry, rect: CGRect)? {
+    let x = rect.minX + CGFloat(column) * cellWidth
+    let minX = (x * scale).rounded()
+    let maxX = ((x + CGFloat(columnsCount) * cellWidth) * scale).rounded()
+    let minY = (rect.minY * scale).rounded()
+    let maxY = (rect.maxY * scale).rounded()
+    guard let entry = glyphAtlas.cellEntry(for: scalar, width: Int(maxX - minX), height: Int(maxY - minY)) else {
+      return nil
     }
+    return (entry, .init(x: minX / scale, y: minY / scale, width: (maxX - minX) / scale, height: (maxY - minY) / scale))
   }
 
   private func quadInstance(

@@ -77,6 +77,29 @@ struct GridCoreGraphicsRendererTests {
     #expect(rows.allSatisfy { Double($0) > cellSize.height * 0.6 }, "\(rows)")
   }
 
+  @Test(arguments: ["underline", "strikethrough", "overline"], [1, 2])
+  mutating func `a line is one device pixel thick`(attribute: String, scale: Int) throws {
+    #expect(try specialRows(attribute, scale: scale).count == 1)
+  }
+
+  @Test(arguments: ["underdashed", "underdotted"])
+  mutating func `a line after a dashed one is solid`(attribute: String) throws {
+    try harness.redraw(
+      Redraw.call(
+        "hl_attr_define",
+        [2, [.string(attribute): true, "special": 0x00FF00], [:], []],
+        [3, ["underline": true, "special": 0x00FF00], [:], []],
+      ),
+      Redraw.line(row: 0, "aaaa", highlightID: 2),
+      Redraw.line(row: 1, "aaaa", highlightID: 3),
+      Redraw.flush,
+    )
+    let lines = try draw(scale: 2).map { $0.count(where: \.isSpecial) }.filter { $0 > 0 }
+    try #require(lines.count == 2)
+    #expect(lines[0] < lines[1])
+    #expect(abs(Double(lines[1]) - bounds.width * 2) <= 1)
+  }
+
   @Test mutating func `a strikethrough crosses the middle`() throws {
     let rows = try specialRows("strikethrough")
     #expect(!rows.isEmpty)
@@ -166,14 +189,14 @@ struct GridCoreGraphicsRendererTests {
   }
 
   /// Rows of pixels within the cell of a decorated letter that have the special color.
-  private mutating func specialRows(_ attribute: String) throws -> [Int] {
+  private mutating func specialRows(_ attribute: String, scale: Int = 1) throws -> [Int] {
     try harness.redraw(
       Redraw.call("hl_attr_define", [2, [.string(attribute): true, "special": 0x00FF00], [:], []]),
       Redraw.line(row: 1, "aa", highlightID: 2),
       Redraw.flush,
     )
-    let top = Int(cellSize.height)
-    return try draw().enumerated().filter { $0.element.contains(where: \.isSpecial) }.map { $0.offset - top }
+    let top = Int(cellSize.height) * scale
+    return try draw(scale: scale).enumerated().filter { $0.element.contains(where: \.isSpecial) }.map { $0.offset - top }
   }
 
   private func snapshot(
@@ -201,10 +224,11 @@ struct GridCoreGraphicsRendererTests {
     cursorBlinkingPhase: Bool = true,
     isBusy: Bool = false,
     isWindowKey: Bool = true,
+    scale: Int = 1,
   ) throws
   -> [[Pixel]] {
-    let width = Int(bounds.width.rounded(.up))
-    let height = Int(bounds.height.rounded(.up))
+    let width = Int((bounds.width * Double(scale)).rounded(.up))
+    let height = Int((bounds.height * Double(scale)).rounded(.up))
     var bytes = [UInt8](repeating: 0, count: width * height * 4)
     try bytes.withUnsafeMutableBytes { buffer in
       let context = try #require(CGContext(
@@ -216,10 +240,12 @@ struct GridCoreGraphicsRendererTests {
         space: CGColorSpaceCreateDeviceRGB(),
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue,
       ))
+      context.scaleBy(x: Double(scale), y: Double(scale))
       try GridCoreGraphicsRenderer.draw(
         snapshot: snapshot(cursorBlinkingPhase: cursorBlinkingPhase, isBusy: isBusy, isWindowKey: isWindowKey),
         in: context,
         clipRect: clipRect ?? bounds,
+        scale: Double(scale),
       )
     }
     return (0 ..< height).map { y in

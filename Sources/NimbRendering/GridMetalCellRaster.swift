@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MIT
 
 import CoreGraphics
+import NimbState
 
 enum GridMetalCellRaster {
+  /// Past the last Unicode scalar: a cell of undercurl starting low, and one starting high.
+  static let undercurls: [UInt32] = [0x110000, 0x110001]
+
   /// Stroke weights in left, up, right, down order. Three denotes a double line.
   private static let boxWeights: [UInt16] = [
     0x1010, 0x2020, 0x0101, 0x0202, 0x1010, 0x2020, 0x0101, 0x0202,
@@ -36,6 +40,9 @@ enum GridMetalCellRaster {
       drawBox(scalar, size: size, scale: scale, in: context)
     case 0x2580 ... 0x259F:
       drawBlock(scalar, size: size, scale: scale, in: context)
+    case undercurls[0],
+         undercurls[1]:
+      drawUndercurl(startsHigh: scalar == undercurls[1], size: size, scale: scale, in: context)
     default:
       drawPowerline(scalar, size: size, scale: scale, in: context)
     }
@@ -237,6 +244,23 @@ enum GridMetalCellRaster {
       let y = min(a.y, b.y).rounded()
       context.fill(CGRect(x: x, y: y, width: thickness, height: max(a.y, b.y).rounded() - y))
     }
+  }
+
+  private static func drawUndercurl(startsHigh: Bool, size: CGSize, scale: CGFloat, in context: CGContext) {
+    let layout = DecorationLayout(scale: scale)
+    let range = layout.undercurlRange
+    let steps = DecorationLayout.undercurlStepsPerCell
+    // A step past both edges, so the line runs on into the neighboring cells.
+    let points = (-1 ... steps + 1).map { index in
+      let isHigh = index.isMultiple(of: 2) == startsHigh
+      return CGPoint(
+        x: CGFloat(index) * size.width / CGFloat(steps),
+        y: size.height - (isHigh ? range.upperBound : range.lowerBound) * layout.scale,
+      )
+    }
+    context.setLineWidth(layout.thickness * layout.scale)
+    context.addLines(between: points)
+    context.strokePath()
   }
 
   private static func drawPowerline(_ scalar: UInt32, size: CGSize, scale: CGFloat, in context: CGContext) {

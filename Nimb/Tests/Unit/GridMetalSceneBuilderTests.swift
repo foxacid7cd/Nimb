@@ -302,7 +302,25 @@ struct GridMetalSceneBuilderTests {
       .makeFrame(gridID: 1, snapshot: snapshot, updates: updates, bounds: bounds, scale: 2)).scene.decorationQuads
     #expect(quadsCount.contains(quads.count), "\(quads.count) quads")
     #expect(quads.allSatisfy { $0.color.elements == [1, 0, 0, 1] })
-    #expect(quads.allSatisfy { $0.origin.x >= 0 && Double($0.origin.x + $0.size.x) <= bounds.width + 0.01 })
+    #expect(quads.allSatisfy { $0.origin.x >= 0 && Double($0.origin.x + $0.size.x) <= bounds.width + 0.25 })
+  }
+
+  @Test func `an undercurl is one unbroken line across its cells`() throws {
+    let renderer = try #require(GridMetalRenderer.shared)
+    var session = Session(seed: 0)
+    let updates = try session.harness.frame(
+      Redraw.call("grid_resize", [1, 4, 1]),
+      Redraw.call("hl_attr_define", [1, ["undercurl": true, "special": 0xFF0000], [:], []]),
+      Redraw.line(row: 0, "aaaa", highlightID: 1),
+      Redraw.flush,
+    )
+    let (snapshot, bounds) = try session.snapshot(scrolls: false)
+    let scene = try #require(GridMetalSceneBuilder(renderer: renderer)
+      .makeFrame(gridID: 1, snapshot: snapshot, updates: updates, bounds: bounds, scale: 2)).scene
+    let cells = scene.glyphs.instances.filter { $0.color.elements == [1, 0, 0, 1] }
+    #expect(scene.decorationQuads.isEmpty)
+    #expect(cells.count == 4)
+    #expect(zip(cells, cells.dropFirst()).allSatisfy { $0.origin.x + $0.size.x == $1.origin.x })
   }
 
   /// Rows to scroll by, rows to animate and rows shown past the edge.

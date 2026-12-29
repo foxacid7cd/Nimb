@@ -6,6 +6,14 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The Core Graphics renderer draws underlines, strikethroughs and overlines as thin as
+  Metal does. They were twice as thick on Retina displays.
+- With the Core Graphics renderer, lines drawn after a dashed or dotted underline are no
+  longer dashed too.
+- Undercurls are an unbroken line with Metal, instead of separate dots.
+
 ## [0.11.2] - 2026-12-28
 
 ### Fixed
