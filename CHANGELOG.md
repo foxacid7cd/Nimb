@@ -6,6 +6,8 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-12-30
+
 ### Fixed
 
 - The outline of the cursor in an inactive window is one point thick with Metal, as with
@@ -363,7 +365,8 @@ Neovim 0.13.0.
   waits for closed files as `$EDITOR`.
 - `:NimbSettings`, `:NimbNewWindow` and `:checkhealth nimb-gui`.
 
-[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.12.1...HEAD
+[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.12.2...HEAD
+[0.12.2]: https://github.com/foxacid7cd/Nimb/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/foxacid7cd/Nimb/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/foxacid7cd/Nimb/compare/v0.11.2...v0.12.0
 [0.11.2]: https://github.com/foxacid7cd/Nimb/compare/v0.11.1...v0.11.2
