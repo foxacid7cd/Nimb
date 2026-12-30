@@ -17,6 +17,7 @@ struct GridSurfaceRendererTests {
     case still
     case scrolling
     case ghost
+    case cursorLine
 
     var kind: GridMetalRowKind {
       switch self {
@@ -25,6 +26,7 @@ struct GridSurfaceRendererTests {
       case .cursor,
            .scrolling: .scrolling
       case .ghost: .ghost
+      case .cursorLine: .cursorLine
       }
     }
   }
@@ -102,6 +104,25 @@ struct GridSurfaceRendererTests {
     #expect(scrolling[0, 11.5] == Self.yellow && scrolling[0, 12] == Self.green)
     #expect(scrolling[0, 19.5] == Self.green && scrolling[0, 20] == Self.blue)
     #expect(scrolling[0, 23.5] == Self.blue && scrolling[0, 24] == Self.black && scrolling[0, 28] == Self.white)
+  }
+
+  @Test func `the cursor line moves apart from the rows, over their backgrounds`() throws {
+    let rows = [row(8 ..< 24, Self.blue, .scrolling)]
+    let cursorLine = [row(16 ..< 20, Self.white, .cursorLine), row(18 ..< 20, Self.red, .scrolling)]
+    for (scrollOffset, cursorLineOffset) in [(-4.0, 0.0), (0, 4)] {
+      let picture = try draw([grid(
+        1,
+        at: Self.bounds,
+        Self.black,
+        rows: rows,
+        cursorLineRows: cursorLine,
+        scrollOffset: scrollOffset,
+        cursorLineOffset: cursorLineOffset,
+      )])
+      #expect(picture[0, 16 + cursorLineOffset] == Self.white && picture[0, 17.5 + cursorLineOffset] == Self.white)
+      #expect(picture[0, 18 + scrollOffset] == Self.red)
+      #expect(picture[0, 12] == Self.blue && picture[0, 7.5] == Self.black)
+    }
   }
 
   @Test func `a jump smears the rows, but not the margins`() throws {
@@ -239,16 +260,19 @@ struct GridSurfaceRendererTests {
     at frame: CGRect,
     _ background: Color,
     rows: [GridMetalQuadInstance] = [],
+    cursorLineRows: [GridMetalQuadInstance] = [],
     revision: UInt64 = 0,
     cursorGlyphs: GridMetalGlyphs? = nil,
     atlasTextures: [Int: MTLTexture] = [:],
     scrollOffset: CGFloat = 0,
+    cursorLineOffset: CGFloat = 0,
     blurTravel: CGFloat = 0,
   )
   -> GridSurfaceFrame.DrawnGrid {
     var scene = GridMetalScene()
     scene.rowOffsets = Slot.allCases.map { .init(0, $0.kind.rawValue) }
     scene.backgroundQuads = rows
+    scene.cursorLineQuads = cursorLineRows
     if let cursorGlyphs {
       scene.cursorGlyphs = cursorGlyphs
       scene.cursor = .init(quad: .init(origin: .zero, size: .zero, color: .zero, rowSlot: Float(Slot.cursor.rawValue)))
@@ -264,6 +288,7 @@ struct GridSurfaceRendererTests {
       ),
       frame: frame,
       scrollOffset: scrollOffset,
+      cursorLineOffset: cursorLineOffset,
       blurTravel: blurTravel,
     )
   }

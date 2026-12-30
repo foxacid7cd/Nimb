@@ -55,6 +55,8 @@ public enum GridMetalRowKind: Float {
   case scrolling = 1
   /// A row that just scrolled out of the region, shown only mid-animation.
   case ghost = 2
+  /// The background of 'cursorline', which moves apart from the text.
+  case cursorLine = 3
 }
 
 public struct GridMetalQuadInstance {
@@ -207,12 +209,15 @@ public struct GridMetalCursorShape {
 public struct GridMetalScene {
   public static let cursorSlot = 1
   public static let extraCursorsSlot = 2
+  public static let cursorLineSlot = 3
 
   /// How far each row slot has moved since its instances were built, and its
   /// GridMetalRowKind. The shader adds the offset, so scrolling a row costs one
-  /// float. Slot zero is reserved, the next two are for the cursors.
-  public var rowOffsets: [SIMD2<Float>] = [.zero, .zero, .zero]
+  /// float. Slot zero is reserved, the next three are for the cursors and 'cursorline'.
+  public var rowOffsets: [SIMD2<Float>] = [.zero, .zero, .zero, .zero]
   public var backgroundQuads: [GridMetalQuadInstance] = []
+  /// The background of 'cursorline', and those that cells of the line have over it.
+  public var cursorLineQuads: [GridMetalQuadInstance] = []
   public var decorationQuads: [GridMetalQuadInstance] = []
   public var glyphs = GridMetalGlyphs()
   public var extraCursorQuads: [GridMetalQuadInstance] = []
@@ -220,6 +225,14 @@ public struct GridMetalScene {
   public var cursorQuads: [GridMetalQuadInstance] = []
   public var cursorGlyphs = GridMetalGlyphs()
   public var cursor: GridMetalCursor? = nil
+
+  /// Where 'cursorline' is among the scrolling rows: the first row of a wrapped line.
+  var cursorLineY: CGFloat? {
+    cursorLineQuads.lazy
+      .filter { $0.rowSlot == Float(Self.cursorLineSlot) }
+      .map { CGFloat($0.origin.y) }
+      .max()
+  }
 }
 
 /// How large each of a scene's arrays turned out to be. Carried from one frame

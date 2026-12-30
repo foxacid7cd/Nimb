@@ -6,6 +6,11 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The line that `'cursorline'` highlights no longer multiplies during smooth scrolling. It
+  stays in place while the text scrolls past, or moves along with its text.
+
 ## [0.12.2] - 2026-12-30
 
 ### Fixed

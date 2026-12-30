@@ -13,6 +13,7 @@ public struct GridSurfaceFrame: Sendable {
     /// Set until the grid's first frame has been signalled.
     public internal(set) var firstFrameGeneration: Int? = nil
     public internal(set) var scrollOffset: CGFloat
+    public internal(set) var cursorLineOffset: CGFloat = 0
     /// How far to smear the scrolling rows, or 0.
     public internal(set) var blurTravel: CGFloat
 
@@ -25,6 +26,7 @@ public struct GridSurfaceFrame: Sendable {
       var still = self
       still.firstFrameGeneration = nil
       still.scrollOffset = 0
+      still.cursorLineOffset = 0
       still.blurTravel = 0
       return still
     }

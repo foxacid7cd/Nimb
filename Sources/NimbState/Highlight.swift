@@ -31,6 +31,21 @@ public struct Highlight: Identifiable, Sendable {
     }
   }
 
+  /// Which highlight marks the cell as part of the line 'cursorline' shows.
+  public struct CursorLine: Hashable, Sendable {
+    public enum Part: String, Sendable {
+      case text = "CursorLine"
+      case number = "CursorLineNr"
+      case sign = "CursorLineSign"
+      case fold = "CursorLineFold"
+    }
+
+    public var part: Part
+    public var id: Highlight.ID
+    /// The last highlight below it that has a background.
+    public var underID: Highlight.ID? = nil
+  }
+
   public static let defaultID: Highlight.ID = 0
 
   public var id: Int
@@ -47,6 +62,7 @@ public struct Highlight: Identifiable, Sendable {
   public var blend: Int = 0
   /// Where text drawn with this highlight links to.
   public var url: String? = nil
+  public var cursorLine: CursorLine? = nil
 
   public var backgroundColorAlpha: Double {
     max(0, min(1, 1 - Double(blend) / 100))

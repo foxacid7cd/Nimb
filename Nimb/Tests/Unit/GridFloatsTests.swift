@@ -133,7 +133,7 @@ struct GridGlassRenderingTests {
     let encoder = try #require(commandBuffer.makeRenderCommandEncoder(descriptor: pass))
     var quad = GridMetalQuadInstance(origin: .zero, size: .init(16, 16), color: .init(0, 0, 0, 1), rowSlot: 0)
     var glass = glass
-    let uniforms: [Float] = [16, 16, 0, 0, 0, 0]
+    let uniforms: [Float] = [16, 16, 0, 0, 0, 0, 0, 0]
     let rowOffsets: [Float] = [0, 0]
     encoder.setRenderPipelineState(renderer.glassPipelineState)
     encoder.setVertexBytes(&quad, length: MemoryLayout<GridMetalQuadInstance>.stride, index: 0)

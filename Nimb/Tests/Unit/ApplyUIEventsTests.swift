@@ -239,6 +239,39 @@ struct ApplyUIEventsTests {
     harness.expectClean()
   }
 
+  @Test func `hl_attr_define tells the background of the cursor line from the ones around it`() throws {
+    var harness = try harness()
+    let item = { (id: Int, name: Value) -> Value in ["kind": "ui", "ui_name": name, "hi_name": name, "id": .integer(id)] }
+    let (normal, cursorLine, search) = (item(1, "Normal"), item(2, "CursorLine"), item(3, "Search"))
+    let number = item(4, "CursorLineNr")
+
+    try harness.redraw(
+      Redraw.call(
+        "hl_attr_define",
+        [1, ["background": 0x111111], [:], [normal]],
+        [2, ["background": 0x222222], [:], [cursorLine]],
+        [3, ["background": 0x333333], [:], [search]],
+        [4, ["background": 0x444444], [:], [number]],
+        [5, ["background": 0x555555], [:], []],
+        [6, ["background": 0x222222], [:], [normal, cursorLine]],
+        [7, ["background": 0x333333], [:], [normal, cursorLine, search]],
+      ),
+      Redraw.call("hl_group_set", ["LineNr", 5]),
+      Redraw.flush,
+    )
+
+    let appearance = harness.state.appearance
+    func colors(_ id: Highlight.ID) -> [Color]? {
+      appearance.cursorLineBackground(for: id).map { [$0.color, $0.under] }
+    }
+    #expect(colors(1) == nil && colors(3) == nil)
+    #expect(colors(2) == [Color(rgb: 0x222222), appearance.defaultBackgroundColor])
+    #expect(colors(4) == [Color(rgb: 0x444444), Color(rgb: 0x555555)])
+    #expect(colors(6) == [Color(rgb: 0x222222), Color(rgb: 0x111111)])
+    #expect(colors(7) == [Color(rgb: 0x222222), Color(rgb: 0x111111)])
+    harness.expectClean()
+  }
+
   @Test func `hl_attr_define carries the link of the text`() throws {
     var harness = try harness()
 

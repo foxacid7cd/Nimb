@@ -27,6 +27,9 @@ public struct Appearance: Sendable {
     case modeMsg = "ModeMsg"
     case moreMsg = "MoreMsg"
     case winSeparator = "WinSeparator"
+    case lineNr = "LineNr"
+    case signColumn = "SignColumn"
+    case foldColumn = "FoldColumn"
   }
 
   public var highlights = HighlightTable()
@@ -169,6 +172,34 @@ public struct Appearance: Sendable {
     return color.with(alpha: highlight.backgroundColorAlpha)
   }
 
+  /// The background 'cursorline' gives cells with this highlight, and the one
+  /// they would have without it.
+  public func cursorLineBackground(for highlightID: Highlight.ID) -> (color: Color, under: Color)? {
+    guard
+      highlightID > 0,
+      let highlight = highlights[highlightID],
+      highlight.blend == 0,
+      let cursorLine = highlight.cursorLine,
+      let mark = highlights[cursorLine.id],
+      !mark.isReverse,
+      let color = mark.backgroundColor,
+      color != defaultBackgroundColor
+    else {
+      return nil
+    }
+    let column: ObservedHighlightName? =
+      switch cursorLine.part {
+      case .text: nil
+      case .number: .lineNr
+      case .sign: .signColumn
+      case .fold: .foldColumn
+      }
+    let under = column.flatMap { observedHighlight($0)?.backgroundColor }
+      ?? cursorLine.underID.flatMap { highlights[$0]?.backgroundColor }
+      ?? defaultBackgroundColor
+    return (color, under)
+  }
+
   public func specialColor(for highlightID: Highlight.ID) -> Color {
     guard highlightID != .zero, let highlight = highlight(for: highlightID) else {
       return defaultSpecialColor
@@ -193,6 +224,26 @@ public struct Appearance: Sendable {
 
   func panelHighlightID(for name: ObservedHighlightName) -> Highlight.ID {
     panelHighlightID(for: observedHighlights[name] ?? Highlight.defaultID)
+  }
+
+  /// Finds 'cursorline' in the info of hl_attr_define, whose last item is on top.
+  func cursorLine(in info: [Value]) -> Highlight.CursorLine? {
+    var cursorLine: Highlight.CursorLine? = nil
+    var underID: Highlight.ID? = nil
+    for item in info {
+      guard
+        case let .dictionary(item) = item,
+        let id = item["id"].flatMap(\.integer),
+        highlights[id]?.backgroundColor != nil
+      else {
+        continue
+      }
+      if case let .string(name) = item["ui_name"], let part = Highlight.CursorLine.Part(rawValue: name) {
+        cursorLine = .init(part: part, id: id, underID: underID)
+      }
+      underID = id
+    }
+    return cursorLine
   }
 
   private func isTextHidden(_ highlight: Highlight) -> Bool {

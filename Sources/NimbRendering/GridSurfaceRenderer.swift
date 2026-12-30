@@ -17,6 +17,7 @@ public final class GridSurfaceRenderer {
     var origin: SIMD2<Float>
     var scrollOffset: Float = 0
     var pass = Pass.atRest.rawValue
+    var cursorLineOffset: Float = 0
   }
 
   private enum Pass: Float {
@@ -30,6 +31,7 @@ public final class GridSurfaceRenderer {
   private final class MetalBufferCache {
     enum Kind: Int, CaseIterable {
       case backgroundQuads
+      case cursorLineQuads
       case decorationQuads
       case glyphs
       case cursorQuads
@@ -350,6 +352,7 @@ public final class GridSurfaceRenderer {
       var uniforms = uniforms
       uniforms.pass = pass.rawValue
       uniforms.scrollOffset = Float(grid.scrollOffset)
+      uniforms.cursorLineOffset = Float(grid.cursorLineOffset)
       encodeSceneInstances(
         metalFrame,
         glass: glass,
@@ -361,7 +364,7 @@ public final class GridSurfaceRenderer {
       )
     }
 
-    guard grid.scrollOffset != 0, let region = metalFrame.scrollRegion, let regionRect else {
+    guard grid.scrollOffset != 0 || grid.cursorLineOffset != 0, let region = metalFrame.scrollRegion, let regionRect else {
       encodeScene(.atRest)
       return
     }
@@ -750,6 +753,17 @@ public final class GridSurfaceRenderer {
     encodeQuadInstances(
       metalFrame.scene.backgroundQuads,
       kind: .backgroundQuads,
+      glass: glass,
+      uniforms: uniforms,
+      renderer: renderer,
+      bufferCache: bufferCache,
+      revision: metalFrame.staticRevision,
+      rowOffsetsBuffer: rowOffsetsBuffer,
+      encoder: encoder,
+    )
+    encodeQuadInstances(
+      metalFrame.scene.cursorLineQuads,
+      kind: .cursorLineQuads,
       glass: glass,
       uniforms: uniforms,
       renderer: renderer,

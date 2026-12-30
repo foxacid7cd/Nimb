@@ -74,6 +74,28 @@ struct GridLatestFrameTests {
     #expect(latest.scrollSpring.isAtRest)
   }
 
+  @Test mutating func `the cursor line stays where it is while the text scrolls past`() {
+    update(sequence: 1, frame(cursorLineY: 300), at: 0)
+    update(sequence: 2, frame(scrolledBy: 32, cursorLineY: 300), at: 0)
+    #expect(latest.scrollSpring.offset(at: 0, scale: 2) == -32)
+    #expect(latest.cursorLineSpring.isAtRest)
+  }
+
+  @Test mutating func `the cursor line moves along with its text`() {
+    update(sequence: 1, frame(cursorLineY: 100), at: 0)
+    update(sequence: 2, frame(scrolledBy: 32, cursorLineY: 132), at: 0)
+    for time in [0, 0.01, 0.05] {
+      let offset = latest.scrollSpring.offset(at: time, scale: 2)
+      #expect(latest.cursorLineSpring.offset(at: time, scale: 2) == offset)
+    }
+  }
+
+  @Test mutating func `the cursor line does not slide on a jump`() {
+    update(sequence: 1, frame(cursorLineY: 100), at: 0)
+    update(sequence: 2, frame(scrolledBy: 96, isJump: true, cursorLineY: 200), at: 0)
+    #expect(latest.cursorLineSpring.isAtRest)
+  }
+
   @discardableResult
   private mutating func update(sequence: Int, _ metalFrame: GridPreparedMetalFrame?, at now: Double) -> Bool {
     latest.update(with: .init(sequence: sequence, metalFrame: metalFrame), at: now)
@@ -83,11 +105,16 @@ struct GridLatestFrameTests {
     region: Range<CGFloat>? = 16 ..< 316,
     scrolledBy: CGFloat? = 0,
     isJump: Bool = false,
+    cursorLineY: Float? = nil,
   )
     -> GridPreparedMetalFrame
   {
-    .init(
-      scene: .init(),
+    var scene = GridMetalScene()
+    scene.cursorLineQuads = cursorLineY.map { y in
+      [.init(origin: .init(0, y), size: .init(80, 16), color: .one, rowSlot: Float(GridMetalScene.cursorLineSlot))]
+    } ?? []
+    return .init(
+      scene: scene,
       staticRevision: 0,
       atlasTextures: [:],
       clearColor: .init(),

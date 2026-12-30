@@ -32,6 +32,9 @@ public final class GridMetalSceneBuilder {
     /// Where the row was last shown.
     var y: CGFloat
     var backgroundQuads: [GridMetalQuadInstance] = []
+    var cursorLineQuads: [GridMetalQuadInstance] = []
+    /// Backgrounds of the cursor line's cells that differ from its own.
+    var cursorLineOverlayQuads: [GridMetalQuadInstance] = []
     var decorationQuads: [GridMetalQuadInstance] = []
     var glyphs = GridMetalGlyphs()
   }
@@ -71,9 +74,9 @@ public final class GridMetalSceneBuilder {
   private var frameScroll: (region: Range<CGFloat>?, scrolledBy: CGFloat?, isJump: Bool) = (nil, nil, false)
 
   /// Row slots handed out to cached rows, and the ones going spare. A slot is
-  /// baked into the row's instances, so it outlives scrolling. Zero and the
-  /// cursors' are reserved.
-  private var nextSlot = GridMetalScene.extraCursorsSlot + 1
+  /// baked into the row's instances, so it outlives scrolling. Zero, the
+  /// cursors' and that of 'cursorline' are reserved.
+  private var nextSlot = GridMetalScene.cursorLineSlot + 1
   private var freeSlots: [Int] = []
 
   public init(renderer: GridMetalRenderer) {
@@ -292,7 +295,7 @@ public final class GridMetalSceneBuilder {
           renderStats.count(.rowsReused)
           carried.y = rowOriginY
           setRowOffset(Float(delta), kind: kind, forSlot: carried.slot, in: &scene)
-          append(carried, to: &scene)
+          append(carried, kind: kind, to: &scene)
           cachedRows[rowDrawRun.id] = carried
           return
         }
@@ -310,7 +313,7 @@ public final class GridMetalSceneBuilder {
         scale: scale,
       )
       setRowOffset(0, kind: kind, forSlot: built.slot, in: &scene)
-      append(built, to: &scene)
+      append(built, kind: kind, to: &scene)
       cachedRows[rowDrawRun.id] = built
     }
 
@@ -344,6 +347,7 @@ public final class GridMetalSceneBuilder {
       forSlot: GridMetalScene.extraCursorsSlot,
       in: &scene,
     )
+    setRowOffset(0, kind: .cursorLine, forSlot: GridMetalScene.cursorLineSlot, in: &scene)
 
     cachedStaticScene = scene
     cachedStaticBounds = bounds
@@ -426,8 +430,27 @@ public final class GridMetalSceneBuilder {
     row.glyphs.instances.reserveCapacity(rowDrawRun.drawRuns.reduce(0) { count, drawRun in
       count + (drawRun.glyphRuns?.reduce(0) { $0 + $1.glyphs.count } ?? 0)
     })
-    var previousBackgroundEnd: Int? = nil
+    var backgroundEnd: Int? = nil
+    var cursorLineEnd: Int? = nil
+    var cursorLineOverlayEnd: Int? = nil
     let clearColor = snapshot.appearance.defaultBackgroundColor
+
+    // Extends the last quad when the run carries on from it in the same colour.
+    func append(
+      _ color: Color,
+      in rect: CGRect,
+      columns: Range<Int>,
+      to quads: inout [GridMetalQuadInstance],
+      end: inout Int?,
+    ) {
+      let color = color.metal
+      if end == columns.lowerBound, let last = quads.indices.last, quads[last].color == color {
+        quads[last].size.x = Float(rect.maxX) - quads[last].origin.x
+      } else {
+        quads.append(quadInstance(rect: rect, color: color, rowSlot: slot))
+      }
+      end = columns.upperBound
+    }
 
     rowDrawRun.forEachVisibleDrawRun(
       columnsRange: columns,
@@ -436,18 +459,17 @@ public final class GridMetalSceneBuilder {
       upsideDownTransform: snapshot.upsideDownTransform,
     ) { drawRun, rect in
       let background = snapshot.appearance.backgroundColor(for: drawRun.highlightID)
-      if background.alpha != 0, !(background.alpha == 1 && background == clearColor) {
-        let color = background.metal
-        if
-          previousBackgroundEnd == drawRun.columnsRange.lowerBound,
-          let last = row.backgroundQuads.indices.last,
-          row.backgroundQuads[last].color == color
-        {
-          row.backgroundQuads[last].size.x = Float(rect.maxX) - row.backgroundQuads[last].origin.x
-        } else {
-          row.backgroundQuads.append(quadInstance(rect: rect, color: color, rowSlot: slot))
+      let columns = drawRun.columnsRange
+      var rowBackground = background
+      if let cursorLine = snapshot.appearance.cursorLineBackground(for: drawRun.highlightID) {
+        append(cursorLine.color, in: rect, columns: columns, to: &row.cursorLineQuads, end: &cursorLineEnd)
+        if background != cursorLine.color {
+          append(background, in: rect, columns: columns, to: &row.cursorLineOverlayQuads, end: &cursorLineOverlayEnd)
         }
-        previousBackgroundEnd = drawRun.columnsRange.upperBound
+        rowBackground = cursorLine.under
+      }
+      if rowBackground.alpha != 0, !(rowBackground.alpha == 1 && rowBackground == clearColor) {
+        append(rowBackground, in: rect, columns: columns, to: &row.backgroundQuads, end: &backgroundEnd)
       }
 
       appendDecorationInstances(
@@ -482,12 +504,31 @@ public final class GridMetalSceneBuilder {
 
   /// Copies a row's instances into the scene. Always a bulk append: a row that
   /// moved is handled by its slot offset, never by rewriting its instances.
-  private func append(_ row: CachedRow, to scene: inout GridMetalScene) {
+  /// Only 'cursorline' leaves its row while the rows scroll, and has no ghosts.
+  private func append(_ row: CachedRow, kind: GridMetalRowKind, to scene: inout GridMetalScene) {
     renderStats.count(
       .assembledInstances,
-      by: row.backgroundQuads.count + row.decorationQuads.count + row.glyphs.instances.count,
+      by: row.backgroundQuads.count + row.cursorLineQuads.count + row.cursorLineOverlayQuads.count
+        + row.decorationQuads.count + row.glyphs.instances.count,
     )
     scene.backgroundQuads.append(contentsOf: row.backgroundQuads)
+    switch kind {
+    case .fixed:
+      scene.cursorLineQuads.append(contentsOf: row.cursorLineQuads)
+
+    case .scrolling:
+      scene.cursorLineQuads.append(contentsOf: row.cursorLineQuads.lazy.map { quad in
+        var quad = quad
+        quad.origin.y += Float(row.y - row.originY)
+        quad.rowSlot = Float(GridMetalScene.cursorLineSlot)
+        return quad
+      })
+
+    case .cursorLine,
+         .ghost:
+      break
+    }
+    scene.cursorLineQuads.append(contentsOf: row.cursorLineOverlayQuads)
     scene.decorationQuads.append(contentsOf: row.decorationQuads)
     scene.glyphs.append(contentsOf: row.glyphs)
   }
@@ -526,6 +567,9 @@ public final class GridMetalSceneBuilder {
       copy.slot = takeSlot()
       for index in copy.backgroundQuads.indices {
         copy.backgroundQuads[index].rowSlot = Float(copy.slot)
+      }
+      for index in copy.cursorLineOverlayQuads.indices {
+        copy.cursorLineOverlayQuads[index].rowSlot = Float(copy.slot)
       }
       for index in copy.decorationQuads.indices {
         copy.decorationQuads[index].rowSlot = Float(copy.slot)
@@ -572,7 +616,7 @@ public final class GridMetalSceneBuilder {
         continue
       }
       setRowOffset(Float(row.y - row.originY), kind: .ghost, forSlot: row.slot, in: &scene)
-      append(row, to: &scene)
+      append(row, kind: .ghost, to: &scene)
       ghostRows.append(row)
     }
   }

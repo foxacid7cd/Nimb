@@ -26,6 +26,7 @@ struct GridMetalSceneBuilderTests {
 
   private struct Drawn: Equatable {
     var backgrounds: [Instance]
+    var cursorLine: [Instance]
     var decorations: [Instance]
     var glyphs: [Instance]
     var cursor: [Instance]
@@ -34,6 +35,7 @@ struct GridMetalSceneBuilderTests {
     func difference(from other: Self) -> String? {
       for (name, mine, theirs) in [
         ("backgrounds", backgrounds, other.backgrounds),
+        ("cursor line", cursorLine, other.cursorLine),
         ("decorations", decorations, other.decorations),
         ("glyphs", glyphs, other.glyphs),
         ("cursor", cursor, other.cursor),
@@ -99,7 +101,8 @@ struct GridMetalSceneBuilderTests {
       if chance(0.5) {
         attributes["special"] = .integer(int(0 ... 0xFFFFFF))
       }
-      return Redraw.call("hl_attr_define", [.integer(id), .dictionary(attributes), [:], []])
+      let info: Value = chance(0.3) ? [["kind": "ui", "ui_name": "CursorLine", "id": .integer(id)]] : []
+      return Redraw.call("hl_attr_define", [.integer(id), .dictionary(attributes), [:], info])
     }
 
     /// One redraw batch, the way Neovim would send it.
@@ -203,6 +206,7 @@ struct GridMetalSceneBuilderTests {
     }
     return .init(
       backgrounds: quads(scene.backgroundQuads),
+      cursorLine: quads(scene.cursorLineQuads),
       decorations: quads(scene.decorationQuads),
       glyphs: glyphs(scene.glyphs),
       cursor: quads(scene.cursorQuads),
@@ -371,6 +375,42 @@ struct GridMetalSceneBuilderTests {
     #expect(jumped.isJump == isJump)
     #expect(jumped.scrolledBy == distance)
     #expect(jumped.scene.rowOffsets.count { $0.y == GridMetalRowKind.ghost.rawValue } == ghosts)
+  }
+
+  @Test func `the cursor line leaves nothing in the rows that scroll out`() throws {
+    let renderer = try #require(GridMetalRenderer.shared)
+    let builder = GridMetalSceneBuilder(renderer: renderer)
+    var session = Session(seed: 0)
+    func scene(_ calls: Value...) throws -> GridMetalScene {
+      let updates = try session.harness.frame(Actions.ApplyUIEvents(uiEvents: Redraw.events(calls + [Redraw.flush])))
+      let (snapshot, bounds) = try session.snapshot(scrolls: true)
+      return try #require(builder.makeFrame(gridID: 1, snapshot: snapshot, updates: updates, bounds: bounds, scale: 2)).scene
+    }
+    let cursorLine: Value = ["kind": "ui", "ui_name": "CursorLine", "id": 1]
+    let before = try scene(
+      Redraw.call("grid_resize", [1, 4, 4]),
+      Redraw.call("default_colors_set", [0xDDDDDD, 0x202020, 0xFF0000, 0, 0]),
+      Redraw.call(
+        "hl_attr_define",
+        [1, ["background": 0x404040], [:], [cursorLine]],
+        [2, ["background": 0x00FF00], [:], [cursorLine, ["kind": "ui", "ui_name": "Search", "id": 2]]],
+      ),
+      Redraw.line(row: 0, "aa", highlightID: 1),
+      Redraw.line(row: 0, column: 2, "bb", highlightID: 2),
+    )
+    let after = try scene(
+      Redraw.call("grid_scroll", [1, 0, 4, 0, 4, 1, 0]),
+      Redraw.line(row: 0, "aaaa", highlightID: 1),
+    )
+
+    let slot = Float(GridMetalScene.cursorLineSlot)
+    let lines = [before, after].map { $0.cursorLineQuads.filter { $0.rowSlot == slot } }
+    #expect(lines.map(\.count) == [1, 1])
+    #expect(lines[0][0].origin == lines[1][0].origin && lines[0][0].size == lines[1][0].size)
+    #expect(before.cursorLineQuads.count == 2)
+    let left = after.cursorLineQuads.filter { $0.rowSlot != slot }
+    #expect(left.map(\.color.elements) == [[0, 1, 0, 1]])
+    #expect(left.allSatisfy { after.rowOffsets[Int($0.rowSlot)].y == GridMetalRowKind.ghost.rawValue })
   }
 
   @Test func `no two builders give a scene the same revision`() throws {

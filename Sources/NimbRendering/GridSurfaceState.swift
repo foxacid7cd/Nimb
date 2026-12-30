@@ -168,8 +168,9 @@ public struct GridSurfaceState: Sendable {
     }
     let blurTravel = isMotionBlurred ? entry.latest.scrollSpring.blurTravel(at: now) : 0
     let scrollOffset = entry.latest.scrollSpring.offset(at: now, scale: scale)
+    let cursorLineOffset = entry.latest.cursorLineSpring.offset(at: now, scale: scale)
     grids[id] = entry
-    if !entry.latest.scrollSpring.isAtRest {
+    if !entry.latest.scrollSpring.isAtRest || !entry.latest.cursorLineSpring.isAtRest {
       hasPendingFrame = true
     }
     return .init(
@@ -178,6 +179,7 @@ public struct GridSurfaceState: Sendable {
       frame: entry.frame,
       firstFrameGeneration: entry.hasSignalledFirstFrame ? nil : entry.firstFrameGeneration,
       scrollOffset: scrollOffset,
+      cursorLineOffset: cursorLineOffset,
       blurTravel: blurTravel * scale < 1 ? 0 : blurTravel,
     )
   }

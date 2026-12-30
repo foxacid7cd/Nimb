@@ -382,6 +382,9 @@ public extension Actions {
               rgbAttributes: params.rgbAttrs,
               handleError: handleError,
             )
+            if let cursorLine = state.appearance.cursorLine(in: params.info) {
+              state.appearance.highlights[params.id]?.cursorLine = cursorLine
+            }
             updatedHighlightIDs.formUnion([params.id, -params.id])
             updates.isHighlightsUpdated = true
 
