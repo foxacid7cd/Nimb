@@ -6,10 +6,17 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The line that `'cursorline'` highlights glides up and down together with the animated
+  cursor.
+
 ### Fixed
 
 - The line that `'cursorline'` highlights no longer multiplies during smooth scrolling. It
   stays in place while the text scrolls past, or moves along with its text.
+- The cursor stays still when it keeps its place on screen during smooth scrolling. It
+  used to sway.
 
 ## [0.12.2] - 2026-12-30
 

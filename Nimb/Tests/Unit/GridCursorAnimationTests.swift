@@ -48,6 +48,29 @@ struct GridCursorAnimationTests {
     #expect(midway[0].x > Self.start.minX && midway[0].x < Self.end.minX)
   }
 
+  @Test func `the cursor line goes up and down in step with the cursor`() {
+    var animation = GridCursorAnimation()
+    animation.move(to: Self.start, line: 0, at: 0, isAnimated: true)
+    animation.move(to: Self.start.offsetBy(dx: 40, dy: 32), line: 32, at: 1, isAnimated: true)
+    for time in [1, 1.02, 1.05] {
+      let corners = animation.corners(at: time)
+      #expect(abs(corners[0].y - 32 - animation.lineOffset) < 1e-9)
+    }
+    #expect(animation.lineOffset < 0)
+    _ = animation.corners(at: 2)
+    #expect(animation.lineOffset == 0 && animation.isAtRest)
+  }
+
+  @Test func `the cursor line jumps without the cursor, or after another window`() {
+    var animation = GridCursorAnimation()
+    animation.move(to: Self.start, line: 0, at: 0, isAnimated: true)
+    animation.move(to: Self.start, line: 32, at: 1, isAnimated: true)
+    #expect(animation.lineOffset == 0)
+    animation.forgetLine()
+    animation.move(to: Self.start.offsetBy(dx: 0, dy: 64), line: 64, at: 2, isAnimated: true)
+    #expect(animation.lineOffset == 0 && !animation.isAtRest)
+  }
+
   @Test func `it settles exactly on the target`() {
     var animation = moving()
     #expect(animation.corners(at: 2) == Self.corners(of: Self.end))
@@ -126,7 +149,7 @@ struct GridCursorAnimationTests {
   @Test func `a cursor carried by scrolled text does not animate`() {
     var animation = GridCursorAnimation()
     animation.move(to: Self.start, at: 0, isAnimated: true)
-    animation.shift(by: .init(0, 32))
+    animation.shift(by: .init(0, 32), line: 32)
     animation.move(to: Self.start.offsetBy(dx: 0, dy: 32), at: 1, isAnimated: true)
     #expect(animation.isAtRest)
     #expect(animation.corners(at: 1) == Self.corners(of: Self.start.offsetBy(dx: 0, dy: 32)))
@@ -135,7 +158,7 @@ struct GridCursorAnimationTests {
   @Test func `only the move across the scrolled text animates`() {
     var animation = GridCursorAnimation()
     animation.move(to: Self.start, at: 0, isAnimated: true)
-    animation.shift(by: .init(0, 32))
+    animation.shift(by: .init(0, 32), line: 32)
     animation.move(to: Self.start.offsetBy(dx: 80, dy: 32), at: 1, isAnimated: true)
     let corners = animation.corners(at: 1.02)
     #expect(corners.allSatisfy { $0.y == 32 || $0.y == 48 })

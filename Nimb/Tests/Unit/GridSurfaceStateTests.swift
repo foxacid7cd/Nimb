@@ -193,6 +193,27 @@ struct GridSurfaceStateTests {
     #expect(surface.hasPendingFrame)
   }
 
+  @Test mutating func `the cursor and its line stay put while the text scrolls past`() throws {
+    update(2, frame(cursorAt: .init(10, 20), hasCursorLine: true))
+    _ = take(at: 0)
+    update(2, frame(scrolledBy: 32, cursorAt: .init(10, 20), hasCursorLine: true))
+    let frame = take(at: 0)
+    #expect(frame.grids[1].scrollOffset < 0 && frame.grids[1].cursorLineOffset == 0)
+    #expect(try #require(frame.cursor).corners.first == .init(410, 20))
+  }
+
+  @Test mutating func `the cursor line glides along with the cursor`() throws {
+    update(2, frame(cursorAt: .init(10, 20), hasCursorLine: true))
+    _ = take(at: 1)
+    update(2, frame(cursorAt: .init(10, 84), hasCursorLine: true))
+    _ = take(at: 2)
+    let frame = take(at: 2.02)
+    let distance = try #require(frame.cursor?.corners.first).y - 84
+    #expect(distance < 0)
+    #expect(abs(frame.grids[1].cursorLineOffset - distance) <= 0.25)
+    #expect(take(at: 4).grids[1].cursorLineOffset == 0)
+  }
+
   private mutating func show(_ id: Grid.ID, at rect: CGRect) {
     surface.setGrid(id, frame: rect)
     surface.setGrid(id, isActive: true)
@@ -220,6 +241,7 @@ struct GridSurfaceStateTests {
     isJump: Bool = false,
     cursorAt origin: SIMD2<Float>? = nil,
     isCursorHidden: Bool = false,
+    hasCursorLine: Bool = false,
     textScroll: GridMetalTextScroll? = nil,
   )
   -> GridPreparedMetalFrame {
@@ -230,6 +252,11 @@ struct GridSurfaceStateTests {
         quad: .init(origin: origin, size: .init(8, 16), color: .one, rowSlot: Float(GridMetalScene.cursorSlot)),
         isHidden: isCursorHidden,
       )
+    }
+    if hasCursorLine, let origin {
+      scene.cursorLineQuads = [
+        .init(origin: .init(0, origin.y), size: .init(400, 16), color: .one, rowSlot: Float(GridMetalScene.cursorLineSlot)),
+      ]
     }
     return .init(
       scene: scene,

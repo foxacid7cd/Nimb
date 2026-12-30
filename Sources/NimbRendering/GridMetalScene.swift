@@ -226,7 +226,13 @@ public struct GridMetalScene {
   public var cursorGlyphs = GridMetalGlyphs()
   public var cursor: GridMetalCursor? = nil
 
-  /// Where 'cursorline' is among the scrolling rows: the first row of a wrapped line.
+  /// Where the filled cursor is, if in a row that scrolls.
+  var scrollingCursorY: CGFloat? {
+    let row = rowOffsets[Self.cursorSlot]
+    return row.y == GridMetalRowKind.scrolling.rawValue ? cursor.map { CGFloat($0.quad.origin.y + row.x) } : nil
+  }
+
+  /// Where 'cursorline' is: the first row of a wrapped line.
   var cursorLineY: CGFloat? {
     cursorLineQuads.lazy
       .filter { $0.rowSlot == Float(Self.cursorLineSlot) }

@@ -51,8 +51,8 @@ public struct GridSurfaceFrame: Sendable {
     /// Where its trail ends, and how thick the trail is, in the same points.
     public let tail: SIMD2<Double>
     public let effectRadius: Double
-    /// Mid-scroll, the offset it rides along with its text, and the scrolling
-    /// rows it stays inside.
+    /// Mid-scroll, the offset of the text it covers, and the scrolling rows it
+    /// stays inside.
     public let scrollOffset: CGFloat
     public let scrollClip: CGRect?
     public let shader: CursorShader

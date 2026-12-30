@@ -504,7 +504,7 @@ public final class GridMetalSceneBuilder {
 
   /// Copies a row's instances into the scene. Always a bulk append: a row that
   /// moved is handled by its slot offset, never by rewriting its instances.
-  /// Only 'cursorline' leaves its row while the rows scroll, and has no ghosts.
+  /// Only 'cursorline' moves apart from its row, and has no ghosts.
   private func append(_ row: CachedRow, kind: GridMetalRowKind, to scene: inout GridMetalScene) {
     renderStats.count(
       .assembledInstances,
@@ -512,21 +512,13 @@ public final class GridMetalSceneBuilder {
         + row.decorationQuads.count + row.glyphs.instances.count,
     )
     scene.backgroundQuads.append(contentsOf: row.backgroundQuads)
-    switch kind {
-    case .fixed:
-      scene.cursorLineQuads.append(contentsOf: row.cursorLineQuads)
-
-    case .scrolling:
+    if kind != .ghost {
       scene.cursorLineQuads.append(contentsOf: row.cursorLineQuads.lazy.map { quad in
         var quad = quad
         quad.origin.y += Float(row.y - row.originY)
         quad.rowSlot = Float(GridMetalScene.cursorLineSlot)
         return quad
       })
-
-    case .cursorLine,
-         .ghost:
-      break
     }
     scene.cursorLineQuads.append(contentsOf: row.cursorLineOverlayQuads)
     scene.decorationQuads.append(contentsOf: row.decorationQuads)

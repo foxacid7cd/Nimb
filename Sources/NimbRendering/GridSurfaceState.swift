@@ -74,19 +74,16 @@ public struct GridSurfaceState: Sendable {
 
   /// Ignores a grid that has no place yet, or was removed while its frame was built.
   public mutating func update(gridID: Grid.ID, with input: GridRenderInput?, at now: CFTimeInterval) {
-    guard var entry = grids[gridID], entry.latest.update(with: input, at: now) else {
+    guard var entry = grids[gridID] else {
+      return
+    }
+    let previousScene = entry.latest.input?.metalFrame?.scene
+    guard entry.latest.update(with: input, at: now) else {
       return
     }
     grids[gridID] = entry
-    // Carries the cursor with the text it sits on, so only a move across the
-    // text animates.
-    if
-      let textScroll = input?.metalFrame?.textScroll,
-      cursorGridID == gridID,
-      let target = cursorAnimation.target,
-      textScroll.rect.contains(CGPoint(x: target.midX - entry.frame.minX, y: target.midY - entry.frame.minY))
-    {
-      cursorAnimation.shift(by: .init(0, textScroll.shift))
+    if cursorGridID == gridID, let metalFrame = input?.metalFrame {
+      carryCursor(to: metalFrame, from: previousScene, in: entry.frame)
     }
     if let received = input?.redrawReceivedAt {
       redrawReceivedAt = min(redrawReceivedAt ?? received, received)
@@ -149,12 +146,33 @@ public struct GridSurfaceState: Sendable {
   /// and the cursor. Asks for another frame while anything is mid-animation.
   public mutating func takeFrame(at now: CFTimeInterval, scale: CGFloat, surfaceSize: CGSize) -> GridSurfaceFrame {
     let now = frameClock.nextFrameTime(at: now)
-    let drawnGrids = order.compactMap { drawGrid($0, at: now, scale: scale) }
+    var drawnGrids = order.compactMap { drawGrid($0, at: now, scale: scale) }
+    let cursor = drawCursor(in: &drawnGrids, at: now, scale: scale)
     var frame = makeFrame(drawnGrids, at: now, surfaceSize: surfaceSize)
-    frame.cursor = drawCursor(in: drawnGrids, at: now, scale: scale)
+    frame.cursor = cursor
     frame.redrawReceivedAt = redrawReceivedAt
     redrawReceivedAt = nil
     return frame
+  }
+
+  /// Leaves only a move across the text to the cursor's own animation. A smooth
+  /// scroll eases the rest, and otherwise the cursor goes with the text it sits on.
+  private mutating func carryCursor(to metalFrame: GridPreparedMetalFrame, from previousScene: GridMetalScene?, in frame: CGRect) {
+    if let scrolledBy = metalFrame.scrolledBy, scrolledBy != 0, !metalFrame.isJump {
+      func distance(_ y: KeyPath<GridMetalScene, CGFloat?>) -> CGFloat {
+        guard let previousY = previousScene?[keyPath: y], let y = metalFrame.scene[keyPath: y] else {
+          return 0
+        }
+        return y - previousY
+      }
+      cursorAnimation.shift(by: .init(0, distance(\.scrollingCursorY)), line: distance(\.cursorLineY))
+    } else if
+      let textScroll = metalFrame.textScroll,
+      let target = cursorAnimation.target,
+      textScroll.rect.contains(CGPoint(x: target.midX - frame.minX, y: target.midY - frame.minY))
+    {
+      cursorAnimation.shift(by: .init(0, textScroll.shift), line: textScroll.shift)
+    }
   }
 
   private mutating func drawGrid(_ id: Grid.ID, at now: CFTimeInterval, scale: CGFloat) -> GridSurfaceFrame.DrawnGrid? {
@@ -235,18 +253,21 @@ public struct GridSurfaceState: Sendable {
     return { visible[$0] == nil ? closing[$0] ?? 1 : animation.progress(of: $0, at: now) }
   }
 
+  /// Moves 'cursorline' of the cursor's grid along with it.
   private mutating func drawCursor(
-    in drawnGrids: [GridSurfaceFrame.DrawnGrid],
+    in drawnGrids: inout [GridSurfaceFrame.DrawnGrid],
     at now: CFTimeInterval,
     scale: CGFloat,
   )
   -> GridSurfaceFrame.DrawnCursor? {
     guard
-      let grid = drawnGrids.last(where: { $0.metalFrame.scene.cursor != nil }),
-      let cursor = grid.metalFrame.scene.cursor
+      let index = drawnGrids.lastIndex(where: { $0.metalFrame.scene.cursor != nil }),
+      let cursor = drawnGrids[index].metalFrame.scene.cursor
     else {
+      cursorAnimation.forgetLine()
       return nil
     }
+    var grid = drawnGrids[index]
     let quad = cursor.quad
     let rowOffset = grid.metalFrame.scene.rowOffsets[GridMetalScene.cursorSlot]
     let minX = grid.frame.minX + CGFloat(quad.origin.x)
@@ -259,21 +280,32 @@ public struct GridSurfaceState: Sendable {
       width: snapped(minX + CGFloat(quad.size.x)) - snapped(minX),
       height: snapped(minY + CGFloat(quad.size.y)) - snapped(minY),
     )
-    cursorAnimation.move(to: rect, at: now, isAnimated: isCursorAnimated)
+    if cursorGridID != grid.id {
+      cursorAnimation.forgetLine()
+    }
     cursorGridID = grid.id
+    let line = grid.metalFrame.scene.cursorLineY.map { Double(grid.frame.minY + $0) }
+    cursorAnimation.move(to: rect, line: line, at: now, isAnimated: isCursorAnimated)
     var corners = cursorAnimation.corners(at: now)
-    if !cursorAnimation.isAtRest {
+    let cursorOffset = grids[grid.id]?.latest.cursorSpring.offset(at: now, scale: scale) ?? 0
+    if !cursorAnimation.isAtRest || cursorOffset != 0 {
       hasPendingFrame = true
     }
+    grid.cursorLineOffset += (cursorAnimation.lineOffset * scale).rounded() / scale
+    drawnGrids[index] = grid
     // A blink or busy_start hides it only once it has landed.
     guard !cursor.isHidden || !cursorAnimation.isAtRest else {
       return nil
     }
     var tail = cursorAnimation.tail
     var scrollClip: CGRect? = nil
-    if grid.scrollOffset != 0, rowOffset.y == GridMetalRowKind.scrolling.rawValue, let region = grid.metalFrame.scrollRegion {
-      corners = corners.map { $0 + .init(0, grid.scrollOffset) }
-      tail += .init(0, grid.scrollOffset)
+    if
+      grid.scrollOffset != 0 || cursorOffset != 0,
+      rowOffset.y == GridMetalRowKind.scrolling.rawValue,
+      let region = grid.metalFrame.scrollRegion
+    {
+      corners = corners.map { $0 + .init(0, cursorOffset) }
+      tail += .init(0, cursorOffset)
       scrollClip = .init(
         x: grid.frame.minX,
         y: grid.frame.minY + region.lowerBound,

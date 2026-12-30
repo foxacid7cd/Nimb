@@ -70,10 +70,10 @@ public final class GridMetalRenderer: @unchecked Sendable {
     float2 row = rowOffsets[uint(rowSlot)];
     float kind = row.y;
     isHidden = (uniforms.pass == 0.0 && kind == 2.0) || (uniforms.pass == 2.0 && kind != 0.0);
-    if (uniforms.pass != 1.0 || kind == 0.0) {
-      return row.x;
+    if (kind == 3.0) {
+      return row.x + uniforms.cursorLineOffset;
     }
-    return row.x + (kind == 3.0 ? uniforms.cursorLineOffset : uniforms.scrollOffset);
+    return row.x + (uniforms.pass == 1.0 && kind != 0.0 ? uniforms.scrollOffset : 0.0);
   }
 
   constant float4 hiddenPosition = float4(2.0, 2.0, 0.0, 1.0);

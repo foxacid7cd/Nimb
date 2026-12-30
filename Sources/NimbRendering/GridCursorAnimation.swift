@@ -71,6 +71,9 @@ public struct GridCursorAnimation: Sendable {
   private var corners = [Spring]()
   private var targetCorners = [SIMD2<Double>]()
   private var tailSpring = Spring(position: .zero)
+  /// Where 'cursorline' is, vertically, on its way to `lineTarget` in step with the corners.
+  private var line: Spring? = nil
+  private var lineTarget: Double? = nil
   private var time: CFTimeInterval = 0
   private var lastMoveTime: CFTimeInterval = -.infinity
   /// The time between recent moves, smoothed so one late move doesn't break a stream.
@@ -89,8 +92,17 @@ public struct GridCursorAnimation: Sendable {
     return center + offset * distance / (distance + halfSize)
   }
 
+  /// How far 'cursorline' still has to go, as of the last `corners(at:)`.
+  public var lineOffset: Double {
+    guard let line, let lineTarget else {
+      return 0
+    }
+    return line.position.y - lineTarget
+  }
+
   public var isAtRest: Bool {
     !tailSpring.isMoving && tailSpring.position == targetCenter
+      && line?.isMoving != true && lineOffset == 0
       && corners.allSatisfy { !$0.isMoving } && corners.map(\.position) == targetCorners
   }
 
@@ -111,13 +123,20 @@ public struct GridCursorAnimation: Sendable {
 
   /// Heads for `rect` from wherever the cursor is now. Jumps there when not
   /// animated, with no cursor before, or on a step of a cell or two as in typing.
-  public mutating func move(to rect: CGRect, at now: CFTimeInterval, isAnimated: Bool) {
-    guard rect != target else {
+  /// 'cursorline' does the same on its way to `newLine`, but only along with the cursor.
+  public mutating func move(to rect: CGRect, line newLine: Double? = nil, at now: CFTimeInterval, isAnimated: Bool) {
+    guard rect != target || newLine != lineTarget else {
       return
     }
     // Catches up toward the old target first: at rest no frames come, and the
     // time since the last one would otherwise go to the new target at once.
     advance(to: now)
+    lineTarget = newLine
+    let landedLine = newLine.map { Spring(position: .init(0, $0)) }
+    guard rect != target else {
+      line = landedLine
+      return
+    }
     let previousTarget = target
     target = rect
     moveInterval += (min(now - lastMoveTime, 1) - moveInterval) / 2
@@ -130,6 +149,7 @@ public struct GridCursorAnimation: Sendable {
     guard isAnimated, let previousTarget, corners.count == 4, !isStep || isReshape(from: previousTarget, to: rect) else {
       corners = targetCorners.map { Spring(position: $0) }
       tailSpring = .init(position: targetCenter)
+      line = landedLine
       time = now
       return
     }
@@ -152,11 +172,22 @@ public struct GridCursorAnimation: Sendable {
       corners[index].frequency = 4 / leadingDuration
     }
     tailSpring.frequency = 4 / max(trailingDuration, leadingDuration)
+    line = newLine == nil ? nil : line ?? landedLine
+    line?.frequency = 4 / leadingDuration
   }
 
-  /// Moves everything by `delta` at once, as when the text under the cursor
-  /// scrolled, so a cursor that stayed on its text has nothing to animate.
-  public mutating func shift(by delta: SIMD2<Double>) {
+  /// Leaves 'cursorline' where it is on the next move.
+  public mutating func forgetLine() {
+    line = nil
+    lineTarget = nil
+  }
+
+  /// Moves everything by `delta` at once, and 'cursorline' by `lineDelta`, as
+  /// when the text under the cursor scrolled, so a cursor that stayed on its
+  /// text has nothing to animate.
+  public mutating func shift(by delta: SIMD2<Double>, line lineDelta: Double) {
+    lineTarget = lineTarget.map { $0 + lineDelta }
+    line?.position.y += lineDelta
     guard let target else {
       return
     }
@@ -173,6 +204,9 @@ public struct GridCursorAnimation: Sendable {
   public mutating func corners(at now: CFTimeInterval) -> [SIMD2<Double>] {
     advance(to: now)
     tailSpring.settle(at: targetCenter)
+    if let lineTarget {
+      line?.settle(at: .init(0, lineTarget))
+    }
     for index in corners.indices {
       corners[index].settle(at: targetCorners[index])
     }
@@ -195,5 +229,8 @@ public struct GridCursorAnimation: Sendable {
       corners[index].advance(toward: targetCorners[index], by: elapsed)
     }
     tailSpring.advance(toward: targetCenter, by: elapsed)
+    if let lineTarget {
+      line?.advance(toward: .init(0, lineTarget), by: elapsed)
+    }
   }
 }
