@@ -34,7 +34,7 @@ NATIVE_ARCH     := $(shell uname -m)
 # binaries, which needs Rosetta for the Intel half of Neovim's build.
 ARCHITECTURES   ?= $(NATIVE_ARCH)
 ARCH_LABEL      := $(if $(word 2,$(ARCHITECTURES)),universal,$(strip $(ARCHITECTURES)))
-# Named after what Neovim is built from: modification times would rebuild a cached one on CI.
+# Named after what Neovim is built from, since a checkout changes modification times.
 NEOVIM_HASH     := $(shell { git -C Third-Party/neovim rev-parse HEAD; cat Scripts/build-neovim.sh; } \
                      | shasum | cut -c1-12)
 NEOVIM_STAMP    := $(BUILD_DIR)/neovim/.built-$(subst $(eval) ,-,$(strip $(ARCHITECTURES)))-$(NEOVIM_HASH)

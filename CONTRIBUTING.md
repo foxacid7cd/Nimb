@@ -76,21 +76,62 @@ TEST_RUNNER_NIMB_RECORD_GOLDEN=1 xcodebuild test -workspace Nimb.xcworkspace \
 
 ## Releasing
 
-1. Set `MARKETING_VERSION` in `Project.swift` to the new version, and move the
-   Unreleased entries of `CHANGELOG.md` under a heading for it.
-2. Commit, then tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
+Releases are built, tested and published from an Apple silicon Mac with Rosetta,
+which the Intel half of Neovim's build and the Intel tests run under. It also
+needs `gh`, signed in, and the Sparkle key described below.
 
-The Release workflow checks the tag against `Project.swift`, builds a universal
-app, tests it under Rosetta and publishes the release, with the changelog entry
-as its notes. `make archive ARCHITECTURES="arm64 x86_64"` builds the same zip
-locally, into `.build/export`; the Intel half of Neovim's build needs Rosetta.
-Xcode 27 runs only on Apple silicon, so this is how Intel Macs get Nimb.
+1. Set `MARKETING_VERSION` in `Project.swift` to the new version. In
+   `CHANGELOG.md`, move the Unreleased entries under a heading for it and update
+   the links at the end. Commit both as "Release X.Y.Z". Commit before building:
+   the build number counts commits.
+
+2. Build the universal app, signed ad hoc, and check it. This leaves the zip and
+   its `SHA256SUMS` in `.build/export`.
+
+   ```sh
+   version=$(make -s version)
+   make archive ARCHITECTURES="arm64 x86_64" SIGN_IDENTITY=-
+   Scripts/check-export.sh $version
+   ```
+
+3. Test on both architectures, with the universal Neovim the app ships.
+
+   ```sh
+   make test-lua ARCHITECTURES="arm64 x86_64"
+   for arch in arm64 x86_64; do
+     xcodebuild test -workspace Nimb.xcworkspace -scheme Nimb -configuration Debug \
+       -destination "platform=macOS,arch=$arch" \
+       -derivedDataPath .build/DerivedData-$arch > .build/test-$arch.log
+     echo "$arch: exit $?"
+   done
+   grep -E "Restarting after unexpected exit|Fatal error" .build/test-*.log
+   ```
+
+   The last command should print nothing: xcodebuild restarts a crashed test
+   runner and can still report success.
+
+4. Write the appcast and the release notes.
+
+   ```sh
+   make appcast ARCHITECTURES="arm64 x86_64"
+   { Scripts/release-notes.sh $version; cat Scripts/installing.md; } > .build/notes.md
+   ```
+
+5. Tag, push and publish. Installed copies see the update from here on.
+
+   ```sh
+   git tag v$version
+   git push origin main v$version
+   gh release create v$version .build/export/Nimb-$version-universal.zip \
+     .build/export/SHA256SUMS .build/appcast/appcast.xml \
+     --title "Nimb $version" --notes-file .build/notes.md
+   ```
 
 Installed copies update through Sparkle from the `appcast.xml` of the latest
 release. `make appcast` writes it, signing the zip with the EdDSA key whose
-public half is `SUPublicEDKey` in `Project.swift`: the workflow reads the key
-from the `SPARKLE_PRIVATE_KEY` secret, and a local run from the keychain entry
-that `generate_keys --account Nimb` made. Without that key no installed copy can
+public half is `SUPublicEDKey` in `Project.swift`. It reads the key from the
+keychain entry that `generate_keys --account Nimb` made, or from
+`SPARKLE_PRIVATE_KEY` if that is set. Without that key no installed copy can
 take an update, so keep a backup of it.
 
 ## License
