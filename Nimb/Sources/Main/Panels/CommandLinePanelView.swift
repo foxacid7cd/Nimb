@@ -8,6 +8,7 @@ import NimbState
 final class CommandLinePanelView: PanelMaterialView, Rendering {
   private static let questionPadding: CGFloat = 18
   private static let minimumButtonWidth: CGFloat = 112
+  private static let askingAgainTimeout = Duration.milliseconds(50)
 
   var renderContext: RenderContext! = nil
 
@@ -22,6 +23,7 @@ final class CommandLinePanelView: PanelMaterialView, Rendering {
   private let questionView = PanelTextView()
   private var buttons = [PanelButton]()
   private var options = [CommandLinePanel.Question.Option]()
+  private var hideTask: Task<Void, Never>? = nil
 
   init(store: Store) {
     self.store = store
@@ -48,9 +50,11 @@ final class CommandLinePanelView: PanelMaterialView, Rendering {
 
   private func renderPanel() {
     guard let panel = state.commandLinePanel, let metrics = state.panelMetrics else {
-      isHidden = true
+      hide()
       return
     }
+    hideTask?.cancel()
+    hideTask = nil
     follow(state.appearance)
 
     let question = panel.question
@@ -81,6 +85,25 @@ final class CommandLinePanelView: PanelMaterialView, Rendering {
     if isHidden {
       isHidden = false
       fadeIn()
+    }
+  }
+
+  /// A question stays for a moment: after a key that is no answer, or the wheel,
+  /// Neovim closes it and asks again at once.
+  private func hide() {
+    guard !isHidden, !options.isEmpty else {
+      isHidden = true
+      return
+    }
+    guard hideTask == nil else {
+      return
+    }
+    hideTask = Task { [weak self] in
+      guard await (try? Task.sleep(for: Self.askingAgainTimeout)) != nil, !Task.isCancelled, let self else {
+        return
+      }
+      hideTask = nil
+      isHidden = true
     }
   }
 

@@ -17,6 +17,8 @@ Notable changes to Nimb. The format follows
   stays in place while the text scrolls past, or moves along with its text.
 - The cursor stays still when it keeps its place on screen during smooth scrolling. It
   used to sway.
+- A question such as "Save changes?" no longer blinks when you scroll or press a key that
+  is not one of its answers.
 
 ## [0.12.2] - 2026-12-30
 
