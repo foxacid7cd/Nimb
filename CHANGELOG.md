@@ -6,6 +6,8 @@ Notable changes to Nimb. The format follows
 
 ## [Unreleased]
 
+## [0.12.3] - 2027-01-01
+
 ### Changed
 
 - The line that `'cursorline'` highlights glides up and down together with the animated
@@ -379,7 +381,8 @@ Neovim 0.13.0.
   waits for closed files as `$EDITOR`.
 - `:NimbSettings`, `:NimbNewWindow` and `:checkhealth nimb-gui`.
 
-[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.12.2...HEAD
+[Unreleased]: https://github.com/foxacid7cd/Nimb/compare/v0.12.3...HEAD
+[0.12.3]: https://github.com/foxacid7cd/Nimb/compare/v0.12.2...v0.12.3
 [0.12.2]: https://github.com/foxacid7cd/Nimb/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/foxacid7cd/Nimb/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/foxacid7cd/Nimb/compare/v0.11.2...v0.12.0
