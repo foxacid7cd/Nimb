@@ -401,6 +401,7 @@ struct GridMetalSceneBuilderTests {
     let after = try scene(
       Redraw.call("grid_scroll", [1, 0, 4, 0, 4, 1, 0]),
       Redraw.line(row: 0, "aaaa", highlightID: 1),
+      Redraw.line(row: 3, "    "),
     )
 
     let slot = Float(GridMetalScene.cursorLineSlot)
